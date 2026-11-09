@@ -1,0 +1,11 @@
+[package]
+name = "dm-engine"
+description = "The game itself: the world, its checked changes, the DM's tools, and the round prompt. No IO."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true

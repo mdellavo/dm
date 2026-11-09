@@ -1,0 +1,18 @@
+[package]
+name = "dm-claude"
+description = "Plays rounds with Claude: the Messages API loop, usage and cost tracking, and rate limiting."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dm-engine.workspace = true
+anyhow.workspace = true
+threatflux-anthropic-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tokio.workspace = true

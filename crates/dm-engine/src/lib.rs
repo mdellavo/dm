@@ -1,0 +1,14 @@
+//! The game, with no IO: the world and the checked changes Claude makes to it
+//! (`state`), the tools a round is played with (`tools`), what things can look like
+//! (`looks`), and the game records and the prompt built from them (`game`).
+//!
+//! Forked from matrix-llm-bot's `!dm`. The server stores these types and the
+//! frontend draws `GameState`.
+
+pub mod game;
+pub mod looks;
+pub mod state;
+pub mod tools;
+
+/// The DM's system prompt.
+pub const PROMPT: &str = include_str!("prompt.md");

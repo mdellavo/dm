@@ -1,0 +1,236 @@
+//! A game's records, and the prompt Claude is given each round from them.
+
+use serde::{Deserialize, Serialize};
+
+use crate::state::GameState;
+
+/// How many of the latest rounds Claude sees in full. Earlier ones are only their
+/// summaries.
+pub const RECENT_ROUNDS: usize = 5;
+
+/// The most characters of an action Claude is given.
+pub const MAX_ACTION_CHARS: usize = 500;
+
+/// What the round prompt needs to know about a game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Game {
+    pub name: String,
+    pub premise: String,
+    /// Rounds played so far. Round 0 is the opening, played before anyone acts.
+    pub round: u32,
+    pub state: GameState,
+}
+
+impl Game {
+    /// A game that hasn't opened yet, with the party on a blank field.
+    pub fn new(name: String, premise: String, players: &[Player]) -> Self {
+        let party: Vec<(String, String, String)> =
+            players.iter().map(|player| (player.user_id.clone(), player.name.clone(), player.entity_id.clone())).collect();
+        Self { name, premise, round: 0, state: GameState::new(&party) }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Player {
+    pub user_id: String,
+    pub name: String,
+    /// Their character's ID on the map.
+    pub entity_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Action {
+    pub user_id: String,
+    pub text: String,
+    pub sent_at_ms: i64,
+}
+
+impl Action {
+    /// An action, cut to `MAX_ACTION_CHARS`.
+    pub fn new(user_id: impl Into<String>, text: &str, sent_at_ms: i64) -> Self {
+        Self { user_id: user_id.into(), text: text.trim().chars().take(MAX_ACTION_CHARS).collect(), sent_at_ms }
+    }
+}
+
+/// A round that was played.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Round {
+    /// Which round this was, from 0 for the opening.
+    pub round: u32,
+    pub actions: Vec<Action>,
+    pub narration: String,
+    pub summary: String,
+}
+
+/// Players' characters, each with a short map ID made from their name, in the order
+/// given. `party` is each player's user ID and display name.
+pub fn players(party: &[(String, String)]) -> Vec<Player> {
+    let mut players: Vec<Player> = Vec::new();
+    for (user_id, name) in party {
+        let base = {
+            let id: String = name.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
+            if id.is_empty() { "player".to_string() } else { id }
+        };
+        let mut entity_id = base.clone();
+        let mut n = 2;
+        while players.iter().any(|player| player.entity_id == entity_id) {
+            entity_id = format!("{base}{n}");
+            n += 1;
+        }
+        players.push(Player { user_id: user_id.clone(), name: name.clone(), entity_id });
+    }
+    players
+}
+
+/// What Claude gets each round: the game, the party, the story so far, the world,
+/// and this round's actions.
+pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: &[Action]) -> String {
+    let name_of = |user_id: &str| players.iter().find(|player| player.user_id == user_id).map_or(user_id, |player| player.name.as_str()).to_string();
+    let mut prompt = format!("Game: {}\nPremise: {}\n\nParty:\n", game.name, game.premise);
+    for player in players {
+        prompt.push_str(&format!("- {}, whose character is \"{}\" on the map\n", player.name, player.entity_id));
+    }
+
+    let older = rounds.len().saturating_sub(RECENT_ROUNDS);
+    if older > 0 {
+        prompt.push_str("\nThe story so far:\n");
+        for round in &rounds[..older] {
+            prompt.push_str(&format!("- Round {}: {}\n", round.round + 1, round.summary));
+        }
+    }
+    for round in &rounds[older..] {
+        prompt.push_str(&format!("\nRound {}:\n", round.round + 1));
+        for action in &round.actions {
+            prompt.push_str(&format!("[{}] {}\n", name_of(&action.user_id), action.text));
+        }
+        prompt.push_str(&format!("You narrated: {}\n", round.narration));
+    }
+
+    prompt.push_str(&format!("\nThe world now:\n{}\n", serde_json::to_string(&game.state).unwrap_or_default()));
+    if game.round == 0 {
+        prompt.push_str(
+            "\nThis is the opening. Set the scene from the premise: draw the map with set_map, put the party and \
+             anything they can see on it, set their first goal, and end on something to act on.\n",
+        );
+    } else {
+        prompt.push_str(&format!("\nRound {}. What the party does:\n", game.round + 1));
+        for action in actions {
+            prompt.push_str(&format!("[{}] {}\n", name_of(&action.user_id), action.text));
+        }
+        let idle: Vec<String> = players
+            .iter()
+            .filter(|player| !actions.iter().any(|action| action.user_id == player.user_id))
+            .map(|player| player.name.clone())
+            .collect();
+        if !idle.is_empty() {
+            prompt.push_str(&format!("No action from: {}\n", idle.join(", ")));
+        }
+    }
+    prompt
+}
+
+/// A game's name from the premise's first words, without the opening "you found a",
+/// plus a random suffix so names don't collide.
+pub fn name_for(premise: &str) -> String {
+    format!("{}-{}", slug(premise), suffix())
+}
+
+fn slug(premise: &str) -> String {
+    const SKIP: &[&str] = &["you", "we", "they", "the", "party", "a", "an", "found", "find", "discover", "discovered", "are", "enter", "entered", "come", "across", "upon"];
+    let words: Vec<String> = premise
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .skip_while(|word| SKIP.contains(&word.as_str()))
+        .take(5)
+        .collect();
+    let mut slug = words.join("-");
+    if slug.is_empty() {
+        slug = "adventure".to_string();
+    }
+    slug.chars().take(40).collect::<String>().trim_end_matches('-').to_string()
+}
+
+fn suffix() -> String {
+    const LETTERS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    (0..4).map(|_| LETTERS[rand::random_range(0..LETTERS.len())] as char).collect()
+}
+
+/// The first sentence of a text, for a summary when Claude didn't give one.
+pub fn first_sentence(text: &str) -> String {
+    let end = text.find(['.', '!', '?']).map_or(text.len(), |at| at + 1);
+    text[..end].chars().take(150).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn party() -> Vec<Player> {
+        players(&[("u1".to_string(), "Alice".to_string()), ("u2".to_string(), "Bob".to_string())])
+    }
+
+    fn game(round: u32) -> Game {
+        Game { round, ..Game::new("cave-xxxx".to_string(), "a cave".to_string(), &party()) }
+    }
+
+    #[test]
+    fn names_games_from_their_premise() {
+        assert_eq!(slug("you found a cave in the woods"), "cave-in-the-woods");
+        assert_eq!(slug("The party enters the Tomb of Horrors!"), "enters-the-tomb-of-horrors");
+        assert_eq!(slug("a dragon's hoard, guarded by 3 kobolds"), "dragon-s-hoard-guarded-by");
+        assert_eq!(slug("!!!"), "adventure");
+        let name = name_for("you found a cave");
+        let suffix = name.strip_prefix("cave-").unwrap();
+        assert_eq!(suffix.len(), 4);
+        assert!(suffix.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "{suffix}");
+    }
+
+    #[test]
+    fn gives_each_player_a_map_id() {
+        let party = [("u1", "Procyon"), ("u2", "Foo!"), ("u3", "procyon"), ("u4", "🦝"), ("u5", "")];
+        let party: Vec<(String, String)> = party.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect();
+        let ids: Vec<String> = players(&party).into_iter().map(|player| player.entity_id).collect();
+        assert_eq!(ids, ["procyon", "foo", "procyon2", "player", "player2"]);
+    }
+
+    #[test]
+    fn starts_with_the_party_on_the_map() {
+        let game = game(0);
+        assert_eq!(game.state.entity("bob").unwrap().player.as_deref(), Some("u2"));
+    }
+
+    #[test]
+    fn cuts_long_actions() {
+        let action = Action::new("u1", &format!("  {}  ", "a".repeat(600)), 0);
+        assert_eq!(action.text.len(), MAX_ACTION_CHARS);
+    }
+
+    #[test]
+    fn opens_with_the_premise_and_the_world() {
+        let prompt = round_prompt(&game(0), &party(), &[], &[]);
+        assert!(prompt.starts_with("Game: cave-xxxx\nPremise: a cave\n\nParty:\n- Alice, whose character is \"alice\" on the map\n"), "{prompt}");
+        assert!(prompt.contains("\"entities\""), "{prompt}");
+        assert!(prompt.contains("This is the opening."), "{prompt}");
+    }
+
+    #[test]
+    fn plays_on_from_the_story_so_far() {
+        let action = |user: &str, text: &str| Action { user_id: user.to_string(), text: text.to_string(), sent_at_ms: 0 };
+        let rounds: Vec<Round> = (0..7)
+            .map(|round| Round { round, actions: vec![action("u1", &format!("act {round}"))], narration: format!("story {round}"), summary: format!("summary {round}") })
+            .collect();
+        let prompt = round_prompt(&game(7), &party(), &rounds, &[action("u1", "attack the closest wolf")]);
+        // Older rounds are only their summaries, and the last five are in full.
+        assert!(prompt.contains("The story so far:\n- Round 1: summary 0\n- Round 2: summary 1\n"), "{prompt}");
+        assert!(!prompt.contains("story 1\n"), "{prompt}");
+        assert!(prompt.contains("\nRound 3:\n[Alice] act 2\nYou narrated: story 2\n"), "{prompt}");
+        assert!(prompt.contains("\nRound 8. What the party does:\n[Alice] attack the closest wolf\nNo action from: Bob\n"), "{prompt}");
+    }
+
+    #[test]
+    fn first_sentence_stops_at_the_first_stop() {
+        assert_eq!(first_sentence("The wolves flee. You win."), "The wolves flee.");
+        assert_eq!(first_sentence("No stop"), "No stop");
+    }
+}
