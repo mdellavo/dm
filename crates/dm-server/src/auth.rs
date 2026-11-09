@@ -216,7 +216,7 @@ pub async fn update_me(State(state): State<AppState>, user: User, Json(update): 
 }
 
 /// Lowercased and trimmed, or `None` if it can't be an address.
-fn normalize_email(email: &str) -> Option<String> {
+pub(crate) fn normalize_email(email: &str) -> Option<String> {
     let email = email.trim().to_lowercase();
     let (local, domain) = email.split_once('@')?;
     let plausible = !local.is_empty()

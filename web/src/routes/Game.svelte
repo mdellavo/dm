@@ -11,6 +11,7 @@
   import Story from "../components/Story.svelte";
   import ActionBox from "../components/ActionBox.svelte";
   import Invite from "../components/Invite.svelte";
+  import Requests from "../components/Requests.svelte";
 
   let { slug, invite }: { slug: string; invite: string | null } = $props();
   // App keys this component by slug, so a new game is a new component.
@@ -29,17 +30,39 @@
   onDestroy(() => live.close());
 
   async function join() {
-    if (!invite) return;
     joining = true;
+    joinError = null;
     try {
-      await live.join(invite);
-      router.navigate(`/g/${slug}`, { replace: true });
+      await live.join(invite ?? undefined);
+      if (invite) router.navigate(`/g/${slug}`, { replace: true });
     } catch (e) {
       joinError = (e as Error).message;
     } finally {
       joining = false;
     }
   }
+
+  let asking = $state(false);
+  async function ask() {
+    asking = true;
+    joinError = null;
+    try {
+      await live.requestToJoin();
+    } catch (e) {
+      joinError = (e as Error).message;
+    } finally {
+      asking = false;
+    }
+  }
+
+  // While a request waits, look again now and then: someone outside the party
+  // doesn't get the game's events.
+  $effect(() => {
+    const view = live.view;
+    if (!view || view.member || view.request?.status !== "pending") return;
+    const timer = setInterval(() => live.load(), 5000);
+    return () => clearInterval(timer);
+  });
 
   async function confirmEnd() {
     if (window.confirm("End this game for everyone? It can't be restarted.")) await live.end();
@@ -57,18 +80,29 @@
 {:else if !live.view}
   <div class="page narrow muted">Loading…</div>
 {:else if !live.view.member}
-  <div class="page narrow card stack">
-    <h2>{live.view.premise}</h2>
-    <p class="muted">Party: {live.view.party.join(", ")}</p>
+  {@const lobby = live.view}
+  <div class="page narrow card stack outsider">
+    <p class="eyebrow">{lobby.status === "lobby" ? "Gathering a party" : lobby.status === "active" ? `An adventure in progress · round ${lobby.round}` : "A finished adventure"}</p>
+    <h2>{lobby.premise}</h2>
+    <p class="muted">Party: {lobby.party.join(", ")}</p>
     {#if joining}
       <p class="muted">Joining…</p>
-    {:else if joinError}
-      <p class="error">{joinError}</p>
-    {:else if live.view.status === "over"}
+    {:else if lobby.status === "over"}
       <p class="muted">This game is over.</p>
+    {:else if lobby.invited_by}
+      <p>{lobby.invited_by} invited you to play.</p>
+      <button class="primary" onclick={() => join()}>Join the party</button>
+    {:else if lobby.full}
+      <p class="muted">The party is full.</p>
+    {:else if lobby.request?.status === "pending"}
+      <p><span class="waiting" aria-hidden="true"></span> You asked to join. Anyone in the party can let you in, and this page will open the game when they do.</p>
+    {:else if lobby.request?.status === "denied"}
+      <p class="muted">{lobby.request.decided_by ?? "The party"} turned down your request. You can ask again tomorrow.</p>
     {:else}
-      <p>You need an invite to join this party. Ask one of them to send you an invite link.</p>
+      <p>You need an invite to join this party. You can ask them to let you in.</p>
+      <button class="primary" disabled={asking} onclick={ask}>Ask to join</button>
     {/if}
+    {#if joinError}<p class="error">{joinError}</p>{/if}
   </div>
 {:else if game && game.status === "lobby"}
   <Lobby {live} {game} />
@@ -102,6 +136,7 @@
         <PartyCards state={game.state} members={game.members} online={live.online} {tiles} />
       </section>
       <section class="play">
+        <Requests {live} requests={game.requests} />
         <Story rounds={game.rounds} members={game.members} thinking={live.thinking} over={game.status === "over"} />
         {#if game.status === "active"}
           <ActionBox {live} {game} />
@@ -118,7 +153,12 @@
   .title { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; flex-wrap: wrap; }
   .title h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
   .quest { color: var(--accent); margin: 0; }
-  .tools { flex-shrink: 0; }
+  .tools { flex-shrink: 0; position: relative; }
+  .outsider { max-width: 560px; }
+  .eyebrow { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; color: var(--accent); margin: 0; }
+  .waiting { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 0.3rem; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
   .conn { font-size: 0.85rem; }
   /* On a phone: the map, then the story and the action box, then the party. */
   .layout { display: flex; flex-direction: column; gap: 1rem; }

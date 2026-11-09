@@ -77,6 +77,15 @@ export interface GameSummary {
   updated_at: number;
 }
 
+export interface JoinRequest {
+  id: number;
+  user_id: number;
+  name: string;
+  status: "pending" | "approved" | "denied";
+  created_at: number;
+  decided_by: string | null;
+}
+
 export interface LobbyView {
   slug: string;
   premise: string;
@@ -84,6 +93,11 @@ export interface LobbyView {
   round: number;
   member: false;
   party: string[];
+  full: boolean;
+  /// Who invited the address you signed in with, if anyone did.
+  invited_by: string | null;
+  /// Your latest request to join, if you've asked.
+  request: { status: JoinRequest["status"]; decided_by: string | null; created_at: number } | null;
 }
 
 export interface GameView {
@@ -101,6 +115,8 @@ export interface GameView {
   last_seq: number;
   /// The round being played right now, if one is.
   playing: number | null;
+  /// People waiting to be let in.
+  requests: JoinRequest[];
 }
 
 export interface GameEvent {

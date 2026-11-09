@@ -80,7 +80,12 @@ except signing in.
 - `GET /games/{slug}` gives members the full game: state, rounds, waiting actions
   and who's online. Anyone else only sees the lobby.
 - `POST /games/{slug}/invites {uses?}` returns an invite link.
-  `POST /games/{slug}/join {invite}` joins with one.
+  `POST /games/{slug}/email-invites {email}` emails an invite to an address.
+  `POST /games/{slug}/join {invite?}` joins, either with an invite link's token or,
+  without one, if the address you signed in with was invited.
+- `POST /games/{slug}/requests` asks to join, for anyone with the link but no invite.
+  Any member answers with `POST /games/{slug}/requests/{id} {approve}`, and the first
+  answer stands. Someone turned away can ask again after a day.
 - `POST /games/{slug}/start` (owner) plays the opening.
   `POST /games/{slug}/actions {text}` sends your action. `POST /games/{slug}/go` plays
   the round now. `POST /games/{slug}/end` (owner) ends the game.

@@ -2,6 +2,7 @@
   import type { LiveGame } from "../lib/game.svelte";
   import type { GameView } from "../lib/types";
   import Invite from "./Invite.svelte";
+  import Requests from "./Requests.svelte";
 
   let { live, game }: { live: LiveGame; game: GameView } = $props();
   let starting = $state(false);
@@ -38,9 +39,10 @@
         {/each}
       </ul>
     </div>
+    <Requests {live} requests={game.requests} />
     <div>
       <h3>Invite your friends</h3>
-      <p class="muted">Send them an invite link. Anyone with it can join, up to six players.</p>
+      <p class="muted">Send a link or an email. Anyone else with the game's address can ask to join. Up to six players.</p>
       <Invite {live} prominent />
     </div>
     {#if game.me.role === "owner"}

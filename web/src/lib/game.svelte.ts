@@ -6,7 +6,7 @@ import { get, post } from "./api";
 import type { GameEvent, GameView, LobbyView } from "./types";
 
 /// Event kinds that change so much it's simplest to fetch the game again.
-const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "game_over"]);
+const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "game_over", "join_requested", "request_decided"]);
 const FAILURES_BEFORE_POLLING = 3;
 
 export class LiveGame {
@@ -149,8 +149,26 @@ export class LiveGame {
     return url;
   }
 
-  async join(invite: string) {
-    this.#take(await post<GameView>(`/games/${this.#slug}/join`, { invite }));
+  /// Joins with an invite link's token, or without one if your address was invited.
+  async join(invite?: string) {
+    this.#take(await post<GameView>(`/games/${this.#slug}/join`, invite ? { invite } : {}));
+  }
+
+  async requestToJoin() {
+    await post(`/games/${this.#slug}/requests`);
+    await this.load();
+  }
+
+  async decide(id: number, approve: boolean) {
+    try {
+      await post(`/games/${this.#slug}/requests/${id}`, { approve });
+    } finally {
+      await this.load();
+    }
+  }
+
+  async inviteEmail(email: string) {
+    await post(`/games/${this.#slug}/email-invites`, { email });
   }
 
   close() {

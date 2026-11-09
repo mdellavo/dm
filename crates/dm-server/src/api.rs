@@ -27,6 +27,9 @@ const MAX_PREMISE_CHARS: usize = 1_000;
 /// Actions one player can have waiting for a round, so nobody floods the DM.
 const MAX_PENDING_PER_PLAYER: usize = 3;
 const MAX_INVITE_USES: u32 = 20;
+/// Requests waiting at once, so a game's link can't be used to flood its party.
+const MAX_PENDING_REQUESTS: usize = 20;
+const MAX_EMAIL_INVITES_PER_DAY: usize = 20;
 const POLL_WAIT: Duration = Duration::from_secs(25);
 const EVENTS_PER_READ: usize = 200;
 
@@ -84,9 +87,15 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
     let members = store::members(&state.db, game.id)?;
     let online = state.hub.online(game.id);
     let Some(me) = members.iter().find(|member| member.user_id == user.id) else {
+        // What someone with the link may see: the premise, the party, and where they
+        // stand, whether invited by email or waiting on a request.
+        let request = store::latest_request(&state.db, game.id, user.id)?;
         return Ok(json!({
             "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round,
             "member": false, "party": members.iter().map(|member| &member.name).collect::<Vec<_>>(),
+            "full": members.len() >= MAX_PARTY,
+            "invited_by": store::email_invited_by(&state.db, game.id, &user.email)?,
+            "request": request.map(|request| json!({"status": request.status, "decided_by": request.decided_by, "created_at": request.created_at})),
         }));
     };
     let members_view: Vec<Value> = members
@@ -99,6 +108,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         "member": true, "me": me, "members": members_view, "state": game.state, "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
         "playing": state.tables.is_playing(game.id).then_some(game.round),
+        "requests": store::pending_requests(&state.db, game.id)?,
     }))
 }
 
@@ -219,33 +229,145 @@ pub async fn invite(State(state): State<AppState>, user: User, Path(slug): Path<
     Ok((StatusCode::CREATED, Json(json!({"token": token, "url": url, "uses": uses}))))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct Join {
-    invite: String,
+    /// An invite link's token. Without one, joining needs an invite to the address
+    /// the caller signed in with.
+    invite: Option<String>,
 }
 
-pub async fn join(State(state): State<AppState>, user: User, Path(slug): Path<String>, Json(join): Json<Join>) -> ApiResult<Json<Value>> {
+pub async fn join(State(state): State<AppState>, user: User, Path(slug): Path<String>, body: Option<Json<Join>>) -> ApiResult<Json<Value>> {
+    let join = body.map(|Json(join)| join).unwrap_or_default();
     let name = user.name()?.to_string();
     let game = find(&state, &slug)?;
-    let members = store::members(&state.db, game.id)?;
-    if members.iter().any(|member| member.user_id == user.id) {
+    if store::member(&state.db, game.id, user.id)?.is_some() {
         return Ok(Json(game_view(&state, &game, &user)?));
     }
+    check_room(&state, &game)?;
+    let how = match &join.invite {
+        Some(token) if store::redeem_invite(&state.db, game.id, token)? => "invite link",
+        Some(_) => return Err(ApiError::Forbidden("That invite isn't good any more. Ask the party for a new one.".to_string())),
+        None if store::use_email_invite(&state.db, game.id, &user.email)? => "email invite",
+        None => return Err(ApiError::Forbidden("You need an invite to join. Ask the party to let you in.".to_string())),
+    };
+    admit(&state, &game, user.id, &name, how)?;
+    let game = find(&state, &slug)?;
+    Ok(Json(game_view(&state, &game, &user)?))
+}
+
+/// Whether the game can take another player.
+fn check_room(state: &AppState, game: &GameRow) -> ApiResult<()> {
     if game.status == store::OVER {
         return Err(ApiError::Conflict("This game is over.".to_string()));
     }
-    if members.len() >= MAX_PARTY {
+    if store::members(&state.db, game.id)?.len() >= MAX_PARTY {
         return Err(ApiError::Conflict(format!("The party is full at {MAX_PARTY}.")));
     }
-    if !store::redeem_invite(&state.db, game.id, &join.invite)? {
-        return Err(ApiError::Forbidden("That invite isn't good any more. Ask the party for a new one.".to_string()));
-    }
-    let member = store::add_member(&state.db, &game, user.id, &name)?;
-    state.tables.log(&game, "joined", json!({"user_id": user.id, "name": name, "entity_id": member.entity_id}));
-    let game = find(&state, &slug)?;
+    Ok(())
+}
+
+/// Makes someone a member, however they got in, and tells the party.
+fn admit(state: &AppState, game: &GameRow, user_id: i64, name: &str, how: &str) -> ApiResult<Member> {
+    let member = store::add_member(&state.db, game, user_id, name)?;
+    store::settle_requests_for(&state.db, game.id, user_id)?;
+    state.tables.log(game, "joined", json!({"user_id": user_id, "name": name, "entity_id": member.entity_id, "how": how}));
+    let game = store::by_id(&state.db, game.id)?.ok_or(ApiError::NotFound)?;
     let entity = game.state.entity(&member.entity_id).cloned();
     state.hub.publish(game.id, "member_joined", json!({"member": member, "entity": entity}))?;
-    Ok(Json(game_view(&state, &game, &user)?))
+    Ok(member)
+}
+
+/// Asks the party to be let in, for someone with the link but no invite.
+pub async fn request_to_join(State(state): State<AppState>, user: User, Path(slug): Path<String>) -> ApiResult<(StatusCode, Json<Value>)> {
+    user.name()?;
+    let game = find(&state, &slug)?;
+    if store::member(&state.db, game.id, user.id)?.is_some() {
+        return Err(ApiError::Conflict("You're already in this game.".to_string()));
+    }
+    check_room(&state, &game)?;
+    if let Some(latest) = store::latest_request(&state.db, game.id, user.id)?
+        && latest.status == store::DENIED
+        && now_ms() - latest.created_at < store::DENIED_FOR_MS
+    {
+        return Err(ApiError::Forbidden("The party said no to your last request. You can ask again tomorrow.".to_string()));
+    }
+    if store::pending_requests(&state.db, game.id)?.len() >= MAX_PENDING_REQUESTS {
+        return Err(ApiError::TooMany("Lots of people are waiting to join already. Try again later.".to_string()));
+    }
+    let (request, new) = store::request_to_join(&state.db, game.id, user.id)?;
+    if new {
+        state.hub.publish(game.id, "join_requested", json!({"request": request}))?;
+    }
+    Ok((StatusCode::CREATED, Json(json!({"request": request}))))
+}
+
+#[derive(Deserialize)]
+pub struct Decision {
+    approve: bool,
+}
+
+/// Lets someone in, or doesn't. Any member can decide; the first decision stands.
+pub async fn decide(State(state): State<AppState>, user: User, Path((slug, id)): Path<(String, i64)>, Json(decision): Json<Decision>) -> ApiResult<Json<Value>> {
+    let (game, me, _) = as_member(&state, &slug, &user)?;
+    let request = store::request_by_id(&state.db, game.id, id)?.ok_or(ApiError::NotFound)?;
+    if decision.approve {
+        check_room(&state, &game)?;
+    }
+    if !store::decide_request(&state.db, game.id, id, decision.approve, user.id)? {
+        let settled = store::request_by_id(&state.db, game.id, id)?.ok_or(ApiError::NotFound)?;
+        let by = settled.decided_by.unwrap_or_else(|| "someone".to_string());
+        let what = if settled.status == store::APPROVED { "let in" } else { "turned away" };
+        return Err(ApiError::Conflict(format!("{} was already {what} by {by}.", settled.name)));
+    }
+    if decision.approve {
+        admit(&state, &game, request.user_id, &request.name, &format!("request approved by {}", me.name))?;
+    }
+    state.tables.log(&game, "request_decided", json!({"request": id, "user_id": request.user_id, "approved": decision.approve, "by": me.user_id}));
+    state.hub.publish(game.id, "request_decided", json!({"id": id, "name": request.name, "approved": decision.approve, "by": me.name}))?;
+    Ok(Json(json!({"approved": decision.approve})))
+}
+
+#[derive(Deserialize)]
+pub struct EmailInvite {
+    email: String,
+}
+
+/// Invites an address. Whoever signs in with it can join without asking.
+pub async fn invite_by_email(State(state): State<AppState>, user: User, Path(slug): Path<String>, Json(invite): Json<EmailInvite>) -> ApiResult<StatusCode> {
+    let (game, me, members) = as_member(&state, &slug, &user)?;
+    check_room(&state, &game)?;
+    let email = crate::auth::normalize_email(&invite.email).ok_or_else(|| ApiError::BadRequest("That doesn't look like an email address.".to_string()))?;
+    let taken: bool = state.db.with(|connection| {
+        connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM users JOIN game_members ON game_members.user_id = users.id WHERE game_members.game_id = ?1 AND users.email = ?2)",
+            rusqlite::params![game.id, email],
+            |row| row.get(0),
+        )
+    })?;
+    if taken {
+        return Err(ApiError::Conflict("They're already in the party.".to_string()));
+    }
+    if store::email_invites_today(&state.db, game.id)? >= MAX_EMAIL_INVITES_PER_DAY {
+        return Err(ApiError::TooMany("That's as many email invites as a game can send in a day.".to_string()));
+    }
+    if store::invite_email(&state.db, game.id, &email, user.id)? {
+        let party: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
+        state.mailer.send(crate::mail::Email {
+            to: email.clone(),
+            subject: format!("{} invited you to an adventure", me.name),
+            body: format!(
+                "{} invited you to play a tabletop adventure with Claude as the Dungeon Master.\n\n{}\n\nThe party so far: {}.\n\n\
+                 Join here, signing in with this address:\n\n{}/g/{}\n",
+                me.name,
+                game.premise,
+                party.join(", "),
+                state.config.public_url,
+                game.slug
+            ),
+        });
+        state.tables.log(&game, "email_invite", json!({"by": user.id}));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

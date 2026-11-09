@@ -375,6 +375,139 @@ pub fn save_usage(db: &Database, snapshot: &dm_claude::usage::UsageSnapshot) -> 
     Ok(())
 }
 
+/// How long a "no" stands before the same person can ask again.
+pub const DENIED_FOR_MS: i64 = 24 * 60 * 60 * 1000;
+pub const PENDING: &str = "pending";
+pub const APPROVED: &str = "approved";
+pub const DENIED: &str = "denied";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct JoinRequest {
+    pub id: i64,
+    pub user_id: i64,
+    pub name: String,
+    pub status: String,
+    pub created_at: i64,
+    /// Who approved or denied it.
+    pub decided_by: Option<String>,
+}
+
+const REQUEST_COLUMNS: &str = "join_requests.id, join_requests.user_id, COALESCE(users.display_name, ''), join_requests.status,      join_requests.created_at, (SELECT display_name FROM users AS decider WHERE decider.id = join_requests.decided_by)";
+
+fn read_request(row: &Row<'_>) -> rusqlite::Result<JoinRequest> {
+    Ok(JoinRequest { id: row.get(0)?, user_id: row.get(1)?, name: row.get(2)?, status: row.get(3)?, created_at: row.get(4)?, decided_by: row.get(5)? })
+}
+
+pub fn pending_requests(db: &Database, game_id: i64) -> Result<Vec<JoinRequest>> {
+    db.with(|connection| {
+        connection
+            .prepare(&format!(
+                "SELECT {REQUEST_COLUMNS} FROM join_requests JOIN users ON users.id = join_requests.user_id \
+                 WHERE join_requests.game_id = ?1 AND join_requests.status = ?2 ORDER BY join_requests.id"
+            ))?
+            .query_map(params![game_id, PENDING], read_request)?
+            .collect()
+    })
+}
+
+/// A user's latest request to join a game, if they've made one.
+pub fn latest_request(db: &Database, game_id: i64, user_id: i64) -> Result<Option<JoinRequest>> {
+    db.with(|connection| {
+        connection
+            .query_row(
+                &format!(
+                    "SELECT {REQUEST_COLUMNS} FROM join_requests JOIN users ON users.id = join_requests.user_id \
+                     WHERE join_requests.game_id = ?1 AND join_requests.user_id = ?2 ORDER BY join_requests.id DESC LIMIT 1"
+                ),
+                params![game_id, user_id],
+                read_request,
+            )
+            .optional()
+    })
+}
+
+pub fn request_by_id(db: &Database, game_id: i64, id: i64) -> Result<Option<JoinRequest>> {
+    db.with(|connection| {
+        connection
+            .query_row(
+                &format!("SELECT {REQUEST_COLUMNS} FROM join_requests JOIN users ON users.id = join_requests.user_id WHERE join_requests.game_id = ?1 AND join_requests.id = ?2"),
+                params![game_id, id],
+                read_request,
+            )
+            .optional()
+    })
+}
+
+/// Asks to join, or returns the request already waiting. True if it's new.
+pub fn request_to_join(db: &Database, game_id: i64, user_id: i64) -> Result<(JoinRequest, bool)> {
+    let added = db.with(|connection| {
+        connection.execute(
+            "INSERT INTO join_requests (game_id, user_id, status, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+            params![game_id, user_id, PENDING, now_ms()],
+        )
+    })?;
+    Ok((latest_request(db, game_id, user_id)?.context("the request vanished")?, added == 1))
+}
+
+/// Settles a waiting request. Only the first decision counts: anyone deciding after
+/// that gets `false`.
+pub fn decide_request(db: &Database, game_id: i64, id: i64, approve: bool, decided_by: i64) -> Result<bool> {
+    let changed = db.with(|connection| {
+        connection.execute(
+            "UPDATE join_requests SET status = ?3, decided_by = ?4, decided_at = ?5 WHERE game_id = ?1 AND id = ?2 AND status = ?6",
+            params![game_id, id, if approve { APPROVED } else { DENIED }, decided_by, now_ms(), PENDING],
+        )
+    })?;
+    Ok(changed == 1)
+}
+
+/// Withdraws whatever request a new member had waiting, since they're in now.
+pub fn settle_requests_for(db: &Database, game_id: i64, user_id: i64) -> Result<()> {
+    db.with(|connection| {
+        connection.execute(
+            "UPDATE join_requests SET status = ?3, decided_at = ?4 WHERE game_id = ?1 AND user_id = ?2 AND status = ?5",
+            params![game_id, user_id, APPROVED, now_ms(), PENDING],
+        )
+    })?;
+    Ok(())
+}
+
+pub fn invite_email(db: &Database, game_id: i64, email: &str, invited_by: i64) -> Result<bool> {
+    let added = db.with(|connection| {
+        connection.execute(
+            "INSERT INTO email_invites (game_id, email, invited_by, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+            params![game_id, email, invited_by, now_ms()],
+        )
+    })?;
+    Ok(added == 1)
+}
+
+pub fn email_invites_today(db: &Database, game_id: i64) -> Result<usize> {
+    let count: i64 = db.with(|connection| {
+        connection.query_row("SELECT COUNT(*) FROM email_invites WHERE game_id = ?1 AND created_at > ?2", params![game_id, now_ms() - DENIED_FOR_MS], |row| row.get(0))
+    })?;
+    Ok(count as usize)
+}
+
+/// Whether an address was invited, and if so, by whom.
+pub fn email_invited_by(db: &Database, game_id: i64, email: &str) -> Result<Option<String>> {
+    db.with(|connection| {
+        connection
+            .query_row(
+                "SELECT COALESCE(users.display_name, 'Someone') FROM email_invites JOIN users ON users.id = email_invites.invited_by \
+                 WHERE email_invites.game_id = ?1 AND email_invites.email = ?2",
+                params![game_id, email],
+                |row| row.get(0),
+            )
+            .optional()
+    })
+}
+
+pub fn use_email_invite(db: &Database, game_id: i64, email: &str) -> Result<bool> {
+    let removed = db.with(|connection| connection.execute("DELETE FROM email_invites WHERE game_id = ?1 AND email = ?2", params![game_id, email]))?;
+    Ok(removed == 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,6 +557,37 @@ mod tests {
         restore_actions(&db, game.id, &taken).unwrap();
         let texts: Vec<String> = pending_actions(&db, game.id).unwrap().into_iter().map(|action| action.text).collect();
         assert_eq!(texts, ["first", "later"]);
+    }
+
+    #[test]
+    fn a_request_is_decided_once() {
+        let db = db_with_users(3);
+        db.with(|connection| connection.execute("UPDATE users SET display_name = 'Name' || id", [])).unwrap();
+        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let (first, new) = request_to_join(&db, game.id, 2).unwrap();
+        let (again, again_new) = request_to_join(&db, game.id, 2).unwrap();
+        assert!(new && !again_new);
+        assert_eq!((first.id, again.id, again.status.as_str(), again.name.as_str()), (first.id, first.id, PENDING, "Name2"), "one at a time");
+        assert_eq!(pending_requests(&db, game.id).unwrap().len(), 1);
+        assert!(decide_request(&db, game.id, first.id, false, 1).unwrap());
+        assert!(!decide_request(&db, game.id, first.id, true, 3).unwrap(), "the first decision stands");
+        let denied = latest_request(&db, game.id, 2).unwrap().unwrap();
+        assert_eq!((denied.status.as_str(), denied.decided_by.as_deref()), (DENIED, Some("Name1")));
+        assert!(pending_requests(&db, game.id).unwrap().is_empty());
+        let (next, _) = request_to_join(&db, game.id, 2).unwrap();
+        assert_ne!(next.id, first.id, "a new request after a decision");
+    }
+
+    #[test]
+    fn email_invites_are_used_once() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        assert!(invite_email(&db, game.id, "bob@x.com", 1).unwrap());
+        assert!(!invite_email(&db, game.id, "bob@x.com", 1).unwrap());
+        assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap().as_deref(), Some("Someone"));
+        assert!(use_email_invite(&db, game.id, "bob@x.com").unwrap());
+        assert!(!use_email_invite(&db, game.id, "bob@x.com").unwrap());
+        assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap(), None);
     }
 
     #[test]

@@ -114,6 +114,28 @@ const MIGRATIONS: &[&str] = &["
         id INTEGER PRIMARY KEY CHECK (id = 1),
         snapshot_json TEXT NOT NULL
     );
+", "
+    -- Someone with a game's link asking to be let in. status is pending, approved,
+    -- or denied; any member decides.
+    CREATE TABLE join_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        status TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        decided_by INTEGER REFERENCES users (id),
+        decided_at INTEGER
+    );
+    CREATE INDEX join_requests_game ON join_requests (game_id, status);
+    CREATE UNIQUE INDEX join_requests_one_pending ON join_requests (game_id, user_id) WHERE status = 'pending';
+    -- An address a member invited. Whoever signs in with it can join without asking.
+    CREATE TABLE email_invites (
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        email TEXT NOT NULL,
+        invited_by INTEGER NOT NULL REFERENCES users (id),
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (game_id, email)
+    );
 "];
 
 #[derive(Debug)]

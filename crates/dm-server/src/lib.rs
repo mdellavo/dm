@@ -69,6 +69,9 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{slug}/log", get(api::game_log))
         .route("/games/{slug}/invites", post(api::invite))
         .route("/games/{slug}/join", post(api::join))
+        .route("/games/{slug}/requests", post(api::request_to_join))
+        .route("/games/{slug}/requests/{id}", post(api::decide))
+        .route("/games/{slug}/email-invites", post(api::invite_by_email))
         .route("/games/{slug}/events", get(api::events))
         .route("/games/{slug}/poll", get(api::poll))
         .fallback(|| async { ApiError::NotFound });

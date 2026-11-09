@@ -331,3 +331,83 @@ async fn a_lone_action_plays_after_the_timeout_and_streams_as_events() {
     }
     assert_eq!(kinds, ["action", "round_started", "round_played"]);
 }
+
+#[tokio::test]
+async fn people_ask_to_join_and_any_member_decides() {
+    let server = serve().await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let carol = sign_in(&server, "carol@example.com", Some("Carol"), false).await;
+    let dave = sign_in(&server, "dave@example.com", Some("Dave"), false).await;
+    let (_, game) = alice.post("/api/games", json!({"premise": "a sunken temple"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+    let (_, invite) = alice.post(&format!("/api/games/{slug}/invites"), json!({})).await;
+    bob.post(&format!("/api/games/{slug}/join"), json!({"invite": invite["token"]})).await;
+
+    // Carol has the link but no invite, so she asks.
+    let (_, lobby) = carol.get(&format!("/api/games/{slug}")).await;
+    assert_eq!((lobby["request"].clone(), lobby["invited_by"].clone()), (Value::Null, Value::Null));
+    assert_eq!(carol.post(&format!("/api/games/{slug}/join"), json!({})).await.0, StatusCode::FORBIDDEN);
+    let (status, asked) = carol.post(&format!("/api/games/{slug}/requests"), json!({})).await;
+    assert_eq!((status, asked["request"]["status"].as_str()), (StatusCode::CREATED, Some("pending")));
+    let (_, lobby) = carol.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(lobby["request"]["status"], "pending");
+
+    // Members see the request, as an event and in the game.
+    let (event, _) = bob.wait_for(&slug, "join_requested", 0).await;
+    assert_eq!(event["payload"]["request"]["name"], "Carol");
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    let id = game["requests"][0]["id"].as_i64().unwrap();
+    assert_eq!(carol.post(&format!("/api/games/{slug}/requests/{id}"), json!({"approve": true})).await.0, StatusCode::NOT_FOUND, "not hers to decide");
+
+    // Alice and Bob both say yes at once: one of them lets her in, the other is told.
+    let decide = format!("/api/games/{slug}/requests/{id}");
+    let (first, second) = tokio::join!(alice.post(&decide, json!({"approve": true})), bob.post(&decide, json!({"approve": true})));
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+    let refused = if first.0 == StatusCode::CONFLICT { &first.1 } else { &second.1 };
+    assert!(refused["error"].as_str().unwrap().starts_with("Carol was already let in by "), "{refused}");
+    let (_, game) = carol.get(&format!("/api/games/{slug}")).await;
+    assert_eq!((game["member"].as_bool(), game["me"]["role"].as_str()), (Some(true), Some("player")));
+    assert_eq!(game["members"].as_array().unwrap().len(), 3);
+    assert!(game["requests"].as_array().unwrap().is_empty());
+
+    // Dave asks and is turned away, and can't ask again straight off.
+    dave.post(&format!("/api/games/{slug}/requests"), json!({})).await;
+    let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
+    let id = game["requests"][0]["id"].as_i64().unwrap();
+    assert_eq!(carol.post(&format!("/api/games/{slug}/requests/{id}"), json!({"approve": false})).await.0, StatusCode::OK, "new members decide too");
+    let (_, lobby) = dave.get(&format!("/api/games/{slug}")).await;
+    assert_eq!((lobby["request"]["status"].as_str(), lobby["request"]["decided_by"].as_str()), (Some("denied"), Some("Carol")));
+    assert_eq!(dave.post(&format!("/api/games/{slug}/requests"), json!({})).await.0, StatusCode::FORBIDDEN);
+    let (decided, _) = alice.wait_for(&slug, "request_decided", 0).await;
+    assert_eq!((decided["payload"]["name"].as_str(), decided["payload"]["approved"].as_bool()), (Some("Carol"), Some(true)));
+}
+
+#[tokio::test]
+async fn an_email_invite_lets_that_address_in() {
+    let server = serve().await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let (_, game) = alice.post("/api/games", json!({"premise": "a haunted mill"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+
+    assert_eq!(alice.post(&format!("/api/games/{slug}/email-invites"), json!({"email": "nope"})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(alice.post(&format!("/api/games/{slug}/email-invites"), json!({"email": "alice@example.com"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(bob.post(&format!("/api/games/{slug}/email-invites"), json!({"email": "erin@example.com"})).await.0, StatusCode::NOT_FOUND, "members only");
+    assert_eq!(alice.post(&format!("/api/games/{slug}/email-invites"), json!({"email": " Erin@Example.com "})).await.0, StatusCode::NO_CONTENT);
+    let sent = server.outbox.sent.lock().unwrap().iter().find(|email| email.to == "erin@example.com").map(|email| (email.subject.clone(), email.body.clone())).unwrap();
+    assert_eq!(sent.0, "Alice invited you to an adventure");
+    assert!(sent.1.contains(&format!("/g/{slug}")) && sent.1.contains("a haunted mill"), "{}", sent.1);
+
+    // Bob wasn't invited; Erin was, and joins once she signs in with that address.
+    assert_eq!(bob.post(&format!("/api/games/{slug}/join"), json!({})).await.0, StatusCode::FORBIDDEN);
+    let erin = sign_in(&server, "erin@example.com", Some("Erin"), true).await;
+    let (_, lobby) = erin.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(lobby["invited_by"], "Alice");
+    let (status, game) = erin.post(&format!("/api/games/{slug}/join"), json!({})).await;
+    assert_eq!((status, game["me"]["entity_id"].as_str()), (StatusCode::OK, Some("erin")), "{game}");
+    let (_, lobby) = sign_in(&server, "erin2@example.com", Some("Erin"), false).await.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(lobby["invited_by"], Value::Null, "the invite was for one address");
+}
