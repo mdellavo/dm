@@ -135,6 +135,12 @@ seconds.
   `versions.tf`).
 - **Email in development** is still written to the log. The server only uses SES when
   `DM_MAIL=ses`, which the deployed `/etc/dm/dm.env` sets.
+- **How the app's files are served:** there's no S3 website, CDN or nginx. Caddy
+  passes every request to dm-server, which serves the frontend from inside its binary.
+  Every file has an `ETag`, so a browser that already has it gets a `304` with no body.
+  Vite's hashed bundles (`/assets/*`) are cached for a year, tilesets for a day, and
+  the page itself is rechecked on every load, so a deploy shows up straight away.
+  Caddy compresses responses (zstd or gzip), except event streams.
 - **Per-IP rate limits** use the client's address as Caddy passes it on.
   `DM_TRUST_PROXY=true` (set in `/etc/dm/dm.env`) tells the server to trust the last
   `X-Forwarded-For` entry, and only when the connection comes from localhost.

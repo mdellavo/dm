@@ -128,6 +128,13 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
 - **Embedding:** `--features embed` builds `web/dist` and `prompts/` into the binary
   (`web.rs`), and needs `npm run build` first. Tests and development run without it
   and read from disk. Without `DM_WEB_DIR`, an embed build serves its own copy.
+  - Embedded files get an `ETag` (answering `If-None-Match` with a `304`) and a cache
+    time from `cache_control`: a year for hashed `/assets/*`, a day for `/tilesets/*`,
+    and `no-cache` for everything else.
+  - Anything served from a new top-level folder that changes without changing its
+    name must not be cached long.
+  - `cargo test -p dm-server --features embed` tests the embedded server against the
+    real build.
 - **Content Security Policy** (`lib.rs`): scripts, styles, images and connections only
   from this site, plus inline styles and `data:` images. A frontend change that loads
   anything from elsewhere will be blocked. Check the browser console after UI changes.
