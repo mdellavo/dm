@@ -1,8 +1,15 @@
 <script lang="ts">
   import { health, playerColour } from "../lib/look";
+  import { itemLook, type Tileset } from "../lib/tileset";
   import type { GameState, MemberView } from "../lib/types";
+  import Sprite from "./Sprite.svelte";
 
-  let { state, members, online }: { state: GameState; members: MemberView[]; online: number[] } = $props();
+  let { state, members, online, tiles }: { state: GameState; members: MemberView[]; online: number[]; tiles: Tileset | null } = $props();
+
+  function itemTile(item: string) {
+    const look = itemLook(item);
+    return (tiles && look && tiles.manifest.looks[look]) || null;
+  }
 
   const cards = $derived(
     members
@@ -14,9 +21,16 @@
 <div class="party">
   {#each cards as { member, entity } (member.user_id)}
     {@const life = health(entity!)}
+    {@const look = tiles?.lookOf(state, entity!)}
     <article class="card player" class:down={life.tone === "down"} style:--colour={playerColour(state, entity!.id)}>
       <header>
-        <div class="portrait" aria-hidden="true">{entity!.name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "?"}</div>
+        <div class="portrait" class:drawn={!!look} aria-hidden="true">
+          {#if tiles && look}
+            <Sprite {tiles} tile={look} scale={3} grey={life.tone === "down"} />
+          {:else}
+            {entity!.name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "?"}
+          {/if}
+        </div>
         <div class="who">
           <h3>{entity!.name}</h3>
           <p class="faint">
@@ -40,7 +54,10 @@
       {/if}
       {#if entity!.items?.length}
         <ul class="items">
-          {#each entity!.items as item, index (index)}<li>{item}</li>{/each}
+          {#each entity!.items as item, index (index)}
+            {@const icon = itemTile(item)}
+            <li>{#if tiles && icon}<Sprite {tiles} tile={icon} scale={1} />{/if}{item}</li>
+          {/each}
         </ul>
       {:else}
         <p class="faint empty">Carrying nothing</p>
@@ -55,10 +72,11 @@
   .player.down { opacity: 0.65; }
   header { display: flex; gap: 0.7rem; align-items: center; margin-bottom: 0.7rem; }
   .portrait {
-    width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0;
+    width: 56px; height: 56px; border-radius: 10px; flex-shrink: 0;
     display: grid; place-items: center; font-family: var(--serif); font-size: 1.4rem; font-weight: 700;
     background: var(--colour); color: #111;
   }
+  .portrait.drawn { background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--colour) 45%, var(--surface-2)), var(--surface-2) 70%); box-shadow: inset 0 0 0 2px var(--colour); }
   .who { min-width: 0; }
   .who h3 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .who p { margin: 0; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; }
@@ -76,6 +94,6 @@
   .stats dt { color: var(--muted); }
   .stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .items { list-style: none; padding: 0; margin: 0.7rem 0 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
-  .items li { border: 1px solid var(--line); border-radius: 6px; padding: 0.1rem 0.45rem; font-size: 0.8rem; }
+  .items li { border: 1px solid var(--line); border-radius: 6px; padding: 0.1rem 0.45rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.3rem; }
   .empty { font-size: 0.8rem; margin: 0.7rem 0 0; }
 </style>

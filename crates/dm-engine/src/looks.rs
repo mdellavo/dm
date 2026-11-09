@@ -1,78 +1,62 @@
-//! What things can look like, by name. Claude picks a look from `NAMES`, and each
+//! What things can look like, by name. Claude picks a look from `names()`, and each
 //! tileset says how to draw it, so the game never depends on a sprite sheet.
+//!
+//! The list lives in `assets/looks.json`, which the web app reads too, so the two
+//! can't disagree about what a look is called.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Looks {
+    looks: Vec<String>,
+    player_looks: Vec<String>,
+    item_words: HashMap<String, String>,
+}
+
+fn looks() -> &'static Looks {
+    static LOOKS: OnceLock<Looks> = OnceLock::new();
+    LOOKS.get_or_init(|| serde_json::from_str(include_str!("../../../assets/looks.json")).expect("assets/looks.json is valid"))
+}
 
 /// Every look, grouped as monsters, people, items, then places.
-pub const NAMES: &[&str] = &[
-    // Monsters and beasts.
-    "bat", "bear", "beetle", "boar", "bog-monster", "cultist", "cyclops", "demon", "dragon", "floating-eye", "ghost",
-    "giant-bee", "goblin", "golem", "imp", "minotaur", "mushroom", "ogre", "orc", "rat", "scorpion", "skeleton", "slime",
-    "snake", "spider", "treant", "troll", "vampire", "werewolf", "wolf", "wraith", "yeti", "zombie",
-    // People, for players and other characters.
-    "dwarf", "knight", "monk", "old-woman", "peasant", "ranger", "villager", "wizard", "woman",
-    // Items.
-    "axe", "bomb", "bottle", "bow", "bucket", "chest", "coin", "dagger", "hammer", "key", "mana-potion", "mimic", "potion",
-    "shield", "spear", "sword", "wand",
-    // Places and furniture.
-    "altar", "anvil", "bookshelf", "crystal", "grave", "gravestone", "sign", "table", "well",
-];
+pub fn names() -> &'static [String] {
+    &looks().looks
+}
 
 /// What players look like until the story says otherwise, in the order they joined.
-pub const PLAYER_LOOKS: [&str; 6] = ["knight", "wizard", "ranger", "dwarf", "monk", "villager"];
-
-/// Words in an item's name, and the look that pictures it.
-const ITEM_WORDS: &[(&str, &str)] = &[
-    ("axe", "axe"),
-    ("bomb", "bomb"),
-    ("bottle", "bottle"),
-    ("vial", "bottle"),
-    ("flask", "bottle"),
-    ("bow", "bow"),
-    ("bucket", "bucket"),
-    ("chest", "chest"),
-    ("coin", "coin"),
-    ("coins", "coin"),
-    ("gold", "coin"),
-    ("dagger", "dagger"),
-    ("knife", "dagger"),
-    ("hammer", "hammer"),
-    ("key", "key"),
-    ("mana", "mana-potion"),
-    ("potion", "potion"),
-    ("elixir", "potion"),
-    ("shield", "shield"),
-    ("spear", "spear"),
-    ("sword", "sword"),
-    ("blade", "sword"),
-    ("wand", "wand"),
-    ("staff", "wand"),
-];
+pub fn player_looks() -> &'static [String] {
+    &looks().player_looks
+}
 
 pub fn is_look(name: &str) -> bool {
-    NAMES.contains(&name)
+    names().iter().any(|look| look == name)
 }
 
 /// The look for an inventory item, from a word in its name, like `sword` for "rusty
 /// sword". The last such word wins, since English puts the noun last.
 pub fn item_look(item: &str) -> Option<&'static str> {
     let lower = item.to_lowercase();
-    lower
-        .split(|c: char| !c.is_alphanumeric())
-        .rev()
-        .find_map(|word| ITEM_WORDS.iter().find(|(word_for, _)| *word_for == word).map(|(_, look)| *look))
+    lower.split(|c: char| !c.is_alphanumeric()).rev().find_map(|word| looks().item_words.get(word).map(String::as_str))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
+    use serde_json::Value;
+
     use super::*;
+    use crate::state::TILES;
 
     #[test]
     fn every_look_is_named_once_and_items_point_at_real_looks() {
-        let mut names = NAMES.to_vec();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), NAMES.len());
-        assert!(PLAYER_LOOKS.iter().all(|look| is_look(look)));
-        assert!(ITEM_WORDS.iter().all(|(_, look)| is_look(look)));
+        let unique: HashSet<&String> = names().iter().collect();
+        assert_eq!(unique.len(), names().len());
+        assert!(player_looks().iter().all(|look| is_look(look)));
+        assert!(looks().item_words.values().all(|look| is_look(look)));
     }
 
     #[test]
@@ -81,5 +65,53 @@ mod tests {
         assert_eq!(item_look("a bag of gold coins"), Some("coin"));
         assert_eq!(item_look("sword-breaker shield"), Some("shield"));
         assert_eq!(item_look("old map"), None);
+        assert_eq!(item_look("Swordfish"), None, "whole words only");
+    }
+
+    /// Every tileset the web app ships draws every look and every kind of ground,
+    /// with tiles that are on their sheets.
+    #[test]
+    fn every_tileset_draws_everything() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/public/tilesets");
+        let mut found = 0;
+        for entry in std::fs::read_dir(dir).expect("web/public/tilesets exists") {
+            let path = entry.unwrap().path().join("manifest.json");
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            found += 1;
+            let manifest: Value = serde_json::from_str(&text).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            let name = path.display();
+            let sheets = manifest["sheets"].as_object().unwrap_or_else(|| panic!("{name} has no sheets"));
+            let check_tile = |what: &str, tile: &Value| {
+                let sheet = tile["sheet"].as_str().unwrap_or_else(|| panic!("{name}: {what} has no sheet"));
+                let info = &sheets.get(sheet).unwrap_or_else(|| panic!("{name}: {what} is on a sheet called {sheet}, which there isn't"));
+                let count = info["columns"].as_u64().unwrap() * info["rows"].as_u64().unwrap();
+                for key in ["index", "top"] {
+                    if let Some(index) = tile[key].as_u64() {
+                        assert!(index < count, "{name}: {what}'s {key} is off its sheet");
+                    }
+                }
+            };
+            for look in names() {
+                let tile = &manifest["looks"][look];
+                assert!(tile.is_object(), "{name} has no look called {look}");
+                check_tile(look, tile);
+            }
+            for (char, _) in TILES {
+                let ground = &manifest["ground"][char.to_string()];
+                assert!(ground.is_object(), "{name} doesn't draw {char:?}");
+                for layer in ["tiles", "over"] {
+                    for tile in ground[layer].as_array().into_iter().flatten() {
+                        check_tile(&format!("ground {char:?}"), tile);
+                    }
+                }
+                // A base is another kind of ground drawn underneath, like grass under a tree.
+                if let Some(base) = ground["base"].as_str() {
+                    assert!(manifest["ground"][base]["tiles"].is_array(), "{name}: ground {char:?} stands on {base:?}, which has no tiles");
+                }
+                let drawn = ground["tiles"].is_array() || ground["effect"].is_string() || ground["base"].is_string();
+                assert!(drawn, "{name}: ground {char:?} draws nothing");
+            }
+        }
+        assert!(found > 0, "no tilesets in {dir}");
     }
 }

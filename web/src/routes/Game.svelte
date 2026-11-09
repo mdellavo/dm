@@ -4,6 +4,8 @@
   import { link, router } from "../lib/router.svelte";
   import Lobby from "../components/Lobby.svelte";
   import MapGrid from "../components/MapGrid.svelte";
+  import MapView from "../components/MapView.svelte";
+  import { tileset, type Tileset } from "../lib/tileset";
   import MapKey from "../components/MapKey.svelte";
   import PartyCards from "../components/PartyCards.svelte";
   import Story from "../components/Story.svelte";
@@ -14,9 +16,12 @@
   // App keys this component by slug, so a new game is a new component.
   const live = new LiveGame(untrack(() => slug));
   let joinError = $state<string | null>(null);
+  let tiles = $state<Tileset | null>(null);
+  let tilesFailed = $state(false);
   let joining = $state(false);
 
   onMount(async () => {
+    tileset().then((loaded) => (tiles = loaded), () => (tilesFailed = true));
     await live.load();
     if (invite && live.view && !live.view.member) await join();
     else if (invite) router.navigate(`/g/${slug}`, { replace: true });
@@ -85,10 +90,16 @@
     <div class="layout">
       <section class="world">
         <div class="card map-card">
-          <MapGrid state={game.state} me={game.me.entity_id} />
-          <MapKey state={game.state} />
+          {#if tiles}
+            <MapView state={game.state} me={game.me.entity_id} {tiles} />
+          {:else if tilesFailed}
+            <MapGrid state={game.state} me={game.me.entity_id} />
+          {:else}
+            <div class="map-loading" style:aspect-ratio="{game.state.width} / {game.state.height}"></div>
+          {/if}
+          <MapKey state={game.state} {tiles} />
         </div>
-        <PartyCards state={game.state} members={game.members} online={live.online} />
+        <PartyCards state={game.state} members={game.members} online={live.online} {tiles} />
       </section>
       <section class="play">
         <Story rounds={game.rounds} members={game.members} thinking={live.thinking} over={game.status === "over"} />
@@ -117,6 +128,7 @@
   .world > :global(.party) { order: 3; }
   .play { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
   .over { text-align: center; }
+  .map-loading { width: 100%; border-radius: 6px; background: #0e0e10; }
   @media (min-width: 960px) {
     .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
     .world { display: flex; flex-direction: column; gap: 1rem; min-width: 0; position: sticky; top: 1rem; }

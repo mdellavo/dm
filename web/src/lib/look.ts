@@ -43,17 +43,20 @@ export function colour(state: GameState, entity: Entity): string {
 }
 
 /// One or two characters to mark each entity: its initial, numbered when several
-/// share one, like W1 and W2 for two wolves. Places are drawn without a letter, so
-/// they don't take part.
+/// share one, like W1 and W2 for two wolves. Players are numbered among themselves,
+/// since they're told apart by colour, and places have no letter at all.
 export function markers(state: GameState): Map<string, string> {
-  const byInitial = new Map<string, Entity[]>();
-  for (const entity of state.entities.filter((entity) => entity.kind !== "feature")) {
-    const initial = (entity.name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
-    byInitial.set(initial, [...(byInitial.get(initial) ?? []), entity]);
-  }
   const marks = new Map<string, string>();
-  for (const [initial, entities] of byInitial) {
-    entities.forEach((entity, index) => marks.set(entity.id, entities.length > 1 ? `${initial}${index + 1}` : initial));
+  const groups = [state.entities.filter((entity) => entity.kind === "player"), state.entities.filter((entity) => entity.kind !== "player" && entity.kind !== "feature")];
+  for (const group of groups) {
+    const byInitial = new Map<string, Entity[]>();
+    for (const entity of group) {
+      const initial = (entity.name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
+      byInitial.set(initial, [...(byInitial.get(initial) ?? []), entity]);
+    }
+    for (const [initial, entities] of byInitial) {
+      entities.forEach((entity, index) => marks.set(entity.id, entities.length > 1 ? `${initial}${index + 1}` : initial));
+    }
   }
   return marks;
 }

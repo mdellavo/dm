@@ -125,7 +125,7 @@ impl RoundTools {
                     and must be one of: {}. Pick the closest; something with no close look is left without one and \
                     drawn as a lettered token.",
                     legend.join(", "),
-                    crate::looks::NAMES.join(", ")
+                    crate::looks::names().join(", ")
                 ),
                 "input_schema": {
                     "type": "object",

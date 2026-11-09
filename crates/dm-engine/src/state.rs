@@ -61,7 +61,7 @@ pub struct Entity {
     /// The user who plays this character.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<String>,
-    /// How it's drawn, from `looks::NAMES`. Without one it's a lettered token, or
+    /// How it's drawn, from `looks::names()`. Without one it's a lettered token, or
     /// for a player, a look picked by the order they joined.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
@@ -99,7 +99,7 @@ pub enum Change {
         #[serde(default)]
         look: Option<String>,
     },
-    /// How something is drawn, from `looks::NAMES`, like a player who says they're an elf.
+    /// How something is drawn, from `looks::names()`, like a player who says they're an elf.
     SetLook { id: String, look: String },
     /// A stat like gold or XP, or with no value, removes it.
     SetStat { id: String, stat: String, value: Option<i32> },

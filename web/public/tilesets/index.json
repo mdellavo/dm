@@ -1,0 +1,9 @@
+{
+ "tilesets": [
+  {
+   "id": "kenney-tiny",
+   "name": "Tiny Town & Dungeon"
+  }
+ ],
+ "default": "kenney-tiny"
+}

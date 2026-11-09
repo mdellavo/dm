@@ -15,12 +15,19 @@ in the browser. Forked one way from the `!dm` game in matrix-llm-bot.
 - `crates/dm-server`: the backend, `dm-server`. It handles email sign-in, games and
   invites, plays rounds, and pushes events over SSE with a long-polling fallback.
   Data is stored in SQLite.
-- `assets/tiles`: the CC0 sprite sheets the web map will draw from (see its README).
+- `assets/looks.json`: the look names Claude can pick from. The engine and the web
+  app both read it.
+- `web/public/tilesets/`: the tilesets the map is drawn with. Each has sprite sheets
+  and a `manifest.json` saying which tile draws each kind of ground and each look. A
+  test in `dm-engine` checks that every tileset draws everything.
 
 - `web/`: the frontend, built with Svelte 5, TypeScript and Vite 6. It covers sign-in,
   your games, new games, the lobby with invite links, and the game screen: map, key,
-  party cards, story, and the action box. The map is drawn with CSS for now, and
-  becomes WebGL in milestone 4.
+  party cards, story, and the action box. The map is drawn with WebGL2 by a small
+  renderer in `web/src/lib/map/`. Each tile and sprite is one instanced quad from a
+  single texture, and shaders draw the water, mountains, glows and darkness. Creatures
+  glide when they move. Labels and tooltips are HTML laid over the map. Without
+  WebGL2, it falls back to a map drawn with CSS.
 
 ## Running the app
 
