@@ -18,6 +18,7 @@ Svelte frontend.
 
 - [Status and milestones](#status-and-milestones)
 - [Quick start](#quick-start)
+- [Running the dev servers](#running-the-dev-servers)
 - [How a game works](#how-a-game-works)
 - [Layout](#layout)
 - [Configuration](#configuration)
@@ -67,7 +68,8 @@ Milestones 1 to 7 are done. One is left.
 
 ## Quick start
 
-You need Rust 1.97 or later, Node 20.8 or later, and an Anthropic API key.
+You need Rust 1.97 or later, Node 20.8 or later, and an Anthropic API key. The dev
+servers also use `tmux`.
 
 ```sh
 (cd web && npm install && npm run build)
@@ -78,6 +80,89 @@ Open <http://127.0.0.1:8080>. Use exactly the host in `DM_PUBLIC_URL`, not
 `localhost`, because the server refuses changes sent from any other origin.
 
 Sign-in emails are written to the server log for now, so the link and code are there.
+
+This runs the server the way it would be deployed: it serves the built frontend from
+`web/dist`. While working on the code, use the dev servers instead.
+
+## Running the dev servers
+
+During development, two servers run side by side:
+- **`dm-server`** on <http://127.0.0.1:8080>: the API, rounds and events.
+- **The Vite dev server** on <http://localhost:5173>: serves the frontend, reloads it
+  as you edit, and passes `/api` through to `dm-server`.
+
+Open <http://localhost:5173>.
+
+### With `dev.sh` (tmux)
+
+`dev.sh` needs `tmux` (`brew install tmux`) as well as Rust and Node. From the
+repository's root:
+
+```sh
+export DM_ANTHROPIC_API_KEY=sk-ant-...      # optional: without it, rounds can't be played
+./dev.sh                                   # start the session and attach to it
+./dev.sh --detach                          # or start it in the background
+./dev.sh stop                              # end the session and both servers
+```
+
+It opens a tmux session called `dm-dev`:
+
+```
+┌──────────────────────┬──────────────────────┐
+│ dm-server (cargo)    │ vite (npm run dev)   │
+├──────────────────────┴──────────────────────┤
+│ a shell in the repository                   │
+└─────────────────────────────────────────────┘
+```
+
+- **Session:** running `./dev.sh` again while the session is up attaches to it rather
+  than starting another.
+- **Frontend packages:** on the first run, it installs them if `web/node_modules`
+  is missing.
+- **Settings it gives the server:**
+  - `DM_PUBLIC_URL=http://localhost:5173`, so the server's same-origin check accepts
+    the Vite page and email links point at it
+  - `DM_DATABASE=data/dev.db`; delete that file for a fresh start
+  - `DM_COST_LIMIT_USD=2`, unless you set it yourself
+- **Passed through from your shell if set:** `DM_ANTHROPIC_API_KEY`,
+  `DM_ANTHROPIC_BASE_URL`, `DM_MODEL`, `DM_ROUND_TIMEOUT_SECS` and `RUST_LOG`.
+- **Signing in:** email isn't sent yet, so sign-in links and codes appear in the
+  `dm-server` pane. Look for `type this code: NNNNNN`.
+- **Getting around tmux:**
+  - `Ctrl-b` then an arrow key moves between panes.
+  - `Ctrl-b d` detaches and leaves everything running; `./dev.sh` attaches again.
+  - `Ctrl-b z` zooms the current pane in and out.
+- **Restarting a server:** each pane is an ordinary shell with the command typed in.
+  To restart one (for example, after changing Rust code), press `Ctrl-c` in its pane,
+  then up and Enter. Vite reloads frontend changes by itself.
+
+### Without tmux
+
+Run each server in its own terminal, from the repository's root:
+
+```sh
+# terminal 1: the API
+DM_PUBLIC_URL=http://localhost:5173 DM_DATABASE=data/dev.db DM_COST_LIMIT_USD=2 \
+  DM_ANTHROPIC_API_KEY=sk-ant-... cargo run -p dm-server
+
+# terminal 2: the frontend
+cd web && npm install && npm run dev
+```
+
+Then open <http://localhost:5173>.
+
+### Common problems
+
+- **"That request came from another site."** The page's address doesn't match
+  `DM_PUBLIC_URL`. Open exactly <http://localhost:5173>, not `127.0.0.1:5173`, or set
+  `DM_PUBLIC_URL` to the address you use.
+- **"couldn't listen on 127.0.0.1:8080"** Another server is already running. Stop it,
+  or end an old session with `./dev.sh stop`.
+- **The DM never answers.** Without `DM_ANTHROPIC_API_KEY`, rounds are paused with a
+  message saying so. Set the key and restart `dm-server`.
+- **Vite won't start** with an error about the Node version. Node 20.8 or later is
+  needed, and the frontend's packages are pinned to work on it. Run `npm install` in
+  `web/` after pulling.
 
 ## How a game works
 
@@ -295,17 +380,8 @@ cargo run -p dm-cli -- resume saves/cave-in-the-woods-x7k2.json
 
 ## Development
 
-```sh
-./dev.sh                                   # server and Vite in tmux panes, with a shell
-./dev.sh --detach                          # the same, in the background
-./dev.sh stop                              # end the session
-```
-
-`./dev.sh` starts a tmux session with `dm-server` on the left and the Vite dev server
-on the right, both already pointed at each other, plus a shell underneath. Open
-<http://localhost:5173>. It uses `data/dev.db`, caps spend at $2 unless
-`DM_COST_LIMIT_USD` is set, and passes `DM_ANTHROPIC_API_KEY` through from your
-environment. Sign-in codes show up in the server's pane.
+To run the app while working on it, see [Running the dev servers](#running-the-dev-servers).
+To check a change:
 
 ```sh
 cargo test --workspace                     # all Rust tests; no API key needed
@@ -314,9 +390,6 @@ cargo clippy --workspace --all-targets     # keep it clean
 (cd web && npm run build)                  # build web/dist for the server to serve
 ```
 
-- **Hot reload without tmux:** run the server with
-  `DM_PUBLIC_URL=http://localhost:5173`, run `npm run dev` in `web/`, and open
-  <http://localhost:5173>. Vite passes `/api` through to the server.
 - **Claude in tests:** tests that touch Claude run against a local fake Messages API.
   The server's end-to-end tests are in `crates/dm-server/tests/api.rs`.
 - **The API key and Claude Code:** use `DM_ANTHROPIC_API_KEY`, not
