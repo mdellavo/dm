@@ -43,7 +43,7 @@ All eight milestones are done.
 | 5 | Invites | ✅ `a4e9b31` | Asking to join from a link, approval by any member (the first answer stands), and invites by email. |
 | 6 | Party chat and presence | ✅ `e8528e5` | Out-of-character chat, kept from the DM, in tabs with unread counts, plus a "who's here" strip. |
 | 7 | Prompt library and tilesets | ✅ `dde4c48` | Eight starting prompts, 1-Bit and Roguelike tilesets, and per-player tileset switching. |
-| 8 | Hardening and deployment | ✅ `534fd48`, then this one | Email through SES; deployment to EC2 with Terraform (SES, S3, Route 53, Litestream backups, `deploy/deploy.sh`); per-IP and per-user rate limits; per-game and per-owner daily Claude budgets; the frontend and prompts built into a single binary; security headers; shutdown that waits for rounds in progress; and the long-polling fallback, checked in a browser. |
+| 8 | Hardening and deployment | ✅ `534fd48`, `331d3ea` | Email through SES; deployment to EC2 with Terraform (SES, S3, Route 53, Litestream backups, `deploy/deploy.sh`); per-IP and per-user rate limits; per-game and per-owner daily Claude budgets; the frontend and prompts built into a single binary; security headers; shutdown that waits for rounds in progress; and the long-polling fallback, checked in a browser. |
 
 ### Decisions made along the way
 
