@@ -82,6 +82,32 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   - `{@const}` must sit directly inside `{#each}`/`{#if}`, not inside an element.
   - Components keyed by a route value read it once, with `untrack`.
 
+## Deployment
+
+`deploy/` holds the Terraform for EC2, S3, SES and Route 53, the instance's first-boot
+script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
+
+- **Never apply for the user.** Never run `terraform apply`, `deploy.sh`, or anything
+  else that creates, changes or deletes AWS resources unless asked. Those cost money
+  and are hard to undo. `terraform fmt`, `terraform validate` and
+  `deploy/deploy.sh --build` are safe.
+- **Escaping in the first-boot script.** Terraform fills in the template's
+  placeholders, so bash's own `${...}` must be written `$${...}`. After changing it,
+  render it with `terraform console` and run `bash -n` and `shellcheck` on the result.
+- **Tool versions are pinned with checksums** (Caddy, Litestream) in `server.tf`. To
+  update one, use a release at least two weeks old and its published checksum.
+- **The server is x86_64** (t3a.micro, Ubuntu). `deploy.sh` builds a static musl
+  binary in an Alpine Docker container (`build.Dockerfile`), natively on an x86 Mac.
+  Terraform refuses Graviton instance types; switching to arm64 would mean
+  cross-compiling for `aarch64-unknown-linux-musl` (for example with cargo-zigbuild)
+  and the ARM builds and checksums of Caddy and Litestream.
+- **The AWS CLI on the server is a snap** (`/snap/bin/aws`). Snaps run through a
+  setuid helper, which the hardened `dm` service (`NoNewPrivileges`) can't use.
+  Anything needing the CLI runs as root, like `dm-secrets` through `ExecStartPre=+`.
+- **AWS SDK crates** (`aws-config`, `aws-sdk-sesv2`) are pinned to exact versions from
+  the same release. Mixing releases pulls in two `aws-smithy-*` versions and fails to
+  compile.
+
 ## Testing patterns
 
 - **Engine:** plain unit tests next to the code.

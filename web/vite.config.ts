@@ -7,6 +7,10 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 export default defineConfig({
   plugins: [svelte()],
   server: {
+    // Fail rather than move to another port: the server's same-origin check and
+    // dev.sh both expect 5173.
+    port: 5173,
+    strictPort: true,
     proxy: {
       "/api": { target: "http://127.0.0.1:8080" },
     },

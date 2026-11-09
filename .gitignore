@@ -5,3 +5,5 @@
 /data
 /web/node_modules
 /web/dist
+deploy/out/
+deploy/dm-server.linux

@@ -24,6 +24,7 @@ Svelte frontend.
 - [Configuration](#configuration)
 - [API](#api)
 - [Events](#events)
+- [Deploying](#deploying)
 - [Playing in the terminal](#playing-in-the-terminal)
 - [Development](#development)
 - [Costs and limits](#costs-and-limits)
@@ -42,7 +43,7 @@ Milestones 1 to 7 are done. One is left.
 | 5 | Invites | ✅ `a4e9b31` | Asking to join from a link, approval by any member (the first answer stands), and invites by email. |
 | 6 | Party chat and presence | ✅ `e8528e5` | Out-of-character chat, kept from the DM, in tabs with unread counts, plus a "who's here" strip. |
 | 7 | Prompt library and tilesets | ✅ `dde4c48` | Eight starting prompts, 1-Bit and Roguelike tilesets, and per-player tileset switching. |
-| 8 | Hardening | ⏳ next | Real email over SMTP, per-IP and per-user rate and cost limits, checking the long-polling fallback in a browser, a Dockerfile and deployment, and embedding the frontend in the binary. |
+| 8 | Hardening and deployment | 🚧 in progress | Done: email through SES, and deployment to EC2 with Terraform (SES, S3, Route 53, Litestream backups, `deploy/deploy.sh`). Left: per-IP and per-user rate and cost limits, checking the long-polling fallback in a browser, and embedding the frontend in the binary. |
 
 ### Decisions made along the way
 
@@ -79,7 +80,8 @@ DM_ANTHROPIC_API_KEY=sk-ant-... DM_COST_LIMIT_USD=5 cargo run -p dm-server
 Open <http://127.0.0.1:8080>. Use exactly the host in `DM_PUBLIC_URL`, not
 `localhost`, because the server refuses changes sent from any other origin.
 
-Sign-in emails are written to the server log for now, so the link and code are there.
+Locally, sign-in emails are written to the server log, so the link and code are
+there. Deployed, they go out through Amazon SES (`DM_MAIL=ses`).
 
 This runs the server the way it would be deployed: it serves the built frontend from
 `web/dist`. While working on the code, use the dev servers instead.
@@ -102,8 +104,13 @@ repository's root:
 export DM_ANTHROPIC_API_KEY=sk-ant-...      # optional: without it, rounds can't be played
 ./dev.sh                                   # start the session and attach to it
 ./dev.sh --detach                          # or start it in the background
+./dev.sh --no-browser                      # don't open Chrome (combines with --detach)
 ./dev.sh stop                              # end the session and both servers
 ```
+
+Once both servers answer, `dev.sh` opens <http://localhost:5173> in Chrome, or in the
+default browser if Chrome isn't installed. On the first run, the Rust build can take
+a few minutes before that happens.
 
 It opens a tmux session called `dm-dev`:
 
@@ -116,7 +123,7 @@ It opens a tmux session called `dm-dev`:
 ```
 
 - **Session:** running `./dev.sh` again while the session is up attaches to it rather
-  than starting another.
+  than starting another, and doesn't open another tab.
 - **Frontend packages:** on the first run, it installs them if `web/node_modules`
   is missing.
 - **Settings it gives the server:**
@@ -158,6 +165,9 @@ Then open <http://localhost:5173>.
   `DM_PUBLIC_URL` to the address you use.
 - **"couldn't listen on 127.0.0.1:8080"** Another server is already running. Stop it,
   or end an old session with `./dev.sh stop`.
+- **Vite says port 5173 is in use.** Another project's dev server has it. Vite refuses
+  to move to another port, because the server's same-origin check and `dev.sh` both
+  expect 5173. Stop the other server first.
 - **The DM never answers.** Without `DM_ANTHROPIC_API_KEY`, rounds are paused with a
   message saying so. Set the key and restart `dm-server`.
 - **Vite won't start** with an error about the Node version. Node 20.8 or later is
@@ -289,6 +299,8 @@ The server reads its settings from the environment.
 | `DM_MAX_GAMES_PER_USER` | `3` | Games not yet over, per owner. |
 | `DM_WEB_DIR` | `web/dist` | The built frontend. Any path outside `/api` serves it, falling back to `index.html`. |
 | `DM_PROMPTS_DIR` | `prompts` | The prompt library. |
+| `DM_MAIL` | `log` | Where email goes: `log` writes it to the log, and `ses` sends it through Amazon SES, using the environment's AWS credentials and `AWS_REGION`. |
+| `DM_MAIL_FROM` | none | Who email is from, like `Dungeon Master <noreply@example.com>`. Needed with `DM_MAIL=ses`. |
 
 `RUST_LOG` controls log verbosity. The default is `info,tower_http=warn`.
 
@@ -364,6 +376,23 @@ client that reconnects gets everything it missed. Each event is sent as
 
 Presence (`{"kind": "presence", "payload": {"online": [...]}}`) is sent as it changes.
 It isn't numbered or stored.
+
+## Deploying
+
+`deploy/` holds everything for running the game on AWS: Terraform for an EC2 instance,
+S3, SES and the domain, plus `deploy/deploy.sh` to build and ship releases. It costs
+about $11.30–11.80 a month before Claude, on a t3a.micro running Ubuntu. See [deploy/README.md](deploy/README.md) for the
+steps.
+
+In short:
+
+```sh
+cd deploy/terraform && cp terraform.tfvars.example terraform.tfvars   # set your domain
+terraform init && terraform apply
+aws ssm put-parameter --overwrite --type SecureString \
+  --name "$(terraform output -raw api_key_parameter)" --value 'sk-ant-...'
+cd ../.. && deploy/deploy.sh
+```
 
 ## Playing in the terminal
 

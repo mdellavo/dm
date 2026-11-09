@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (which git ignores) and fill in.
+domain_name = "dm.example.com"
+zone_name   = "example.com"
+create_zone = false
+region      = "us-east-1"
+# acme_email     = "you@example.com"
+# instance_type  = "t3a.micro"
+# cost_limit_usd = 10

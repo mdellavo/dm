@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use dm_claude::{Client, Config as ClaudeConfig};
 use dm_server::config::Config;
 use dm_server::db::Database;
-use dm_server::mail::LogMailer;
+use dm_server::mail::{LogMailer, Mailer, SesMailer};
 use dm_server::{AppState, router};
 use tracing::{info, warn};
 
@@ -29,7 +29,16 @@ async fn main() -> Result<()> {
     };
     let db = Database::open(&config.database)?;
     let listen = config.listen;
-    let state = AppState::new(config, db, Arc::new(LogMailer), anthropic)?;
+    let mailer: Arc<dyn Mailer> = match config.mail.as_str() {
+        "log" => Arc::new(LogMailer),
+        "ses" => {
+            let from = config.mail_from.clone().context("DM_MAIL=ses needs DM_MAIL_FROM, like 'Dungeon Master <noreply@example.com>'")?;
+            info!(%from, "sending email through SES");
+            Arc::new(SesMailer::new(from).await)
+        }
+        other => anyhow::bail!("DM_MAIL is {other}; it should be log or ses"),
+    };
+    let state = AppState::new(config, db, mailer, anthropic)?;
     state.tables.resume()?;
 
     let listener = tokio::net::TcpListener::bind(listen).await.with_context(|| format!("couldn't listen on {listen}"))?;

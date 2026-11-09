@@ -7,10 +7,13 @@
 #   │ a shell in the repository                   │
 #   └─────────────────────────────────────────────┘
 #
-# Open http://localhost:5173. Vite reloads the frontend as you edit and passes /api
-# through to the server on 127.0.0.1:8080. Re-run this to attach to the session
-# again, `./dev.sh --detach` to start it in the background, or `./dev.sh stop` to
-# end it.
+# Once both servers answer, it opens http://localhost:5173 in Chrome. Vite reloads
+# the frontend as you edit and passes /api through to the server on 127.0.0.1:8080.
+#
+#   ./dev.sh                 start (or attach to) the session
+#   ./dev.sh --detach        start it in the background
+#   ./dev.sh --no-browser    don't open Chrome (combines with --detach)
+#   ./dev.sh stop            end the session and both servers
 #
 # The server reads DM_ANTHROPIC_API_KEY from your environment; without it, everything
 # works except playing rounds. Spend is capped by DM_COST_LIMIT_USD, which is $2 here
@@ -26,13 +29,23 @@ for tool in tmux cargo npm; do
   command -v "$tool" >/dev/null || { echo "dev.sh needs $tool, which isn't installed." >&2; exit 1; }
 done
 
-if [[ "${1:-}" == "stop" ]]; then
-  tmux kill-session -t "$SESSION" 2>/dev/null && echo "Stopped $SESSION." || echo "$SESSION isn't running."
-  exit 0
-fi
+URL="http://localhost:5173"
+detach=false
+browser=true
+for arg in "$@"; do
+  case "$arg" in
+    stop)
+      tmux kill-session -t "$SESSION" 2>/dev/null && echo "Stopped $SESSION." || echo "$SESSION isn't running."
+      exit 0
+      ;;
+    --detach) detach=true ;;
+    --no-browser) browser=false ;;
+    *) echo "Usage: ./dev.sh [--detach] [--no-browser] | ./dev.sh stop" >&2; exit 2 ;;
+  esac
+done
 
 attach() {
-  if [[ "${1:-}" == "--detach" ]]; then
+  if $detach; then
     echo "Started $SESSION. Attach with: tmux attach -t $SESSION"
   elif [[ -n "${TMUX:-}" ]]; then
     tmux switch-client -t "$SESSION"
@@ -41,8 +54,27 @@ attach() {
   fi
 }
 
+# Opens the app in Chrome once Vite and dm-server both answer, so the page doesn't
+# load before the API is up. The first cargo build can take a few minutes, so this
+# waits up to ten. Falls back to the default browser where Chrome isn't installed.
+open_when_ready() {
+  for _ in $(seq 1 600); do
+    if curl -fsS -o /dev/null "$URL" && curl -fsS -o /dev/null http://127.0.0.1:8080/health; then
+      if [[ "$(uname)" == "Darwin" ]]; then
+        open -a "Google Chrome" "$URL" || open "$URL"
+      elif command -v google-chrome >/dev/null; then
+        google-chrome "$URL" &
+      elif command -v xdg-open >/dev/null; then
+        xdg-open "$URL"
+      fi
+      return 0
+    fi
+    sleep 1
+  done
+}
+
 if tmux has-session -t "$SESSION" 2>/dev/null; then
-  attach "${1:-}"
+  attach
   exit 0
 fi
 
@@ -82,7 +114,16 @@ tmux set-option -t "$SESSION" -w pane-border-format ' #{pane_title} '
 
 tmux send-keys -t "$server" "cargo run -p dm-server" Enter
 tmux send-keys -t "$web" "npm run dev" Enter
-tmux send-keys -t "$shell" "echo 'Open http://localhost:5173  ·  ./dev.sh stop to end the session'" Enter
+if $browser; then
+  hint="Chrome opens $URL once both servers are up"
+else
+  hint="Open $URL"
+fi
+tmux send-keys -t "$shell" "echo '$hint  ·  ./dev.sh stop to end the session'" Enter
 
 tmux select-pane -t "$shell"
-attach "${1:-}"
+if $browser; then
+  open_when_ready >/dev/null 2>&1 &
+  disown
+fi
+attach

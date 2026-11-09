@@ -76,6 +76,8 @@ async fn serve() -> Server {
         max_games_per_user: 2,
         web_dir: std::env::temp_dir().join(format!("dm-web-test-{}", std::process::id())),
         prompts_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts").into(),
+        mail: "log".to_string(),
+        mail_from: None,
     };
     std::fs::create_dir_all(&config.web_dir).unwrap();
     std::fs::write(config.web_dir.join("index.html"), "<!doctype html><title>app</title>").unwrap();

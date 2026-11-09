@@ -1,0 +1,81 @@
+variable "domain_name" {
+  description = "Where the game is played, like dm.example.com. Email is sent from this domain too."
+  type        = string
+}
+
+variable "zone_name" {
+  description = "The Route 53 hosted zone the domain is in, like example.com. Can be the same as domain_name."
+  type        = string
+}
+
+variable "create_zone" {
+  description = "Create the hosted zone. Leave false if it already exists in Route 53 (for example, because the domain was registered there)."
+  type        = bool
+  default     = false
+}
+
+variable "region" {
+  description = "AWS region for everything, SES included."
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "name" {
+  description = "Prefix for resource names and tags."
+  type        = string
+  default     = "dm"
+}
+
+variable "instance_type" {
+  description = "EC2 instance type: an x86_64 one, since that's what the server is built for. t3a.micro (1 GB) leaves room; t3a.nano (0.5 GB) costs half."
+  type        = string
+  default     = "t3a.micro"
+}
+
+variable "ubuntu_version" {
+  description = "Ubuntu LTS release for the server, as in Canonical's image names."
+  type        = string
+  default     = "24.04"
+}
+
+variable "root_volume_gb" {
+  description = "Size of the instance's disk. The database is small; most of this is the OS."
+  type        = number
+  default     = 10
+}
+
+variable "mail_from_name" {
+  description = "The name sign-in emails come from."
+  type        = string
+  default     = "Dungeon Master"
+}
+
+variable "mail_from_local_part" {
+  description = "The address emails come from is this, @ domain_name."
+  type        = string
+  default     = "noreply"
+}
+
+variable "cost_limit_usd" {
+  description = "DM_COST_LIMIT_USD: every game pauses once estimated Claude spend reaches it."
+  type        = number
+  default     = 10
+}
+
+variable "model" {
+  description = "DM_MODEL: the Claude model the DM plays with."
+  type        = string
+  default     = "claude-opus-5-5"
+}
+
+variable "max_active_games" {
+  description = "DM_MAX_ACTIVE_GAMES: games not yet over, server-wide."
+  type        = number
+  default     = 20
+}
+
+variable "acme_email" {
+  description = "Email for Let's Encrypt's certificate notices. Optional."
+  type        = string
+  default     = ""
+}

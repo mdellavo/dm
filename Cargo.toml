@@ -20,3 +20,7 @@ tokio = { version = "1.53.0", features = ["rt-multi-thread", "macros", "signal",
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 axum = "0.8.9"
+
+# Release builds are what deploy.sh ships: no debug symbols, so the binary is smaller.
+[profile.release]
+strip = "symbols"

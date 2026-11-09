@@ -10,6 +10,10 @@ dm-engine.workspace = true
 dm-claude.workspace = true
 anyhow.workspace = true
 async-stream = "0.3.6"
+# Sending email through SES with the server's own AWS role, so there are no SMTP
+# passwords to keep.
+aws-config = { version = "=1.13.0", features = ["behavior-version-latest"] }
+aws-sdk-sesv2 = "=1.141.0"
 axum.workspace = true
 futures-util = { version = "0.3.32", default-features = false }
 rand.workspace = true
