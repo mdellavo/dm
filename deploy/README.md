@@ -64,6 +64,16 @@ running, Node, and a domain.
    the registrar's name servers at the `name_servers` output, and run `apply` again
    once DNS has moved (the SES and DNS records wait on it).
 
+   **Alongside other infrastructure:** the server goes in the account's default VPC
+   unless `vpc_id` and `subnet_id` name another VPC and one of its public subnets.
+   The zone can be one another Terraform project manages: this one only looks it up
+   and adds records for `domain_name` and the names under it. Use a subdomain, like
+   `dm.example.com`, so nothing it adds clashes with the zone's own records, such as
+   an existing TXT record at the zone's apex. If the other project should own the
+   domain's `A` record, set `manage_app_record = false` and point its record at the
+   `public_ip` output. If this project already made the record, first run
+   `terraform state rm aws_route53_record.app`, or the next `apply` deletes it.
+
 2. **Add the Claude API key.** It goes straight into Parameter Store, never into
    Terraform:
    ```sh
@@ -74,8 +84,11 @@ running, Node, and a domain.
 3. **Get out of the SES sandbox.** New accounts can only send to verified addresses.
    - In the SES console, open "Account dashboard", then "Request production
      access", and describe it as transactional sign-in email.
-   - Until it's approved, verify your own address under "Verified identities" to
-     test with.
+   - Until it's approved, SES sends only to verified addresses. Otherwise the
+     server logs `MessageRejected: Email address is not verified` and the sign-in
+     email never arrives. To test, add your address to `verified_recipients` in
+     `terraform.tfvars`, run `terraform apply`, and click the link in the email
+     from AWS.
    - The domain verifies itself through the DKIM records, usually within an hour.
 
 4. **Deploy.**
@@ -101,11 +114,52 @@ running, Node, and a domain.
 | Deploy a new version | `deploy/deploy.sh` |
 | Build without deploying | `deploy/deploy.sh --build` (output in `deploy/out/`) |
 | A shell on the server | `aws ssm start-session --target $(terraform -chdir=deploy/terraform output -raw instance_id)` (needs the Session Manager plugin) |
-| Logs | `journalctl -u dm -f`, `journalctl -u caddy`, `journalctl -u litestream`, and `/var/log/dm-setup.log` for first boot |
+| Logs | See [Logs](#logs) |
 | Change a setting | Edit `/etc/dm/dm.env` on the server, then `systemctl restart dm` |
 | Rotate the API key | `put-parameter` again, then `systemctl restart dm` |
 | Update the OS | Security updates install themselves (Ubuntu's unattended upgrades). For the rest: `sudo apt update && sudo apt upgrade` |
 | Read the game logs | `GET /api/games/{slug}/log` as the game's owner |
+
+## Logs
+
+The server has no SSH. Logs are reached through SSM Session Manager, which needs the
+AWS CLI signed in and the
+[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+(`brew install --cask session-manager-plugin` on a Mac).
+
+Open a shell on the server:
+
+```sh
+aws ssm start-session --target "$(terraform -chdir=deploy/terraform output -raw instance_id)"
+```
+
+Then, on the server:
+
+| | |
+| --- | --- |
+| The game server, live | `sudo journalctl -u dm -f` |
+| The game server, recently | `sudo journalctl -u dm --since "1 hour ago"` |
+| HTTPS and the certificate | `sudo journalctl -u caddy -f` |
+| Database backups to S3 | `sudo journalctl -u litestream` |
+| Fetching the API key at startup | `sudo journalctl -u dm-secrets` |
+| First-boot setup (check this first on a new instance) | `sudo cat /var/log/dm-setup.log` |
+
+To run one command and print its output without opening a shell:
+
+```sh
+instance=$(terraform -chdir=deploy/terraform output -raw instance_id)
+id=$(aws ssm send-command --instance-ids "$instance" \
+  --document-name AWS-RunShellScript \
+  --parameters 'commands=["journalctl -u dm -n 100 --no-pager"]' \
+  --query Command.CommandId --output text)
+sleep 3
+aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" \
+  --query StandardOutputContent --output text
+```
+
+**Game logs** are a different thing: they record how Claude played each round (the
+prompt, every tool call and the cost). A game's owner can read them in the browser at
+`https://<domain>/api/games/<slug>/log`.
 
 ## Backups and recovery
 

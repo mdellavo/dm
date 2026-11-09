@@ -20,6 +20,12 @@ resource "aws_instance" "server" {
   instance_type          = var.instance_type
   iam_instance_profile   = aws_iam_instance_profile.server.name
   vpc_security_group_ids = [aws_security_group.web.id]
+  subnet_id              = var.subnet_id
+
+  # First boot downloads packages and the release before the Elastic IP is attached,
+  # and not every subnet hands out public addresses itself. The Elastic IP replaces
+  # this one once it's attached.
+  associate_public_ip_address = true
 
   # Standard credits: a busy spell slows the server down instead of billing extra.
   credit_specification {
@@ -63,6 +69,16 @@ resource "aws_instance" "server" {
     precondition {
       condition     = !can(regex("^[a-z]+[0-9]+g[a-z]*\\.", var.instance_type))
       error_message = "The server is built for x86_64, so instance_type can't be a Graviton (arm64) type like t4g.micro."
+    }
+
+    precondition {
+      condition     = var.vpc_id == null || var.subnet_id != null
+      error_message = "With vpc_id set, set subnet_id too: a public subnet of that VPC."
+    }
+
+    precondition {
+      condition     = var.subnet_id == null || try(data.aws_subnet.server[0].vpc_id == data.aws_vpc.this.id, false)
+      error_message = "subnet_id isn't in the VPC (vpc_id, or the default VPC if that's unset)."
     }
   }
 

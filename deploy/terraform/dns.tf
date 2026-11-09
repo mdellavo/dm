@@ -14,6 +14,7 @@ locals {
 }
 
 resource "aws_route53_record" "app" {
+  count   = var.manage_app_record ? 1 : 0
   zone_id = local.zone_id
   name    = var.domain_name
   type    = "A"

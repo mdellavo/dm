@@ -3,6 +3,15 @@ domain_name = "dm.example.com"
 zone_name   = "example.com"
 create_zone = false
 region      = "us-east-1"
+
+# To share a VPC with other infrastructure instead of using the default VPC, name it
+# and one of its public subnets (one routed to an internet gateway):
+# vpc_id    = "vpc-0123456789abcdef0"
+# subnet_id = "subnet-0123456789abcdef0"
+
+# While SES is in its sandbox, the addresses it may send to (each gets a link to click):
+# verified_recipients = ["you@example.com"]
+
 # acme_email     = "you@example.com"
 # instance_type  = "t3a.micro"
 # cost_limit_usd = 10

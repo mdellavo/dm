@@ -230,7 +230,7 @@ crates/
     hub.rs        numbered events, broadcast to listeners, presence
     prompts.rs    the prompt library
     db.rs         SQLite and migrations
-    mail.rs       email (logged for now)
+    mail.rs       email: to the log, or through SES
     tests/api.rs  end-to-end tests against a fake Claude
 web/            the frontend: Svelte 5, TypeScript, Vite 6
   src/lib/        the API client, LiveGame (events and state), router, session,
@@ -396,6 +396,9 @@ aws ssm put-parameter --overwrite --type SecureString \
   --name "$(terraform output -raw api_key_parameter)" --value 'sk-ant-...'
 cd ../.. && deploy/deploy.sh
 ```
+
+For the server's logs, open a shell on it through SSM and use `journalctl -u dm -f`.
+[Logs](deploy/README.md#logs) in deploy/README.md has the details.
 
 ## Playing in the terminal
 

@@ -91,3 +91,27 @@ variable "acme_email" {
   type        = string
   default     = ""
 }
+
+variable "vpc_id" {
+  description = "The VPC to put the server in, to share one with other infrastructure. Leave unset for the account's default VPC."
+  type        = string
+  default     = null
+}
+
+variable "subnet_id" {
+  description = "A public subnet of vpc_id (one routed to an internet gateway) for the server. Needed when vpc_id is set; with the default VPC, AWS picks one."
+  type        = string
+  default     = null
+}
+
+variable "manage_app_record" {
+  description = "Create the A record for domain_name. Set false when another project manages it (point it at the public_ip output); the SES records stay here either way."
+  type        = bool
+  default     = true
+}
+
+variable "verified_recipients" {
+  description = "Addresses to verify with SES, so the server can email them while the account is still in the SES sandbox (before production access). SES emails each one a link to click."
+  type        = list(string)
+  default     = []
+}

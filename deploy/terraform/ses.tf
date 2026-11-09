@@ -52,3 +52,11 @@ resource "aws_route53_record" "dmarc" {
   ttl     = 600
   records = ["v=DMARC1; p=quarantine; adkim=r; aspf=r"]
 }
+
+# While the account is in the SES sandbox, mail only goes to verified addresses.
+# Each one here gets an email from AWS with a link that verifies it. Not needed once
+# production access is granted.
+resource "aws_sesv2_email_identity" "recipient" {
+  for_each       = toset(var.verified_recipients)
+  email_identity = each.value
+}
