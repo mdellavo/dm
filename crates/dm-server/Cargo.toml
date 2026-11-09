@@ -17,6 +17,8 @@ aws-sdk-sesv2 = "=1.141.0"
 axum.workspace = true
 futures-util = { version = "0.3.32", default-features = false }
 rand.workspace = true
+# With the embed feature, the built frontend and the prompts are inside the binary.
+rust-embed = { version = "=8.12.0", optional = true, features = ["mime-guess"] }
 # Bundled, so there's no system SQLite to match.
 rusqlite = { version = "0.37", default-features = false, features = ["bundled"] }
 serde.workspace = true
@@ -26,6 +28,11 @@ tokio.workspace = true
 tower-http = { version = "0.6.11", features = ["fs", "trace"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[features]
+# Builds web/dist and prompts/ into the binary, so a release is one file. Build the
+# frontend first (npm run build in web/).
+embed = ["dep:rust-embed"]
 
 [dev-dependencies]
 reqwest = { version = "0.13.4", default-features = false, features = ["json"] }

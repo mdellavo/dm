@@ -82,9 +82,14 @@ running, Node, and a domain.
    ```sh
    deploy/deploy.sh
    ```
-   It builds the frontend and a static Linux binary (in Docker), uploads the release
-   to S3, and has the server install it. If the new version doesn't come up healthy
+   It builds the frontend, then a static Linux binary with the frontend and prompts
+   built in (in Docker), so the release is one file. It uploads that to S3 and has the
+   server install it. A restart waits for any round being played to finish, up to two
+   minutes, so no one's actions are lost. If the new version doesn't come up healthy
    within 30 seconds, the server rolls back to the previous one.
+
+   The first build compiles every dependency and takes 10–20 minutes. Later ones reuse
+   Docker's cache.
 
 5. **Play.** Open the `url` output. Caddy gets the HTTPS certificate on the first
    request, which takes a few seconds.
@@ -130,5 +135,10 @@ seconds.
   `versions.tf`).
 - **Email in development** is still written to the log. The server only uses SES when
   `DM_MAIL=ses`, which the deployed `/etc/dm/dm.env` sets.
-- **Per-IP rate limiting** is still to come (milestone 8). When it arrives, it should
-  trust `X-Forwarded-For` only from Caddy on localhost.
+- **Per-IP rate limits** use the client's address as Caddy passes it on.
+  `DM_TRUST_PROXY=true` (set in `/etc/dm/dm.env`) tells the server to trust the last
+  `X-Forwarded-For` entry, and only when the connection comes from localhost.
+- **Budgets:** `game_cost_limit_usd` ($5) and `user_daily_cost_usd` ($2) in
+  `terraform.tfvars` cap what one game, and the games one person owns, can spend on
+  Claude. `cost_limit_usd` ($10) caps the whole server. Once the server exists, change
+  them in `/etc/dm/dm.env` and restart.

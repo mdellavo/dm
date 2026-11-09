@@ -55,6 +55,14 @@ fn estimate_cost_usd(model: &str, usage: &Usage) -> Option<f64> {
     )
 }
 
+/// Estimated USD cost of one Messages API response, from its `model` and `usage`.
+/// Zero for a model with no known price, or a response without usage.
+pub fn response_cost_usd(response: &serde_json::Value) -> f64 {
+    let Some(model) = response["model"].as_str() else { return 0.0 };
+    let Ok(usage) = serde_json::from_value::<Usage>(response["usage"].clone()) else { return 0.0 };
+    estimate_cost_usd(model, &usage).unwrap_or(0.0)
+}
+
 /// What caching changed about one completion's cost: reads save money and writes
 /// cost a little extra, so this can be negative.
 fn cache_savings_usd(model: &str, usage: &Usage) -> Option<f64> {

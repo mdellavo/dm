@@ -2,8 +2,9 @@
 # Builds a release and puts it live on the server Terraform made:
 #
 #   1. builds the frontend (web/dist)
-#   2. builds dm-server as a static x86_64 Linux binary, in Docker
-#   3. packs them with the prompt library into releases/<version>.tar.gz in S3
+#   2. builds dm-server as a static x86_64 Linux binary in Docker, with the frontend
+#      and the prompt library built into it
+#   3. packs it into releases/<version>.tar.gz in S3
 #   4. has the server install it through SSM Run Command, which restarts the game
 #      and rolls back if it doesn't come up healthy
 #
@@ -39,14 +40,14 @@ docker run --rm --platform linux/amd64 \
   -v "$ROOT":/src -w /src \
   -v dm-cargo-registry:/usr/local/cargo/registry \
   -v dm-cargo-target:/target -e CARGO_TARGET_DIR=/target \
-  dm-build sh -c 'cargo build --release --locked -p dm-server && cp /target/release/dm-server /src/deploy/dm-server.linux'
+  dm-build sh -c 'cargo build --release --locked -p dm-server --features embed && cp /target/release/dm-server /src/deploy/dm-server.linux'
 
+# The frontend and the prompts are inside the binary (the embed feature), so the
+# release is that one file.
 echo "Packing ${version}…"
 stage="$OUT/$version"
 mkdir -p "$stage"
 mv deploy/dm-server.linux "$stage/dm-server"
-cp -R web/dist "$stage/web"
-cp -R prompts "$stage/prompts"
 tar -czf "$OUT/$version.tar.gz" -C "$stage" .
 echo "Packed $OUT/$version.tar.gz"
 

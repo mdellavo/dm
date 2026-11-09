@@ -108,6 +108,30 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   the same release. Mixing releases pulls in two `aws-smithy-*` versions and fails to
   compile.
 
+## Limits, budgets and shutdown
+
+- **Rate limits** live in `crates/dm-server/src/limits.rs`. They're named `Limit`s, checked
+  with `state.limiter.check(limit, key)`, and keyed by user ID or by client IP.
+  - Use the `ClientIp` extractor for the IP. Never read `X-Forwarded-For` directly:
+    only its last entry is trustworthy, and only from a local proxy with
+    `DM_TRUST_PROXY` set.
+  - Every POST and PATCH also counts against `WRITES_PER_IP`, in `guard_writes`.
+- **Spend** is recorded for every attempt at a round (`store::record_spend`, using
+  `Played::cost_usd`). `Tables::pause_reason` checks the game's and the owner's budgets
+  before each round. A new way of calling Claude must record its spend too, or the
+  budgets won't see it.
+- **Shutdown** (`main.rs`):
+  1. `tables.close()` stops new rounds.
+  2. `hub.shut_down()` ends event streams and long polls; anything new that waits on
+     the hub must also stop when `hub.closing()` fires, or shutdown hangs.
+  3. `wait_idle` lets rounds in progress finish.
+- **Embedding:** `--features embed` builds `web/dist` and `prompts/` into the binary
+  (`web.rs`), and needs `npm run build` first. Tests and development run without it
+  and read from disk. Without `DM_WEB_DIR`, an embed build serves its own copy.
+- **Content Security Policy** (`lib.rs`): scripts, styles, images and connections only
+  from this site, plus inline styles and `data:` images. A frontend change that loads
+  anything from elsewhere will be blocked. Check the browser console after UI changes.
+
 ## Testing patterns
 
 - **Engine:** plain unit tests next to the code.

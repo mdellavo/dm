@@ -48,6 +48,11 @@ pub struct Played {
 }
 
 impl Played {
+    /// What the round cost, estimated from every response, whether or not it worked.
+    pub fn cost_usd(&self) -> f64 {
+        self.exchanges.iter().filter_map(|exchange| exchange.response.as_ref().ok()).map(crate::usage::response_cost_usd).sum()
+    }
+
     /// The game log's entries for this round, in order: the prompt, each request
     /// and response, and each tool call. Only the first request keeps the system
     /// prompt and tool definitions, which every later one repeats.
@@ -237,6 +242,9 @@ mod tests {
         assert!(usage.snapshot().by_label.contains_key(LABEL));
 
         assert_eq!(exchanges.len(), 2);
+        // Two responses, each 100 tokens in and out on Opus 5.5 ($4 and $20 a million).
+        let cost = Played { prompt: String::new(), outcome: Err(anyhow::anyhow!("unused")), exchanges: exchanges.clone(), calls: Vec::new() }.cost_usd();
+        assert!((cost - 0.0048).abs() < 1e-9, "{cost}");
         let tools_called: Vec<(&str, bool)> = calls.iter().map(|call| (call["tool"].as_str().unwrap(), call["refused"].as_bool().unwrap())).collect();
         assert_eq!(tools_called, [(ROLL_DICE, false), (UPDATE_STATE, false), (UPDATE_STATE, true), (END_ROUND, false)]);
         assert!(calls[2]["output"].as_str().unwrap().contains("off the"), "{}", calls[2]);

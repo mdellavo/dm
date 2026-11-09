@@ -38,19 +38,21 @@ resource "aws_instance" "server" {
   }
 
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
-    domain             = var.domain_name
-    region             = var.region
-    bucket             = aws_s3_bucket.data.bucket
-    api_key_parameter  = aws_ssm_parameter.anthropic_api_key.name
-    mail_from          = "${var.mail_from_name} <${local.mail_from_address}>"
-    model              = var.model
-    cost_limit_usd     = var.cost_limit_usd
-    max_active_games   = var.max_active_games
-    acme_email         = var.acme_email
-    caddy_version      = local.caddy_version
-    caddy_sha512       = local.caddy_sha512
-    litestream_version = local.litestream_version
-    litestream_sha256  = local.litestream_sha256
+    domain              = var.domain_name
+    region              = var.region
+    bucket              = aws_s3_bucket.data.bucket
+    api_key_parameter   = aws_ssm_parameter.anthropic_api_key.name
+    mail_from           = "${var.mail_from_name} <${local.mail_from_address}>"
+    model               = var.model
+    cost_limit_usd      = var.cost_limit_usd
+    game_cost_limit_usd = var.game_cost_limit_usd
+    user_daily_cost_usd = var.user_daily_cost_usd
+    max_active_games    = var.max_active_games
+    acme_email          = var.acme_email
+    caddy_version       = local.caddy_version
+    caddy_sha512        = local.caddy_sha512
+    litestream_version  = local.litestream_version
+    litestream_sha256   = local.litestream_sha256
   })
 
   # Setup runs once, on first boot. Changing it later shouldn't rebuild the server

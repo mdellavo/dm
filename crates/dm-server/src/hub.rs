@@ -14,7 +14,7 @@ use anyhow::Result;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::db::{Database, now_ms};
 
@@ -50,6 +50,9 @@ pub struct Hub {
     db: Arc<Database>,
     channels: Mutex<HashMap<i64, broadcast::Sender<Signal>>>,
     here: Mutex<HashMap<i64, Here>>,
+    /// Turns true when the server is shutting down, so open event streams and long
+    /// polls end instead of holding shutdown up.
+    closing: watch::Sender<bool>,
 }
 
 /// Stores an event in a transaction the caller is writing, so it's saved with what
@@ -65,7 +68,24 @@ pub fn insert_event(connection: &Connection, game_id: i64, kind: &str, payload: 
 
 impl Hub {
     pub fn new(db: Arc<Database>) -> Self {
-        Self { db, channels: Mutex::default(), here: Mutex::default() }
+        Self { db, channels: Mutex::default(), here: Mutex::default(), closing: watch::channel(false).0 }
+    }
+
+    /// Ends every event stream and long poll, for shutting down. Clients reconnect to
+    /// the next server and pick up where they left off.
+    pub fn shut_down(&self) {
+        self.closing.send_replace(true);
+    }
+
+    /// Resolves when the server starts shutting down.
+    pub fn closing(&self) -> watch::Receiver<bool> {
+        self.closing.subscribe()
+    }
+
+    /// How many event streams a user has open on a game.
+    pub fn streams(&self, game_id: i64, user_id: i64) -> usize {
+        let here = self.here.lock().expect("presence mutex poisoned");
+        here.get(&game_id).and_then(|game| game.streams.get(&user_id)).copied().unwrap_or(0)
     }
 
     fn sender(&self, game_id: i64) -> broadcast::Sender<Signal> {

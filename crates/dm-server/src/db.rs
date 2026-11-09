@@ -151,6 +151,19 @@ const MIGRATIONS: &[&str] = &["
     -- prompt it began from, if any.
     ALTER TABLE games ADD COLUMN tileset TEXT NOT NULL DEFAULT 'kenney-tiny';
     ALTER TABLE games ADD COLUMN prompt_id TEXT;
+", "
+    -- What each attempt at a round cost, played or not, for per-game and per-owner
+    -- budgets.
+    CREATE TABLE spend (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        owner_id INTEGER NOT NULL REFERENCES users (id),
+        round INTEGER NOT NULL,
+        cost_usd REAL NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX spend_game ON spend (game_id);
+    CREATE INDEX spend_owner ON spend (owner_id, created_at);
 "];
 
 #[derive(Debug)]

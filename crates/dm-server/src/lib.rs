@@ -1,5 +1,6 @@
 //! The web app's backend: email sign-in (`auth`), games and their rounds (`api`,
-//! `store`, `play`), and pushing what happens to players (`hub`).
+//! `store`, `play`), pushing what happens to players (`hub`), and keeping abuse and
+//! spend down (`limits`, and the budgets in `play`).
 
 pub mod api;
 pub mod auth;
@@ -7,16 +8,19 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod hub;
+pub mod limits;
 pub mod mail;
 pub mod play;
 pub mod prompts;
 pub mod secret;
 pub mod store;
+pub mod web;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
-use axum::http::{Method, header};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -24,15 +28,15 @@ use axum::{Json, Router};
 use dm_claude::Client;
 use dm_claude::usage::UsageTracker;
 use serde_json::json;
-use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::config::Config;
 use crate::db::Database;
 use crate::error::ApiError;
 use crate::hub::Hub;
+use crate::limits::RateLimiter;
 use crate::mail::Mailer;
-use crate::play::Tables;
+use crate::play::{Budgets, Tables};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -42,6 +46,7 @@ pub struct AppState {
     pub hub: Arc<Hub>,
     pub tables: Arc<Tables>,
     pub prompts: Arc<Vec<prompts::Prompt>>,
+    pub limiter: Arc<RateLimiter>,
 }
 
 impl AppState {
@@ -50,9 +55,10 @@ impl AppState {
         let db = Arc::new(db);
         let hub = Arc::new(Hub::new(Arc::clone(&db)));
         let usage = UsageTracker::resume(store::load_usage(&db)?.unwrap_or_default(), config.cost_limit_usd);
-        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.round_timeout);
-        let prompts = Arc::new(prompts::load(&config.prompts_dir)?);
-        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts })
+        let budgets = Budgets { game_usd: config.game_cost_limit_usd, owner_daily_usd: config.user_daily_cost_usd };
+        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.round_timeout, budgets);
+        let prompts = Arc::new(web::prompts(config.prompts_dir.as_deref())?);
+        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default() })
     }
 }
 
@@ -80,25 +86,54 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{slug}/events", get(api::events))
         .route("/games/{slug}/poll", get(api::poll))
         .fallback(|| async { ApiError::NotFound });
-    // The app's own paths, like /g/some-game, are the page too, which routes them.
-    let web = ServeDir::new(&state.config.web_dir).fallback(ServeFile::new(state.config.web_dir.join("index.html")));
-    Router::new()
-        .nest("/api", api)
-        .route("/health", get(|| async { Json(json!({"ok": true})) }))
-        .fallback_service(web)
-        .layer(middleware::from_fn_with_state(state.clone(), same_origin))
+    let app = Router::new().nest("/api", api).route("/health", get(|| async { Json(json!({"ok": true})) }));
+    web::serve(app, state.config.web_dir.as_deref())
+        .layer(middleware::from_fn_with_state(state.clone(), guard_writes))
+        .layer(middleware::from_fn_with_state(state.clone(), security_headers))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
 
-/// Refuses changes sent from another site. With SameSite cookies and JSON-only
-/// bodies this is the third guard against cross-site requests. Requests with no
-/// Origin, like curl's, aren't from a browser on another site, so they pass.
-async fn same_origin(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let changes = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+/// Guards every change (anything but GET, HEAD, and OPTIONS):
+/// - Refuses changes sent from another site. With SameSite cookies and JSON-only
+///   bodies, this is the third guard against cross-site requests. Requests with no
+///   Origin, like curl's, aren't from a browser on another site, so they pass.
+/// - Limits how many changes one IP can make a minute.
+async fn guard_writes(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        return next.run(request).await;
+    }
     let origin = request.headers().get(header::ORIGIN).and_then(|value| value.to_str().ok());
-    if changes && origin.is_some_and(|origin| origin != state.config.public_url) {
+    if origin.is_some_and(|origin| origin != state.config.public_url) {
         return ApiError::Forbidden("That request came from another site.".to_string()).into_response();
     }
+    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|ConnectInfo(address)| address.ip());
+    let forwarded = request.headers().get("x-forwarded-for").and_then(|value| value.to_str().ok());
+    let ip = limits::client_ip(peer, forwarded, state.config.trust_proxy);
+    if let Err(refused) = state.limiter.check(limits::WRITES_PER_IP, &ip.to_string()) {
+        return refused.into_response();
+    }
     next.run(request).await
+}
+
+/// What every page and answer carries, to make attacks through the page harder: no
+/// scripts, styles, or connections from anywhere else, no framing, and no guessing
+/// content types. HSTS once it's served over HTTPS.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+     connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+
+async fn security_headers(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    let mut set = |name: HeaderName, value: &'static str| {
+        headers.entry(name).or_insert(HeaderValue::from_static(value));
+    };
+    set(header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY);
+    set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(header::REFERRER_POLICY, "same-origin");
+    set(header::X_FRAME_OPTIONS, "DENY");
+    if state.config.https() {
+        set(header::STRICT_TRANSPORT_SECURITY, "max-age=31536000");
+    }
+    response
 }

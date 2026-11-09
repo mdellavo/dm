@@ -376,6 +376,42 @@ pub fn redeem_invite(db: &Database, game_id: i64, token: &str) -> Result<bool> {
     Ok(changed == 1)
 }
 
+/// Notes what an attempt at a round cost, charged to the game and its owner.
+pub fn record_spend(db: &Database, game: &GameRow, cost_usd: f64) -> Result<()> {
+    db.with(|connection| {
+        connection.execute(
+            "INSERT INTO spend (game_id, owner_id, round, cost_usd, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![game.id, game.owner_id, game.round, cost_usd, now_ms()],
+        )
+    })?;
+    Ok(())
+}
+
+/// What a game's rounds have cost so far.
+pub fn game_spend(db: &Database, game_id: i64) -> Result<f64> {
+    db.with(|connection| connection.query_row("SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE game_id = ?1", params![game_id], |row| row.get(0)))
+}
+
+/// What the games a user owns have cost since `since`.
+pub fn owner_spend_since(db: &Database, owner_id: i64, since: i64) -> Result<f64> {
+    db.with(|connection| {
+        connection.query_row("SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE owner_id = ?1 AND created_at > ?2", params![owner_id, since], |row| row.get(0))
+    })
+}
+
+/// Clears out what's no longer any use: expired sessions, sign-ins and invites.
+/// Returns how many rows went.
+pub fn clean_up(db: &Database) -> Result<usize> {
+    let now = now_ms();
+    db.with(|connection| {
+        let sessions = connection.execute("DELETE FROM sessions WHERE expires_at < ?1", params![now])?;
+        // Kept a day past expiry, so the per-address sign-in limit still sees them.
+        let logins = connection.execute("DELETE FROM login_tokens WHERE expires_at < ?1", params![now - 24 * 60 * 60 * 1000])?;
+        let invites = connection.execute("DELETE FROM invites WHERE expires_at < ?1 OR uses_left <= 0", params![now])?;
+        Ok(sessions + logins + invites)
+    })
+}
+
 pub fn load_usage(db: &Database) -> Result<Option<dm_claude::usage::UsageSnapshot>> {
     let json: Option<String> = db.with(|connection| connection.query_row("SELECT snapshot_json FROM usage WHERE id = 1", [], |row| row.get(0)).optional())?;
     json.map(|json| serde_json::from_str(&json).context("the saved usage is broken")).transpose()
@@ -664,6 +700,36 @@ mod tests {
         assert_eq!(older, ["m0", "m1"]);
         assert_eq!(chat(&db, game.id, None, 1).unwrap()[0].name, "Alice");
         assert_eq!(chat_count_since(&db, game.id, 1, 0).unwrap(), 5);
+    }
+
+    #[test]
+    fn adds_up_spend_by_game_and_owner() {
+        let db = db_with_users(2);
+        let first = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        let second = create(&db, 1, "Alice", &NewGame { premise: "a mill", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        record_spend(&db, &first, 0.25).unwrap();
+        record_spend(&db, &first, 0.5).unwrap();
+        record_spend(&db, &second, 1.0).unwrap();
+        assert!((game_spend(&db, first.id).unwrap() - 0.75).abs() < 1e-9);
+        assert!((owner_spend_since(&db, 1, 0).unwrap() - 1.75).abs() < 1e-9);
+        assert_eq!(owner_spend_since(&db, 1, now_ms() + 1).unwrap(), 0.0, "only since the time given");
+        assert_eq!(owner_spend_since(&db, 2, 0).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn cleans_up_what_expired() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        create_invite(&db, game.id, 1, 1).unwrap();
+        let used = create_invite(&db, game.id, 1, 1).unwrap();
+        redeem_invite(&db, game.id, &used).unwrap();
+        db.with(|connection| {
+            connection.execute("INSERT INTO sessions VALUES ('old', 1, 0, 0, 1)", [])?;
+            connection.execute("INSERT INTO sessions VALUES ('new', 1, 0, 0, 99999999999999)", [])
+        })
+        .unwrap();
+        assert_eq!(clean_up(&db).unwrap(), 2, "the expired session and the used-up invite");
+        assert_eq!(clean_up(&db).unwrap(), 0);
     }
 
     #[test]

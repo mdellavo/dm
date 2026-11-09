@@ -1,4 +1,6 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use dm_claude::{Client, Config as ClaudeConfig};
@@ -40,9 +42,66 @@ async fn main() -> Result<()> {
     };
     let state = AppState::new(config, db, mailer, anthropic)?;
     state.tables.resume()?;
+    tokio::spawn(clean_up_hourly(Arc::clone(&state.db)));
 
     let listener = tokio::net::TcpListener::bind(listen).await.with_context(|| format!("couldn't listen on {listen}"))?;
     info!(%listen, public_url = %state.config.public_url, "serving");
-    axum::serve(listener, router(state)).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+    let (hub, tables) = (Arc::clone(&state.hub), Arc::clone(&state.tables));
+    let rounds = Arc::clone(&state.tables);
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            info!("shutting down");
+            // No new rounds, and the event streams end so their connections close.
+            tables.close();
+            hub.shut_down();
+        })
+        .await?;
+
+    // A round cut off partway would lose its actions, so let any in progress finish.
+    if rounds.wait_idle(Duration::from_secs(120)).await {
+        info!("stopped");
+    } else {
+        warn!("stopped with a round still being played; its actions may need sending again");
+    }
     Ok(())
+}
+
+/// Ctrl-C, or the SIGTERM systemd sends to stop or restart the service.
+async fn shutdown_signal() {
+    let interrupt = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => {
+                warn!(?err, "can't listen for SIGTERM");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = interrupt => {}
+        () = terminate => {}
+    }
+}
+
+/// Clears out expired sessions, sign-ins, and invites once an hour.
+async fn clean_up_hourly(db: Arc<Database>) {
+    let mut every = tokio::time::interval(Duration::from_secs(60 * 60));
+    loop {
+        every.tick().await;
+        match dm_server::store::clean_up(&db) {
+            Ok(0) => {}
+            Ok(removed) => info!(removed, "cleaned up expired sessions, sign-ins, and invites"),
+            Err(err) => warn!(err = format!("{err:#}"), "clean-up failed"),
+        }
+    }
 }

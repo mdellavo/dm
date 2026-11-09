@@ -32,7 +32,7 @@ Svelte frontend.
 
 ## Status and milestones
 
-Milestones 1 to 7 are done. One is left.
+All eight milestones are done.
 
 | # | Milestone | Status | What it covers |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ Milestones 1 to 7 are done. One is left.
 | 5 | Invites | ✅ `a4e9b31` | Asking to join from a link, approval by any member (the first answer stands), and invites by email. |
 | 6 | Party chat and presence | ✅ `e8528e5` | Out-of-character chat, kept from the DM, in tabs with unread counts, plus a "who's here" strip. |
 | 7 | Prompt library and tilesets | ✅ `dde4c48` | Eight starting prompts, 1-Bit and Roguelike tilesets, and per-player tileset switching. |
-| 8 | Hardening and deployment | 🚧 in progress | Done: email through SES, and deployment to EC2 with Terraform (SES, S3, Route 53, Litestream backups, `deploy/deploy.sh`). Left: per-IP and per-user rate and cost limits, checking the long-polling fallback in a browser, and embedding the frontend in the binary. |
+| 8 | Hardening and deployment | ✅ `534fd48`, then this one | Email through SES; deployment to EC2 with Terraform (SES, S3, Route 53, Litestream backups, `deploy/deploy.sh`); per-IP and per-user rate limits; per-game and per-owner daily Claude budgets; the frontend and prompts built into a single binary; security headers; shutdown that waits for rounds in progress; and the long-polling fallback, checked in a browser. |
 
 ### Decisions made along the way
 
@@ -293,12 +293,15 @@ The server reads its settings from the environment.
 | `DM_DATABASE` | `data/dm.db` | The SQLite file. |
 | `DM_PUBLIC_URL` | `http://` + listen address | Used for links in emails and for the same-origin check. |
 | `DM_MODEL` | `claude-opus-5-5` | The DM's model. |
-| `DM_COST_LIMIT_USD` | none | Pauses every game once estimated spend reaches it. Spend is saved, so the limit holds across restarts. |
+| `DM_COST_LIMIT_USD` | none | Pauses every game once estimated spend, server-wide, reaches it. Spend is saved, so the limit holds across restarts. |
+| `DM_GAME_COST_LIMIT_USD` | `5` | Pauses a game once its rounds have cost this much. `0` turns it off. |
+| `DM_USER_DAILY_COST_USD` | `2` | Pauses a player's games once the games they own have cost this much in the last 24 hours. `0` turns it off. |
 | `DM_ROUND_TIMEOUT_SECS` | `60` | How long a round waits after the first action. |
 | `DM_MAX_ACTIVE_GAMES` | `20` | Games not yet over, across the whole server. |
 | `DM_MAX_GAMES_PER_USER` | `3` | Games not yet over, per owner. |
-| `DM_WEB_DIR` | `web/dist` | The built frontend. Any path outside `/api` serves it, falling back to `index.html`. |
-| `DM_PROMPTS_DIR` | `prompts` | The prompt library. |
+| `DM_WEB_DIR` | built in, or `web/dist` | The built frontend. Any path outside `/api` serves it, falling back to `index.html`. A binary built with `--features embed` carries its own copy and needs none. |
+| `DM_PROMPTS_DIR` | built in, or `prompts` | The prompt library, likewise. |
+| `DM_TRUST_PROXY` | off | Set to `true` behind a proxy on the same machine (Caddy, deployed). The client's address for per-IP limits is then the last one in `X-Forwarded-For`. |
 | `DM_MAIL` | `log` | Where email goes: `log` writes it to the log, and `ses` sends it through Amazon SES, using the environment's AWS credentials and `AWS_REGION`. |
 | `DM_MAIL_FROM` | none | Who email is from, like `Dungeon Master <noreply@example.com>`. Needed with `DM_MAIL=ses`. |
 
@@ -437,19 +440,42 @@ See [AGENTS.md](AGENTS.md) for the conventions and pitfalls in this codebase.
 ## Costs and limits
 
 - **Round cost:** about 5–8¢ on Claude Opus 5.5, rising as the story gets longer.
-  Setting `DM_COST_LIMIT_USD` pauses every game once spend reaches it.
+  Every attempt's cost is recorded, against the game and against its owner, and
+  appears in the game log as a `cost` entry.
+- **Budgets:** a game pauses, with the reason shown to the party and its actions kept,
+  when any of these is reached:
+  - its own budget (`DM_GAME_COST_LIMIT_USD`, $5 by default)
+  - its owner's spend over the last 24 hours (`DM_USER_DAILY_COST_USD`, $2 by default)
+  - the server-wide limit (`DM_COST_LIMIT_USD`)
 - **Requests per round:** three, typically. Rolls, then changes, then the ending. A
   round stops as soon as `end_round` succeeds, unless something in the same batch was
   refused, in which case Claude gets to fix it.
-- **Abuse limits:**
+- **Limits per IP** (kept in memory, so a restart resets them):
+  - 300 changes (POSTs and PATCHes) a minute
+  - 20 sign-in emails an hour, across addresses
+  - 30 sign-in attempts per 15 minutes, so codes can't be guessed across addresses
+- **Limits per player:**
   - 5 sign-in emails an hour per address, and 5 wrong codes per sign-in
-  - 3 games per owner and 20 across the server, each counting games not yet over
-  - 6 players per party
-  - 500-character actions, 3 waiting per player
+  - 3 games going at once, and 10 new games a day
+  - 50 invite links, 30 email invites and 20 join requests a day
+  - 500-character actions, 3 waiting at a time
   - chat: 10 messages per 15 seconds
-  - 20 waiting join requests and 20 email invites a day per game
+  - 8 open event streams per game, across tabs
+- **Limits per game:** 6 players, 20 waiting join requests, 20 email invites a day, and
+  150 rounds. The server runs at most 20 games at once.
+- **Security headers** on every response: a Content Security Policy allowing only
+  this site's own scripts, styles, images and connections; no framing; `nosniff`; and
+  HSTS when served over HTTPS.
+- **Restarts and deploys:** on `SIGTERM`, the server stops starting rounds and ends
+  event streams (browsers reconnect and catch up). It then waits up to two minutes for
+  any round being played, so no one's actions are lost.
 
-  Per-IP limits are milestone 8.
+### When event streams don't get through
+
+Some networks' proxies hold server-sent events back. A page whose stream keeps failing
+switches to long polling by itself, and shows "Polling" in the header. Adding
+`?transport=poll` to a game's address forces polling (and remembers it, in that
+browser); `?transport=stream` switches back.
 
 ## Credits
 

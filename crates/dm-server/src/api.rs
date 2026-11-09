@@ -20,6 +20,7 @@ use crate::auth::User;
 use crate::db::now_ms;
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Event, Signal, presence_event};
+use crate::limits;
 use crate::store::{self, GameRow, Member, PlayedRound};
 
 const MAX_PARTY: usize = 6;
@@ -33,6 +34,8 @@ const MAX_INVITE_USES: u32 = 20;
 const MAX_PENDING_REQUESTS: usize = 20;
 const MAX_EMAIL_INVITES_PER_DAY: usize = 20;
 const MAX_CHAT_CHARS: usize = 1_000;
+/// Event streams one player can have open on a game, across tabs and devices.
+const MAX_STREAMS_PER_PLAYER: usize = 8;
 /// Chat messages in the game view; older ones are fetched as the player scrolls.
 const CHAT_PAGE: usize = 50;
 /// At most this many messages from one player in `CHAT_WINDOW_MS`.
@@ -87,6 +90,7 @@ pub async fn create_game(State(state): State<AppState>, user: User, Json(new): J
     {
         return Err(ApiError::BadRequest("There's no prompt by that name.".to_string()));
     }
+    state.limiter.check(limits::GAMES_PER_USER, &user.id.to_string())?;
     let (running, owned) = store::running_counts(&state.db, user.id)?;
     if owned >= state.config.max_games_per_user {
         return Err(ApiError::TooMany(format!("You have {owned} games going. End one before starting another.")));
@@ -249,6 +253,7 @@ pub async fn invite(State(state): State<AppState>, user: User, Path(slug): Path<
         return Err(ApiError::Conflict("This game is over.".to_string()));
     }
     let uses = body.map(|Json(body)| body).unwrap_or_default().uses.unwrap_or(5).clamp(1, MAX_INVITE_USES);
+    state.limiter.check(limits::INVITE_LINKS_PER_USER, &user.id.to_string())?;
     let token = store::create_invite(&state.db, game.id, user.id, uses)?;
     let url = format!("{}/g/{}?invite={token}", state.config.public_url, game.slug);
     Ok((StatusCode::CREATED, Json(json!({"token": token, "url": url, "uses": uses}))))
@@ -319,6 +324,7 @@ pub async fn request_to_join(State(state): State<AppState>, user: User, Path(slu
     if store::pending_requests(&state.db, game.id)?.len() >= MAX_PENDING_REQUESTS {
         return Err(ApiError::TooMany("Lots of people are waiting to join already. Try again later.".to_string()));
     }
+    state.limiter.check(limits::JOIN_REQUESTS_PER_USER, &user.id.to_string())?;
     let (request, new) = store::request_to_join(&state.db, game.id, user.id)?;
     if new {
         state.hub.publish(game.id, "join_requested", json!({"request": request}))?;
@@ -375,6 +381,7 @@ pub async fn invite_by_email(State(state): State<AppState>, user: User, Path(slu
     if store::email_invites_today(&state.db, game.id)? >= MAX_EMAIL_INVITES_PER_DAY {
         return Err(ApiError::TooMany("That's as many email invites as a game can send in a day.".to_string()));
     }
+    state.limiter.check(limits::EMAIL_INVITES_PER_USER, &user.id.to_string())?;
     if store::invite_email(&state.db, game.id, &email, user.id)? {
         let party: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
         state.mailer.send(crate::mail::Email {
@@ -445,9 +452,13 @@ pub async fn events(
     headers: HeaderMap,
 ) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
     let (game, me, _) = as_member(&state, &slug, &user)?;
+    if state.hub.streams(game.id, me.user_id) >= MAX_STREAMS_PER_PLAYER {
+        return Err(ApiError::TooMany("This game is open in a lot of tabs. Close some and reload.".to_string()));
+    }
     let resume_from = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
     let mut last = resume_from.or(query.after).unwrap_or(0);
     let mut signals = state.hub.subscribe(game.id);
+    let mut closing = state.hub.closing();
     let presence = state.hub.arrive(game.id, me.user_id);
     let hub = state.hub.clone();
 
@@ -455,6 +466,9 @@ pub async fn events(
         let _presence = presence;
         yield Ok(SseEvent::default().data(presence_event(&hub.online(game.id)).to_string()));
         loop {
+            if *closing.borrow() {
+                return;
+            }
             match hub.after(game.id, last, EVENTS_PER_READ) {
                 Ok(events) => {
                     let full = events.len() == EVENTS_PER_READ;
@@ -472,7 +486,12 @@ pub async fn events(
                 }
             }
             loop {
-                match signals.recv().await {
+                // Ends at shutdown; the browser reconnects and resumes from `last`.
+                let signal = tokio::select! {
+                    signal = signals.recv() => signal,
+                    _ = closing.wait_for(|closing| *closing) => return,
+                };
+                match signal {
                     Ok(Signal::Stored) | Err(RecvError::Lagged(_)) => break,
                     Ok(Signal::Presence(online)) => yield Ok(SseEvent::default().data(presence_event(&online).to_string())),
                     Err(RecvError::Closed) => return,
@@ -493,12 +512,17 @@ pub async fn poll(State(state): State<AppState>, user: User, Path(slug): Path<St
     let (game, me, _) = as_member(&state, &slug, &user)?;
     let after = query.after.unwrap_or(0);
     let mut signals = state.hub.subscribe(game.id);
+    let mut closing = state.hub.closing();
     state.hub.touch(game.id, me.user_id);
     let mut events = state.hub.after(game.id, after, EVENTS_PER_READ)?;
     if events.is_empty() {
         let waited = tokio::time::timeout(POLL_WAIT, async {
             loop {
-                match signals.recv().await {
+                let signal = tokio::select! {
+                    signal = signals.recv() => signal,
+                    _ = closing.wait_for(|closing| *closing) => return false,
+                };
+                match signal {
                     Ok(Signal::Stored) | Err(RecvError::Lagged(_)) => return true,
                     Ok(Signal::Presence(_)) => {}
                     Err(RecvError::Closed) => return false,

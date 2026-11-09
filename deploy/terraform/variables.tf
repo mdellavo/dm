@@ -62,6 +62,18 @@ variable "cost_limit_usd" {
   default     = 10
 }
 
+variable "game_cost_limit_usd" {
+  description = "DM_GAME_COST_LIMIT_USD: a game pauses once its rounds have cost this much. 0 for no limit."
+  type        = number
+  default     = 5
+}
+
+variable "user_daily_cost_usd" {
+  description = "DM_USER_DAILY_COST_USD: a player's games pause once the games they own have cost this much in a day. 0 for no limit."
+  type        = number
+  default     = 2
+}
+
 variable "model" {
   description = "DM_MODEL: the Claude model the DM plays with."
   type        = string

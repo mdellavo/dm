@@ -34,7 +34,7 @@ pub struct Prompt {
 /// Every prompt in `dir`, by title. A missing directory is an empty library.
 pub fn load(dir: &Path) -> Result<Vec<Prompt>> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Ok(Vec::new()) };
-    let mut prompts = Vec::new();
+    let mut files = Vec::new();
     for entry in entries {
         let path = entry?.path();
         if path.extension().and_then(|extension| extension.to_str()) != Some("md") {
@@ -42,8 +42,14 @@ pub fn load(dir: &Path) -> Result<Vec<Prompt>> {
         }
         let id = path.file_stem().and_then(|stem| stem.to_str()).context("a prompt file name isn't text")?.to_string();
         let text = std::fs::read_to_string(&path).with_context(|| format!("couldn't read {}", path.display()))?;
-        prompts.push(parse(&id, &text).with_context(|| format!("{} is broken", path.display()))?);
+        files.push((id, text));
     }
+    from_files(files)
+}
+
+/// Prompts from (ID, file text) pairs, by title.
+pub fn from_files(files: Vec<(String, String)>) -> Result<Vec<Prompt>> {
+    let mut prompts = files.iter().map(|(id, text)| parse(id, text).with_context(|| format!("the prompt {id}.md is broken"))).collect::<Result<Vec<_>>>()?;
     prompts.sort_by(|a, b| a.title.cmp(&b.title));
     Ok(prompts)
 }

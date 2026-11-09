@@ -1,11 +1,13 @@
 //! When rounds are played. A round starts once everyone in the party who has the
 //! game open has acted, or a while after the first action, or when someone says go.
 //! One round runs at a time per game; one that fails keeps its actions for another
-//! try, and the cost limit or a rate limit pauses play the same way.
+//! try, and the cost limits or a rate limit pause play the same way. Every attempt's
+//! cost is recorded, against the game and against its owner.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use dm_claude::Client;
@@ -23,6 +25,15 @@ use crate::store::{self, GameRow, Member, PlayedRound};
 /// As in the Matrix bot: a game ends after this many rounds.
 pub const MAX_ROUNDS: u32 = 150;
 
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// How much Claude a game, and the games one person owns, may use. `None` is no limit.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Budgets {
+    pub game_usd: Option<f64>,
+    pub owner_daily_usd: Option<f64>,
+}
+
 pub struct Tables {
     pub db: Arc<Database>,
     pub hub: Arc<Hub>,
@@ -36,10 +47,16 @@ pub struct Tables {
     locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
     /// Games with a round being played right now.
     playing: Mutex<HashSet<i64>>,
+    budgets: Budgets,
+    /// Set when the server is shutting down: no new rounds start.
+    closing: AtomicBool,
+    /// Plays under way, from taking a round's actions to recording it, for shutdown
+    /// to wait on.
+    in_flight: AtomicUsize,
 }
 
 impl Tables {
-    pub fn new(db: Arc<Database>, hub: Arc<Hub>, anthropic: Option<Client>, usage: UsageTracker, model: String, round_timeout: Duration) -> Arc<Self> {
+    pub fn new(db: Arc<Database>, hub: Arc<Hub>, anthropic: Option<Client>, usage: UsageTracker, model: String, round_timeout: Duration, budgets: Budgets) -> Arc<Self> {
         Arc::new(Self {
             db,
             hub,
@@ -51,7 +68,62 @@ impl Tables {
             timers: Mutex::default(),
             locks: Mutex::default(),
             playing: Mutex::default(),
+            budgets,
+            closing: AtomicBool::new(false),
+            in_flight: AtomicUsize::new(0),
         })
+    }
+
+    /// Stops starting rounds, for shutting down. Waiting actions stay in the database,
+    /// and `resume` picks them up on the next start.
+    pub fn close(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+    }
+
+    fn closing(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+    }
+
+    /// Waits for rounds being played to finish, up to `limit`. True if they did. A
+    /// round cut off partway would lose its actions, so shutdown waits for this.
+    pub async fn wait_idle(&self, limit: Duration) -> bool {
+        let started = Instant::now();
+        loop {
+            if self.in_flight.load(Ordering::SeqCst) == 0 {
+                return true;
+            }
+            if started.elapsed() >= limit {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// Why the game can't play a round right now, if it can't: no API key, a spending
+    /// limit reached, or a rate limit.
+    fn pause_reason(&self, game: &GameRow) -> Result<Option<String>> {
+        if self.anthropic.is_none() {
+            return Ok(Some("The server has no Claude API key, so rounds can't be played.".to_string()));
+        }
+        if self.usage.over_cost_limit() {
+            return Ok(Some("The DM has hit the server's spending limit, so the game is paused until it's raised.".to_string()));
+        }
+        if let Some(limit) = self.budgets.game_usd
+            && store::game_spend(&self.db, game.id)? >= limit
+        {
+            return Ok(Some(format!("This game has used its ${limit:.2} budget for the DM, so it's paused.")));
+        }
+        if let Some(limit) = self.budgets.owner_daily_usd
+            && store::owner_spend_since(&self.db, game.owner_id, crate::db::now_ms() - DAY_MS)? >= limit
+        {
+            return Ok(Some(format!(
+                "The games this game's owner runs have used their ${limit:.2} DM budget for the last day. Play can go on once some of that is a day old."
+            )));
+        }
+        if self.rate_limit.remaining().is_some() {
+            return Ok(Some("The DM is being rate limited. Try again in a minute.".to_string()));
+        }
+        Ok(None)
     }
 
     /// Picks up where the last run left off: openings never played, and rounds with
@@ -83,6 +155,9 @@ impl Tables {
     }
 
     fn start_timer(self: &Arc<Self>, game_id: i64, round: u32) {
+        if self.closing() {
+            return;
+        }
         {
             let mut timers = self.timers.lock().expect("timers mutex poisoned");
             if timers.get(&game_id) == Some(&round) {
@@ -108,6 +183,9 @@ impl Tables {
     }
 
     pub fn play_soon(self: &Arc<Self>, game_id: i64) {
+        if self.closing() {
+            return;
+        }
         let tables = Arc::clone(self);
         tokio::spawn(async move { tables.play(game_id, None).await });
     }
@@ -117,9 +195,11 @@ impl Tables {
     async fn play(self: &Arc<Self>, game_id: i64, only_round: Option<u32>) {
         let lock = Arc::clone(self.locks.lock().expect("locks mutex poisoned").entry(game_id).or_default());
         let _held = lock.lock().await;
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
         if let Err(err) = self.play_locked(game_id, only_round).await {
             warn!(err = format!("{err:#}"), game = game_id, "failed to play a round");
         }
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
     }
 
     /// Whether a round of the game is being played right now, for a page that opens
@@ -129,6 +209,9 @@ impl Tables {
     }
 
     async fn play_locked(&self, game_id: i64, only_round: Option<u32>) -> Result<()> {
+        if self.closing() {
+            return Ok(());
+        }
         let Some(game) = store::by_id(&self.db, game_id)? else { return Ok(()) };
         if game.status != store::ACTIVE || only_round.is_some_and(|round| round != game.round) {
             return Ok(());
@@ -147,12 +230,7 @@ impl Tables {
             }
             return Ok(());
         }
-        let paused = match &self.anthropic {
-            None => Some("The server has no Claude API key, so rounds can't be played."),
-            Some(_) if self.usage.over_cost_limit() => Some("The DM has hit the spending limit, so the game is paused until it's raised."),
-            Some(_) if self.rate_limit.remaining().is_some() => Some("The DM is being rate limited. Try again in a minute."),
-            Some(_) => None,
-        };
+        let paused = self.pause_reason(&game)?;
         let Some(anthropic) = self.anthropic.as_ref().filter(|_| paused.is_none()) else {
             let reason = paused.unwrap_or_default();
             self.log(&game, "paused", json!({"reason": reason, "actions": actions}));
@@ -180,6 +258,11 @@ impl Tables {
         }
         if let Err(err) = store::save_usage(&self.db, &self.usage.snapshot()) {
             warn!(err = format!("{err:#}"), "failed to save usage");
+        }
+        let cost = played.cost_usd();
+        self.log(&game, "cost", json!({"usd": cost}));
+        if let Err(err) = store::record_spend(&self.db, &game, cost) {
+            warn!(err = format!("{err:#}"), game = game.id, "failed to record spend");
         }
 
         let Outcome { ending, state, rolls } = match played.outcome {

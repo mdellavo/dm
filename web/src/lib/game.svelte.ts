@@ -10,6 +10,20 @@ const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started
 const FAILURES_BEFORE_POLLING = 3;
 /// Chat comes a page at a time, as the server sends it.
 const CHAT_PAGE = 50;
+const TRANSPORT_KEY = "dm.transport";
+
+/// Whether to skip event streams and long poll from the start: for networks whose
+/// proxies hold streams back, and for testing. `?transport=poll` in the address
+/// turns it on and remembers it; `?transport=stream` turns it off again.
+function prefersPolling(): boolean {
+  const asked = new URLSearchParams(location.search).get("transport");
+  try {
+    if (asked === "poll" || asked === "stream") localStorage.setItem(TRANSPORT_KEY, asked);
+    return (asked ?? localStorage.getItem(TRANSPORT_KEY)) === "poll";
+  } catch {
+    return asked === "poll";
+  }
+}
 
 export class LiveGame {
   view = $state<GameView | LobbyView | null>(null);
@@ -31,6 +45,7 @@ export class LiveGame {
   #closed = false;
   #failures = 0;
   #refetching: Promise<void> | null = null;
+  #polling = false;
 
   constructor(slug: string) {
     this.#slug = slug;
@@ -58,7 +73,10 @@ export class LiveGame {
       this.online = view.members.filter((member) => member.online).map((member) => member.user_id);
       this.#mergeChat(view.chat);
       if (view.chat.length < CHAT_PAGE) this.olderChat = false;
-      if (!this.#source && this.connection !== "polling" && !this.#closed) this.#connect();
+      if (!this.#source && !this.#polling && !this.#closed) {
+        if (prefersPolling()) this.#poll();
+        else this.#connect();
+      }
     }
   }
 
@@ -85,7 +103,13 @@ export class LiveGame {
   }
 
   async #poll() {
+    if (this.#polling) return;
+    this.#polling = true;
     this.connection = "polling";
+    // The server counts a poller as here from their first poll, but only says so when
+    // that poll returns, which can take a while; you're here in the meantime.
+    const me = this.game?.me.user_id;
+    if (me !== undefined && !this.online.includes(me)) this.online = [...this.online, me];
     while (!this.#closed) {
       try {
         const { events, online } = await get<{ events: GameEvent[]; online: number[] }>(`/games/${this.#slug}/poll?after=${this.#seq}`);

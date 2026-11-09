@@ -58,33 +58,45 @@ struct Server {
     base: String,
     outbox: Arc<Outbox>,
     claude: Seen,
+    state: AppState,
 }
 
 async fn serve() -> Server {
+    serve_with(|_| {}).await
+}
+
+/// A server with settings changed by `adjust`.
+async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
     let (anthropic, claude) = fake_claude().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let base = format!("http://{address}");
-    let config = Config {
+    let web_dir = std::env::temp_dir().join(format!("dm-web-test-{}", std::process::id()));
+    let mut config = Config {
         listen: address,
         database: "unused".into(),
         public_url: base.clone(),
         model: "claude-opus-5-5".to_string(),
         cost_limit_usd: None,
+        game_cost_limit_usd: None,
+        user_daily_cost_usd: None,
         round_timeout: Duration::from_secs(1),
         max_active_games: 10,
         max_games_per_user: 2,
-        web_dir: std::env::temp_dir().join(format!("dm-web-test-{}", std::process::id())),
-        prompts_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts").into(),
+        web_dir: Some(web_dir.clone()),
+        prompts_dir: Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts").into()),
         mail: "log".to_string(),
         mail_from: None,
+        trust_proxy: false,
     };
-    std::fs::create_dir_all(&config.web_dir).unwrap();
-    std::fs::write(config.web_dir.join("index.html"), "<!doctype html><title>app</title>").unwrap();
+    adjust(&mut config);
+    std::fs::create_dir_all(&web_dir).unwrap();
+    std::fs::write(web_dir.join("index.html"), "<!doctype html><title>app</title>").unwrap();
     let outbox = Arc::new(Outbox::default());
     let state = AppState::new(config, Database::open_in_memory().unwrap(), outbox.clone(), Some(anthropic)).unwrap();
-    tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-    Server { base, outbox, claude }
+    let app = router(state.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Server { base, outbox, claude, state }
 }
 
 /// One player's browser: the session cookie it was given, sent back each time.
@@ -481,4 +493,106 @@ async fn a_game_starts_from_the_library_with_its_tileset() {
 
     assert_eq!(alice.post("/api/games", json!({"premise": "x", "tileset": "../etc"})).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(alice.post("/api/games", json!({"premise": "x", "prompt_id": "nope"})).await.0, StatusCode::BAD_REQUEST);
+}
+
+/// Makes a game with Alice and starts it, returning her and its slug once the opening
+/// has played.
+async fn started_game(server: &Server) -> (Player, String, i64) {
+    let alice = sign_in(server, "alice@example.com", Some("Alice"), false).await;
+    let (_, game) = alice.post("/api/games", json!({"premise": "a quiet road"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+    alice.post(&format!("/api/games/{slug}/start"), json!({})).await;
+    let (_, seq) = alice.wait_for(&slug, "round_played", 0).await;
+    (alice, slug, seq)
+}
+
+#[tokio::test]
+async fn a_game_pauses_when_it_has_used_its_budget() {
+    // Each fake round is 100 tokens in and 100 out on Opus 5.5: $0.0024.
+    let server = serve_with(|config| config.game_cost_limit_usd = Some(0.002)).await;
+    let (alice, slug, seq) = started_game(&server).await;
+    let after_opening = server.claude.lock().unwrap().len();
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I walk on"})).await;
+    let (paused, _) = alice.wait_for(&slug, "paused", seq).await;
+    assert!(paused["payload"]["reason"].as_str().unwrap().contains("$0.00 budget"), "{paused}");
+    assert_eq!(server.claude.lock().unwrap().len(), after_opening, "no second round was played");
+    // The action waits for the budget to be raised.
+    let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["pending"].as_array().unwrap().len(), 1);
+    let (status, log) = alice.get(&format!("/api/games/{slug}/log")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(log.as_str().unwrap().contains("\"kind\":\"cost\""), "each round's cost is logged");
+}
+
+#[tokio::test]
+async fn an_owners_games_pause_at_their_daily_budget() {
+    let server = serve_with(|config| config.user_daily_cost_usd = Some(0.002)).await;
+    let (alice, slug, seq) = started_game(&server).await;
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I walk on"})).await;
+    let (paused, _) = alice.wait_for(&slug, "paused", seq).await;
+    assert!(paused["payload"]["reason"].as_str().unwrap().contains("for the last day"), "{paused}");
+}
+
+#[tokio::test]
+async fn sign_in_is_limited_by_ip_and_trusts_forwarding_only_when_told() {
+    async fn login(server: &Server, email: &str, forwarded_for: Option<&str>) -> StatusCode {
+        let mut request = reqwest::Client::new().post(format!("{}/api/auth/login", server.base)).json(&json!({"email": email}));
+        if let Some(address) = forwarded_for {
+            request = request.header("x-forwarded-for", address);
+        }
+        request.send().await.unwrap().status()
+    }
+
+    // Without trusting a proxy, every request is from 127.0.0.1, whatever it claims.
+    let server = serve().await;
+    for n in 0..20 {
+        assert_eq!(login(&server, &format!("p{n}@example.com"), Some(&format!("198.51.100.{n}"))).await, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(login(&server, "one-more@example.com", Some("198.51.100.99")).await, StatusCode::TOO_MANY_REQUESTS);
+
+    // Behind a trusted local proxy, the last forwarded address is the client.
+    let server = serve_with(|config| config.trust_proxy = true).await;
+    for n in 0..20 {
+        login(&server, &format!("p{n}@example.com"), Some("6.6.6.6, 198.51.100.1")).await;
+    }
+    assert_eq!(login(&server, "one-more@example.com", Some("198.51.100.1")).await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(login(&server, "someone@example.com", Some("198.51.100.2")).await, StatusCode::NO_CONTENT, "another client has its own limit");
+}
+
+#[tokio::test]
+async fn every_answer_carries_security_headers() {
+    let server = serve().await;
+    for path in ["/", "/api/prompts", "/health"] {
+        let response = reqwest::get(format!("{}{path}", server.base)).await.unwrap();
+        let headers = response.headers();
+        assert!(headers["content-security-policy"].to_str().unwrap().contains("frame-ancestors 'none'"), "{path}");
+        assert_eq!(headers["x-content-type-options"], "nosniff", "{path}");
+        assert!(headers.get("strict-transport-security").is_none(), "no HSTS over plain HTTP");
+    }
+}
+
+#[tokio::test]
+async fn shutting_down_ends_event_streams() {
+    let server = serve().await;
+    let (alice, slug, _) = started_game(&server).await;
+    let after_opening = server.claude.lock().unwrap().len();
+    let response = alice.http.get(format!("{}/api/games/{slug}/events", server.base)).header("cookie", &alice.cookie).send().await.unwrap();
+    let mut stream = response.bytes_stream();
+    // The first message is who's here; then the stream waits for news.
+    tokio::time::timeout(Duration::from_secs(5), stream.next()).await.unwrap().unwrap().unwrap();
+    server.state.tables.close();
+    server.state.hub.shut_down();
+    let ended = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(chunk) = stream.next().await {
+            chunk.unwrap();
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the stream should end when the server shuts down");
+    assert!(server.state.tables.wait_idle(Duration::from_secs(5)).await);
+    // And no new rounds start.
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "hello?"})).await;
+    alice.post(&format!("/api/games/{slug}/go"), json!({})).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(server.claude.lock().unwrap().len(), after_opening);
 }

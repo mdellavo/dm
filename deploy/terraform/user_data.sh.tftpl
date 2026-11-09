@@ -38,12 +38,13 @@ cat > /etc/dm/dm.env <<'ENV'
 DM_LISTEN=127.0.0.1:8080
 DM_PUBLIC_URL=https://${domain}
 DM_DATABASE=/var/lib/dm/dm.db
-DM_WEB_DIR=/opt/dm/current/web
-DM_PROMPTS_DIR=/opt/dm/current/prompts
+DM_TRUST_PROXY=true
 DM_MAIL=ses
 DM_MAIL_FROM="${mail_from}"
 DM_MODEL=${model}
 DM_COST_LIMIT_USD=${cost_limit_usd}
+DM_GAME_COST_LIMIT_USD=${game_cost_limit_usd}
+DM_USER_DAILY_COST_USD=${user_daily_cost_usd}
 DM_MAX_ACTIVE_GAMES=${max_active_games}
 AWS_REGION=${region}
 RUST_LOG=info,tower_http=warn
@@ -129,6 +130,9 @@ ExecStartPre=+/usr/local/bin/dm-secrets
 ExecStart=/opt/dm/current/dm-server
 Restart=always
 RestartSec=3
+# On stop or restart, dm-server waits for any round being played to finish (up to two
+# minutes) so its players' actions aren't lost.
+TimeoutStopSec=150
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

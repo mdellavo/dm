@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::db::now_ms;
 use crate::error::{ApiError, ApiResult};
+use crate::limits::{self, ClientIp};
 use crate::mail::Email;
 use crate::secret;
 
@@ -92,7 +93,8 @@ pub struct LoginRequest {
 
 /// Sends a sign-in link and code. Answers the same whether or not the address has an
 /// account, so it can't be used to find out who plays.
-pub async fn login(State(state): State<AppState>, Json(request): Json<LoginRequest>) -> ApiResult<StatusCode> {
+pub async fn login(State(state): State<AppState>, ClientIp(ip): ClientIp, Json(request): Json<LoginRequest>) -> ApiResult<StatusCode> {
+    state.limiter.check(limits::LOGINS_PER_IP, &ip.to_string())?;
     let email = normalize_email(&request.email).ok_or_else(|| ApiError::BadRequest("That doesn't look like an email address.".to_string()))?;
     let now = now_ms();
     let recent: i64 = state.db.with(|connection| {
@@ -128,7 +130,8 @@ pub enum VerifyRequest {
     Code { email: String, code: String },
 }
 
-pub async fn verify(State(state): State<AppState>, Json(request): Json<VerifyRequest>) -> ApiResult<Response> {
+pub async fn verify(State(state): State<AppState>, ClientIp(ip): ClientIp, Json(request): Json<VerifyRequest>) -> ApiResult<Response> {
+    state.limiter.check(limits::VERIFIES_PER_IP, &ip.to_string())?;
     let now = now_ms();
     let email = match request {
         VerifyRequest::Link { token } => state.db.with(|connection| {
