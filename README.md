@@ -1,110 +1,284 @@
 # dm
 
-A tabletop role-playing game run by Claude as Dungeon Master, for a party of friends
-in the browser. Forked one way from the `!dm` game in matrix-llm-bot.
+A tabletop role-playing game for a party of friends, played in the browser, with Claude
+as the Dungeon Master.
 
-## Layout
+One player starts a game from a premise and invites the others by link or email. Each
+round, everyone says what their character does. Claude then rolls real dice, changes
+the world through checked tools, and narrates what happens. The map is drawn with
+WebGL. Each player's health, stats and inventory are shown as HTML cards. Players can
+also talk out of character in a party chat the DM never sees.
 
-- `crates/dm-engine`: the game, with no IO. Holds the world and the checked changes
-  Claude makes to it (`state`), the dice, `update_state`, and `end_round` tools
-  (`tools`), the look names (`looks`), and the round prompt (`game`). The DM's system
-  prompt is `src/prompt.md`.
-- `crates/dm-claude`: plays a round with Claude. Holds the Messages API loop (`llm`),
-  cost tracking with an optional limit (`usage`), and rate-limit backoff (`throttle`).
-- `crates/dm-cli`: the `dm` binary, for playing a game in the terminal.
-- `crates/dm-server`: the backend, `dm-server`. It handles email sign-in, games and
-  invites, plays rounds, and pushes events over SSE with a long-polling fallback.
-  Data is stored in SQLite.
-- `assets/looks.json`: the look names Claude can pick from. The engine and the web
-  app both read it.
-- `web/public/tilesets/`: the tilesets the map is drawn with: Tiny Town & Dungeon (the
-  default), 1-Bit, and Roguelike, all CC0 art by Kenney and Clint Bellanger. Each has
-  sprite sheets and a `manifest.json` saying which tile draws each kind of ground and
-  each look. `index.json` lists them. A test in `dm-engine` checks that every tileset
-  draws everything. A game has a default tileset, and each player can switch to
-  another for themselves.
-- `prompts/`: the library of starting premises offered when making a game. Each is
-  Markdown with `title`, `blurb`, `tone`, `tileset` and `party` frontmatter. To add
-  one, drop in a file; a test checks they all load.
+This is a one-way fork of the `!dm` game in
+[matrix-llm-bot](https://github.com/mdellavo/matrix-llm-bot). The game engine came
+from there, and everything Matrix-specific was replaced by a Rust web server and a
+Svelte frontend.
 
-- `web/`: the frontend, built with Svelte 5, TypeScript and Vite 6. It covers sign-in,
-  your games, new games, the lobby with invite links, and the game screen: map, key,
-  party cards, who's here, the story with its action box, and party chat. The map is drawn with WebGL2 by a small
-  renderer in `web/src/lib/map/`. Each tile and sprite is one instanced quad from a
-  single texture, and shaders draw the water, mountains, glows and darkness. Creatures
-  glide when they move. Labels and tooltips are HTML laid over the map. Without
-  WebGL2, it falls back to a map drawn with CSS.
+## Contents
 
-## Running the app
+- [Status and milestones](#status-and-milestones)
+- [Quick start](#quick-start)
+- [How a game works](#how-a-game-works)
+- [Layout](#layout)
+- [Configuration](#configuration)
+- [API](#api)
+- [Events](#events)
+- [Playing in the terminal](#playing-in-the-terminal)
+- [Development](#development)
+- [Costs and limits](#costs-and-limits)
+- [Credits](#credits)
 
-Build the frontend once, then run the server, which serves it:
+## Status and milestones
+
+Milestones 1 to 7 are done. One is left.
+
+| # | Milestone | Status | What it covers |
+| --- | --- | --- | --- |
+| 1 | Engine fork | ✅ `8fb984c` | Cargo workspace. `dm-engine` holds the world, checked changes, dice and DM tools. `dm-claude` holds the Messages API loop, cost tracking and the round runner. `dm-cli` plays a game in the terminal. Later fixes: a round stops at `end_round` (`a8391d9`), and the API key is read from `DM_ANTHROPIC_API_KEY` (`5a0d16b`). |
+| 2 | Server core | ✅ `9f7362c` | axum and SQLite. Email sign-in, games with a lobby, invite links, the round scheduler, numbered events over SSE with replay, a long-polling fallback, and presence. |
+| 3 | Minimal frontend | ✅ `9176960` | Svelte 5. Sign-in, home, new game, lobby, and the game screen with story, action box and party cards. |
+| 4 | WebGL map | ✅ `b35a7d3` | A WebGL2 renderer with shader-drawn water, mountains, glows and darkness, movement tweens, HTML labels and tooltips, and tilesets defined by manifest files. |
+| 5 | Invites | ✅ `a4e9b31` | Asking to join from a link, approval by any member (the first answer stands), and invites by email. |
+| 6 | Party chat and presence | ✅ `e8528e5` | Out-of-character chat, kept from the DM, in tabs with unread counts, plus a "who's here" strip. |
+| 7 | Prompt library and tilesets | ✅ `dde4c48` | Eight starting prompts, 1-Bit and Roguelike tilesets, and per-player tileset switching. |
+| 8 | Hardening | ⏳ next | Real email over SMTP, per-IP and per-user rate and cost limits, checking the long-polling fallback in a browser, a Dockerfile and deployment, and embedding the frontend in the binary. |
+
+### Decisions made along the way
+
+- **Identity:** email sign-in by link or 6-digit code. There are no passwords.
+- **Who approves join requests:** any member. The first decision stands.
+- **Narration:** a round is shown when it's complete, not streamed word by word. The
+  page shows "The DM is thinking…" while Claude plays it.
+- **Code sharing:** a one-way fork. Nothing here needs to stay compatible with
+  matrix-llm-bot.
+- **Push:** SSE that resumes from `Last-Event-ID`, with long polling as the fallback.
+  Nothing needs a low-latency path from client to server, so there are no WebSockets.
+- **Map rendering:** a small hand-written WebGL2 renderer, not PixiJS. The map is at
+  most 24×16 tiles, so a library would mostly add weight.
+
+### Ideas past milestone 8
+
+- Generating the API's TypeScript types from the Rust types (`ts-rs`). They're written
+  by hand for now.
+- Passkeys alongside email sign-in.
+- Owners changing a game's default tileset after it's made.
+- Cheaper rounds. Later rounds cost about 7–8¢, because the prompt carries the last
+  five rounds in full and attacks and damage are rolled together.
+
+## Quick start
+
+You need Rust 1.97 or later, Node 20.8 or later, and an Anthropic API key.
 
 ```sh
 (cd web && npm install && npm run build)
 DM_ANTHROPIC_API_KEY=sk-ant-... DM_COST_LIMIT_USD=5 cargo run -p dm-server
 ```
 
-Open <http://127.0.0.1:8080>. Use the same host as `DM_PUBLIC_URL`, not `localhost`,
-because the server refuses changes sent from any other origin.
+Open <http://127.0.0.1:8080>. Use exactly the host in `DM_PUBLIC_URL`, not
+`localhost`, because the server refuses changes sent from any other origin.
 
-To work on the frontend with hot reload, run the server with
-`DM_PUBLIC_URL=http://localhost:5173`, run `npm run dev` in `web/`, and open
-<http://localhost:5173>. Vite passes `/api` through to the server. `npm run check`
-type-checks the frontend.
+Sign-in emails are written to the server log for now, so the link and code are there.
 
-## The server
+## How a game works
 
-```sh
-DM_ANTHROPIC_API_KEY=sk-ant-... DM_COST_LIMIT_USD=5 cargo run -p dm-server
+1. **Sign in.** Enter your email to get a link and a 6-digit code. Either works once,
+   for 15 minutes. The first time, you pick a display name. Sessions last 30 days.
+2. **Start a game.** Pick a beginning from the library (`prompts/`) or write your own
+   premise, and choose a default tileset. The game starts in a lobby.
+3. **Gather the party** (up to 6 players), in any of three ways:
+   - **Invite link:** good for 5 joins over a week.
+   - **Email invite:** whoever signs in with that address joins without asking.
+   - **Asking to join:** anyone else with the game's address can ask. Any member can
+     let them in or turn them away, and the first decision stands. Someone turned away
+     can ask again after a day.
+4. **Begin.** The owner starts the game, and Claude plays the opening: it draws the
+   map, places the party and sets a goal. Players can still join later. A late joiner
+   is placed next to the party, and the DM is told they've arrived.
+5. **Play rounds.** Each player says what their character does. A round plays as soon
+   as everyone who has the game open has acted, or 60 seconds after the first action,
+   or when someone presses **Play now**. In each round, Claude:
+   - rolls dice with `roll_dice`
+   - changes the world with `update_state`. Every change is checked, and a bad batch
+     is refused as a whole.
+   - ends with `end_round`, which carries the narration and a one-line summary.
+
+   If a round fails or is paused, its actions are kept for another try.
+6. **Talk.** Party chat is out of character and never sent to Claude.
+7. **End.** The story ends when Claude says so, after 150 rounds, or when the owner
+   ends the game.
+
+Everything about how each round was played is kept in the game log: the prompt, every
+request and response, and every tool call. The owner can download it from
+`/api/games/{slug}/log`.
+
+## Layout
+
+```
+crates/
+  dm-engine/    the game, with no IO
+    state.rs      the world, and the checked Changes Claude makes to it
+    tools.rs      roll_dice, update_state, end_round
+    game.rs       Game, Player, Action, Round, and the round prompt
+    looks.rs      look names, read from assets/looks.json
+    prompt.md     the DM's system prompt
+  dm-claude/    playing a round with Claude
+    llm.rs        the Messages API loop: tools, pause_turn, caching, fallback
+    round.rs      Dm::play, a round from prompt to Outcome, plus game-log entries
+    usage.rs      token and cost tracking, and the cost limit
+    throttle.rs   backing off when rate limited
+  dm-cli/       the `dm` binary: play in the terminal
+  dm-server/    the backend
+    auth.rs       email sign-in and sessions
+    api.rs        game routes
+    store.rs      SQL for games, members, actions, rounds, invites, requests, chat
+    play.rs       the round scheduler (Tables)
+    hub.rs        numbered events, broadcast to listeners, presence
+    prompts.rs    the prompt library
+    db.rs         SQLite and migrations
+    mail.rs       email (logged for now)
+    tests/api.rs  end-to-end tests against a fake Claude
+web/            the frontend: Svelte 5, TypeScript, Vite 6
+  src/lib/        the API client, LiveGame (events and state), router, session,
+                  tilesets, and the WebGL map renderer (map/renderer.ts)
+  src/components/ map, key, party cards, story, action box, chat, invites, and more
+  src/routes/     sign-in, home, new game, and the game screen
+  public/tilesets/  the tilesets: sheets plus manifest.json each, listed in index.json
+assets/looks.json the look names, shared by the engine and the web app
+prompts/        the library of starting prompts (Markdown with frontmatter)
 ```
 
-It listens on `127.0.0.1:8080` and keeps its database in `data/dm.db`. Sign-in emails
-are written to the log for now, not sent. Settings come from the environment:
+### Tilesets
+
+The game only ever names looks (from `assets/looks.json`) and kinds of ground (`.`
+grass, `,` path, `_` floor, `#` wall, `^` mountain, `T` tree, `~` water, `+` door,
+`c` cave, `*` glow, and space for darkness). A tileset's `manifest.json` maps each of
+these to tiles on its sprite sheets, or to a shader effect: `water`, `mountain`,
+`glow` or `dark`.
+
+| ID | Name | Art |
+| --- | --- | --- |
+| `kenney-tiny` | Tiny Town & Dungeon | Kenney's Tiny Town and Tiny Dungeon, and Clint Bellanger's Tiny Creatures. The default. |
+| `kenney-1bit` | 1-Bit | Kenney's 1-Bit Pack, in its dark-purple palette. |
+| `kenney-roguelike` | Roguelike | Kenney's Roguelike/RPG Pack for terrain and items, with creatures and people from the Tiny sheets. |
+
+To add a tileset:
+1. Make a folder under `web/public/tilesets/` with the sheets and a `manifest.json`.
+   A sheet can declare `spacing` if there are gaps between its tiles.
+2. List it in `index.json`.
+3. Run `cargo test -p dm-engine`, which checks that every tileset draws every look
+   and every kind of ground with tiles that exist on its sheets.
+
+### Prompts
+
+Each file in `prompts/` is one beginning:
+
+```markdown
+---
+title: Gullrock Light
+blurb: The keeper of a storm-battered lighthouse has gone silent.
+tone: eerie
+tileset: kenney-1bit
+party: 2-4
+---
+A lighthouse keeper has gone silent on a storm-wracked island...
+```
+
+The file name is the ID. `cargo test -p dm-server` checks that they all load and name
+tilesets that exist.
+
+## Configuration
+
+The server reads its settings from the environment.
 
 | Variable | Default | |
 | --- | --- | --- |
-| `DM_LISTEN` | `127.0.0.1:8080` | address to serve on |
-| `DM_DATABASE` | `data/dm.db` | SQLite file |
-| `DM_PUBLIC_URL` | `http://` + listen address | used for links in emails and the Origin check |
-| `DM_MODEL` | `claude-opus-5-5` | the DM's model |
-| `DM_COST_LIMIT_USD` | none | pauses every game once spend reaches it |
-| `DM_ROUND_TIMEOUT_SECS` | `60` | how long a round waits after the first action |
-| `DM_MAX_ACTIVE_GAMES` | `20` | games not yet over, server-wide |
-| `DM_MAX_GAMES_PER_USER` | `3` | games not yet over, per owner |
-| `DM_WEB_DIR` | `web/dist` | the built frontend |
-| `DM_PROMPTS_DIR` | `prompts` | the prompt library |
+| `DM_ANTHROPIC_API_KEY` | none | Claude API key. Falls back to `ANTHROPIC_API_KEY`. Without one, the server runs but rounds can't be played. |
+| `DM_ANTHROPIC_BASE_URL` | Anthropic's | Another Messages API server, such as a test double. Falls back to `ANTHROPIC_BASE_URL`. |
+| `DM_LISTEN` | `127.0.0.1:8080` | Address to serve on. |
+| `DM_DATABASE` | `data/dm.db` | The SQLite file. |
+| `DM_PUBLIC_URL` | `http://` + listen address | Used for links in emails and for the same-origin check. |
+| `DM_MODEL` | `claude-opus-5-5` | The DM's model. |
+| `DM_COST_LIMIT_USD` | none | Pauses every game once estimated spend reaches it. Spend is saved, so the limit holds across restarts. |
+| `DM_ROUND_TIMEOUT_SECS` | `60` | How long a round waits after the first action. |
+| `DM_MAX_ACTIVE_GAMES` | `20` | Games not yet over, across the whole server. |
+| `DM_MAX_GAMES_PER_USER` | `3` | Games not yet over, per owner. |
+| `DM_WEB_DIR` | `web/dist` | The built frontend. Any path outside `/api` serves it, falling back to `index.html`. |
+| `DM_PROMPTS_DIR` | `prompts` | The prompt library. |
 
-### API
+`RUST_LOG` controls log verbosity. The default is `info,tower_http=warn`.
 
-Everything is under `/api`, takes and returns JSON, and needs the session cookie,
-except signing in.
+## API
 
-- `POST /auth/login {email}` sends a link and a 6-digit code. `POST /auth/verify`
-  takes `{token}` or `{email, code}` and sets the cookie. `POST /auth/logout`.
-- `GET /me` and `PATCH /me {display_name}`. A display name is needed before
-  making or joining a game.
-- `GET /prompts` is the prompt library. `GET /games` lists your games.
-  `POST /games {premise, tileset?, prompt_id?}` makes one, in its lobby.
-- `GET /games/{slug}` gives members the full game: state, rounds, waiting actions
-  and who's online. Anyone else only sees the lobby.
-- `POST /games/{slug}/invites {uses?}` returns an invite link.
-  `POST /games/{slug}/email-invites {email}` emails an invite to an address.
-  `POST /games/{slug}/join {invite?}` joins, either with an invite link's token or,
-  without one, if the address you signed in with was invited.
-- `POST /games/{slug}/requests` asks to join, for anyone with the link but no invite.
-  Any member answers with `POST /games/{slug}/requests/{id} {approve}`, and the first
-  answer stands. Someone turned away can ask again after a day.
-- `POST /games/{slug}/start` (owner) plays the opening.
-  `POST /games/{slug}/actions {text}` sends your action. `POST /games/{slug}/go` plays
-  the round now. `POST /games/{slug}/end` (owner) ends the game.
-- `POST /games/{slug}/chat {text}` sends party chat, and `GET /games/{slug}/chat?before=id`
-  pages back through it. Chat is out of character and is never put in front of the DM.
-- `GET /games/{slug}/events` is a server-sent event stream that resumes from
-  `Last-Event-ID`. `GET /games/{slug}/poll?after=N` long polls for 25 seconds.
-- `GET /games/{slug}/log` (owner) returns the game log as JSON lines.
+Everything is under `/api` and uses JSON. Except for signing in and the prompt list,
+every call needs the `dm_session` cookie. Errors look like `{"error": "..."}`. Changes
+sent with an `Origin` other than `DM_PUBLIC_URL` are refused.
 
-A round plays once every member who has the game open has acted, or
-`DM_ROUND_TIMEOUT_SECS` after the first action.
+**Signing in**
+
+| | |
+| --- | --- |
+| `POST /auth/login {email}` | Sends a link and a code. Answers the same whether or not the address has an account. At most 5 an hour per address. |
+| `POST /auth/verify {token}` or `{email, code}` | Sets the session cookie. Five wrong codes use up the sign-in. |
+| `POST /auth/logout` | |
+| `GET /me`, `PATCH /me {display_name}` | A display name is needed before making or joining a game. |
+
+**Games**
+
+| | |
+| --- | --- |
+| `GET /prompts` | The prompt library. |
+| `GET /games` | Your games. |
+| `POST /games {premise, tileset?, prompt_id?}` | Makes a game, in its lobby. |
+| `GET /games/{slug}` | For a member: everything, including state, rounds, waiting actions, who's online, the round being played, waiting join requests and recent chat. For anyone else: the lobby, plus whether they're invited or waiting. |
+| `POST /games/{slug}/start` | Owner only. Plays the opening. |
+| `POST /games/{slug}/actions {text}` | Your character's action, up to 500 characters and 3 waiting per player. |
+| `POST /games/{slug}/go` | Plays the round now. |
+| `POST /games/{slug}/end` | Owner only. |
+| `GET /games/{slug}/rounds` | Played rounds. |
+| `GET /games/{slug}/log` | Owner only. The game log as JSON lines. |
+
+**Joining**
+
+| | |
+| --- | --- |
+| `POST /games/{slug}/invites {uses?}` | An invite link: 5 uses by default, at most 20, valid for a week. |
+| `POST /games/{slug}/email-invites {email}` | Emails an invite. At most 20 a day per game. |
+| `POST /games/{slug}/join {invite?}` | Joins with a link's token, or without one if your address was invited. |
+| `POST /games/{slug}/requests` | Asks to join. |
+| `POST /games/{slug}/requests/{id} {approve}` | Any member decides. A second decision gets a 409 saying who already decided. |
+
+**Chat and live updates**
+
+| | |
+| --- | --- |
+| `POST /games/{slug}/chat {text}` | Party chat: up to 1,000 characters, 10 per 15 seconds. Never sent to Claude. |
+| `GET /games/{slug}/chat?before=id` | Older chat, 50 messages at a time. |
+| `GET /games/{slug}/events` | Server-sent events. Resumes from `Last-Event-ID` or `?after=`. |
+| `GET /games/{slug}/poll?after=N` | Long polling. Answers when there's something after `N`, or after 25 seconds. |
+
+`GET /health` answers `{"ok": true}`.
+
+## Events
+
+Each event a game sends is stored with a number that counts up within that game, so a
+client that reconnects gets everything it missed. Each event is sent as
+`{seq, kind, payload, at}`.
+
+| Kind | Payload |
+| --- | --- |
+| `game_started` | `party` |
+| `member_joined` | `member`, `entity` |
+| `join_requested` | `request` |
+| `request_decided` | `id`, `name`, `approved`, `by` |
+| `action` | `round`, `action` |
+| `round_started` | `round` |
+| `round_played` | `round` (with narration, summary, rolls and actions), `state`, `game_over` |
+| `round_failed`, `paused` | `round`, `reason` |
+| `game_over` | `reason` |
+| `chat` | `message` |
+
+Presence (`{"kind": "presence", "payload": {"online": [...]}}`) is sent as it changes.
+It isn't numbered or stored.
 
 ## Playing in the terminal
 
@@ -114,27 +288,73 @@ cargo run -p dm-cli -- new "you found a cave in the woods" --players Alice,Bob -
 cargo run -p dm-cli -- resume saves/cave-in-the-woods-x7k2.json
 ```
 
-The key is read from `DM_ANTHROPIC_API_KEY`, or `ANTHROPIC_API_KEY` if that isn't set.
-For development, use the `DM_` name: Claude Code signs itself in with
-`ANTHROPIC_API_KEY`, so setting that (in your shell or in Claude Code's `env`
-settings) replaces your claude.ai login. To let Claude Code run games, put the key
-in `.claude/settings.local.json`, which git ignores:
+- Type `Alice: I light a torch` for each player's action. The round plays once
+  everyone has acted, or on `/go`. `/help` lists the other commands.
+- The game is saved after every action and round. The full game log is appended to
+  `<save>.log.jsonl`.
 
-```json
-{ "env": { "DM_ANTHROPIC_API_KEY": "sk-ant-..." } }
-```
-
-Type `Alice: I light a torch` for each player's action. The round plays once everyone
-has acted, or with `/go`. `/help` lists the other commands. A round costs about 4¢ on
-Claude Opus 5.5. `--model` or `DM_MODEL` picks another model.
-
-The game is saved after every action and round. Each prompt, API request and response,
-and tool call is appended to `<save>.log.jsonl`.
-
-## Tests
+## Development
 
 ```sh
-cargo test --workspace
+./dev.sh                                   # server and Vite in tmux panes, with a shell
+./dev.sh --detach                          # the same, in the background
+./dev.sh stop                              # end the session
 ```
 
-The Claude tests run against a local fake server, so they need no API key.
+`./dev.sh` starts a tmux session with `dm-server` on the left and the Vite dev server
+on the right, both already pointed at each other, plus a shell underneath. Open
+<http://localhost:5173>. It uses `data/dev.db`, caps spend at $2 unless
+`DM_COST_LIMIT_USD` is set, and passes `DM_ANTHROPIC_API_KEY` through from your
+environment. Sign-in codes show up in the server's pane.
+
+```sh
+cargo test --workspace                     # all Rust tests; no API key needed
+cargo clippy --workspace --all-targets     # keep it clean
+(cd web && npm run check)                  # type-check the frontend
+(cd web && npm run build)                  # build web/dist for the server to serve
+```
+
+- **Hot reload without tmux:** run the server with
+  `DM_PUBLIC_URL=http://localhost:5173`, run `npm run dev` in `web/`, and open
+  <http://localhost:5173>. Vite passes `/api` through to the server.
+- **Claude in tests:** tests that touch Claude run against a local fake Messages API.
+  The server's end-to-end tests are in `crates/dm-server/tests/api.rs`.
+- **The API key and Claude Code:** use `DM_ANTHROPIC_API_KEY`, not
+  `ANTHROPIC_API_KEY`. Claude Code signs itself in with `ANTHROPIC_API_KEY`, so
+  setting that replaces your claude.ai login. To let Claude Code run real games, put
+  the key in `.claude/settings.local.json`, which git ignores:
+  ```json
+  { "env": { "DM_ANTHROPIC_API_KEY": "sk-ant-..." } }
+  ```
+- **Node:** the frontend's tools are pinned to exact versions that work on Node 20.8:
+  Vite 6, Svelte 5, TypeScript 5.9 and svelte-check 4. Vite 7 and later need Node
+  20.19 or later.
+
+See [AGENTS.md](AGENTS.md) for the conventions and pitfalls in this codebase.
+
+## Costs and limits
+
+- **Round cost:** about 5–8¢ on Claude Opus 5.5, rising as the story gets longer.
+  Setting `DM_COST_LIMIT_USD` pauses every game once spend reaches it.
+- **Requests per round:** three, typically. Rolls, then changes, then the ending. A
+  round stops as soon as `end_round` succeeds, unless something in the same batch was
+  refused, in which case Claude gets to fix it.
+- **Abuse limits:**
+  - 5 sign-in emails an hour per address, and 5 wrong codes per sign-in
+  - 3 games per owner and 20 across the server, each counting games not yet over
+  - 6 players per party
+  - 500-character actions, 3 waiting per player
+  - chat: 10 messages per 15 seconds
+  - 20 waiting join requests and 20 email invites a day per game
+
+  Per-IP limits are milestone 8.
+
+## Credits
+
+All the art is CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>):
+
+- Tiny Town, Tiny Dungeon, 1-Bit Pack and Roguelike/RPG Pack by Kenney
+  (<https://kenney.nl>)
+- Tiny Creatures by Clint Bellanger (<https://clintbellanger.itch.io/tiny-creatures>)
+
+Each tileset's folder has a README saying exactly which files came from where.
