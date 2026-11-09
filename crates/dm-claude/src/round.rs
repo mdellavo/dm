@@ -70,6 +70,10 @@ impl LocalTools for Tools<'_> {
     fn run<'a>(&'a self, name: &'a str, input: &'a Value) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
         Box::pin(std::future::ready(self.0.run(name, input)))
     }
+
+    fn finished(&self) -> bool {
+        self.0.ending.lock().expect("ending mutex poisoned").is_some()
+    }
 }
 
 impl Dm<'_> {
@@ -206,7 +210,6 @@ mod tests {
                 "tool_use",
             ),
             response(json!([tool("t4", END_ROUND, json!({"narration": "The wolf yelps and flees.", "summary": "the party drove off a wolf"}))]), "tool_use"),
-            response(json!([{"type": "text", "text": ""}]), "end_turn"),
         ])
         .await;
         let usage = UsageTracker::new(None);
@@ -223,7 +226,8 @@ mod tests {
         assert!(rolls[0].starts_with("Alice attacks the wolf: 1d20+2 → "), "{rolls:?}");
 
         let seen = seen.lock().unwrap();
-        assert_eq!(seen.len(), 3);
+        // Ending the round ends the conversation: no third request for a recap.
+        assert_eq!(seen.len(), 2);
         assert_eq!(seen[0]["model"], MODEL);
         let names: Vec<&str> = seen[0]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
         assert_eq!(names, [ROLL_DICE, UPDATE_STATE, END_ROUND]);
@@ -232,15 +236,15 @@ mod tests {
         assert_eq!(results[2]["is_error"], true, "{results}");
         assert!(usage.snapshot().by_label.contains_key(LABEL));
 
-        assert_eq!(exchanges.len(), 3);
+        assert_eq!(exchanges.len(), 2);
         let tools_called: Vec<(&str, bool)> = calls.iter().map(|call| (call["tool"].as_str().unwrap(), call["refused"].as_bool().unwrap())).collect();
         assert_eq!(tools_called, [(ROLL_DICE, false), (UPDATE_STATE, false), (UPDATE_STATE, true), (END_ROUND, false)]);
         assert!(calls[2]["output"].as_str().unwrap().contains("off the"), "{}", calls[2]);
 
-        // The log: the prompt, three requests, then four tool calls. Only the first
+        // The log: the prompt, two requests, then four tool calls. Only the first
         // request keeps the system prompt and tools.
         let kinds: Vec<&str> = log.iter().map(|(kind, _)| *kind).collect();
-        assert_eq!(kinds, ["prompt", "api", "api", "api", "tool", "tool", "tool", "tool"]);
+        assert_eq!(kinds, ["prompt", "api", "api", "tool", "tool", "tool", "tool"]);
         assert!(log[1].1["request"].get("system").is_some() && log[1].1["request"].get("tools").is_some());
         assert!(log[2].1["request"].get("system").is_none() && log[2].1["request"].get("tools").is_none());
         assert_eq!(log[2].1["response"]["stop_reason"], "tool_use");

@@ -67,8 +67,8 @@ pub fn world(state: &GameState, players: &[Player]) -> String {
 
 /// What marks each entity on the map: players by number, everything else by letter.
 fn markers(state: &GameState) -> Vec<(char, &Entity)> {
-    let others = ('a'..='z').chain('A'..='Z');
-    let mut others = others.into_iter();
+    // Letters that are also map tiles, like `c` for a cave mouth, would be misread.
+    let mut others = ('a'..='z').chain('A'..='Z').filter(|letter| !TILES.iter().any(|(tile, _)| tile == letter));
     let mut player = 0;
     state
         .entities

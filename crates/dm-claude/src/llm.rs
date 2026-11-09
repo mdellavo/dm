@@ -42,6 +42,12 @@ pub trait LocalTools: Sync {
     fn definitions(&self) -> Vec<Value>;
     /// Runs a tool, returning its result or an error for the model to read.
     fn run<'a>(&'a self, name: &'a str, input: &'a Value) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
+    /// True once the tools have everything they need, like a round that has been
+    /// ended. The reply then stops without another request, which would only buy
+    /// a recap nobody reads.
+    fn finished(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Default)]
@@ -136,6 +142,10 @@ pub async fn complete(
             ("tool_use", Some(tools)) => Some(run_local_tools(&content, tools).await),
             _ => None,
         };
+
+        if tool_results.is_some() && request.local_tools.is_some_and(|tools| tools.finished()) {
+            return Ok(final_text(&content));
+        }
 
         if (stop_reason == "pause_turn" || tool_results.is_some()) && attempt < MAX_CONTINUATIONS {
             let messages = body["messages"].as_array_mut().context("messages is not an array")?;
@@ -451,6 +461,34 @@ mod tests {
                     {"type": "tool_result", "tool_use_id": "b", "content": "text is required", "is_error": true},
                 ])
             );
+        }
+
+        struct FinishingTool;
+
+        impl LocalTools for FinishingTool {
+            fn definitions(&self) -> Vec<Value> {
+                vec![json!({"name": "finish", "description": "d", "input_schema": {"type": "object"}})]
+            }
+
+            fn run<'a>(&'a self, _name: &'a str, _input: &'a Value) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+                Box::pin(std::future::ready(Ok("done".to_string())))
+            }
+
+            fn finished(&self) -> bool {
+                true
+            }
+        }
+
+        #[tokio::test]
+        async fn stops_without_another_request_once_the_tools_are_finished() {
+            let calls = json!([{"type": "text", "text": "wrapping up"}, {"type": "tool_use", "id": "a", "name": "finish", "input": {}}]);
+            let (client, seen) = serve(vec![response(calls, "tool_use", "claude-opus-5-5")]).await;
+
+            let request = CompletionRequest { local_tools: Some(&FinishingTool), ..request() };
+            let reply = complete(&client, &request, &tracker("finish"), &Throttle::new(Duration::from_secs(1))).await.unwrap();
+
+            assert_eq!(reply, "");
+            assert_eq!(seen.lock().unwrap().len(), 1);
         }
 
         #[tokio::test]
