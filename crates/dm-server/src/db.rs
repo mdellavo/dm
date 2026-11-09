@@ -136,6 +136,16 @@ const MIGRATIONS: &[&str] = &["
         created_at INTEGER NOT NULL,
         PRIMARY KEY (game_id, email)
     );
+", "
+    -- The party talking among themselves, out of character. Never sent to the DM.
+    CREATE TABLE chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        text TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX chat_messages_game ON chat_messages (game_id, id);
 "];
 
 #[derive(Debug)]

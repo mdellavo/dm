@@ -12,6 +12,8 @@
   import ActionBox from "../components/ActionBox.svelte";
   import Invite from "../components/Invite.svelte";
   import Requests from "../components/Requests.svelte";
+  import Chat from "../components/Chat.svelte";
+  import Presence from "../components/Presence.svelte";
 
   let { slug, invite }: { slug: string; invite: string | null } = $props();
   // App keys this component by slug, so a new game is a new component.
@@ -64,6 +66,22 @@
     return () => clearInterval(timer);
   });
 
+  // The story and the party's chat share a column, as tabs. Each tab counts what
+  // arrived while the other was open.
+  let tab = $state<"story" | "chat">("story");
+  let chatSeen = $state(Infinity);
+  let roundsSeen = $state(Infinity);
+  $effect(() => {
+    const newest = live.chat[live.chat.length - 1]?.id ?? 0;
+    if (tab === "chat" || chatSeen === Infinity) chatSeen = newest;
+  });
+  $effect(() => {
+    const rounds = live.game?.rounds.length ?? 0;
+    if (tab === "story" || roundsSeen === Infinity) roundsSeen = rounds;
+  });
+  const unreadChat = $derived(live.chat.filter((message) => message.id > chatSeen && message.user_id !== live.game?.me.user_id).length);
+  const newRounds = $derived(Math.max(0, (live.game?.rounds.length ?? 0) - roundsSeen));
+
   async function confirmEnd() {
     if (window.confirm("End this game for everyone? It can't be restarted.")) await live.end();
   }
@@ -114,6 +132,7 @@
         {#if game.state.quest && game.status === "active"}<p class="quest">🎯 {game.state.quest}</p>{/if}
       </div>
       <div class="row tools">
+        <Presence members={game.members} online={live.online} state={game.state} {tiles} me={game.me.user_id} />
         {#if live.connection !== "live"}<span class="faint conn">{live.connection === "polling" ? "Polling" : live.connection === "offline" ? "Offline" : "Connecting…"}</span>{/if}
         {#if game.status === "active"}<Invite {live} />{/if}
         {#if game.status === "active" && game.me.role === "owner"}
@@ -137,11 +156,25 @@
       </section>
       <section class="play">
         <Requests {live} requests={game.requests} />
-        <Story rounds={game.rounds} members={game.members} thinking={live.thinking} over={game.status === "over"} />
-        {#if game.status === "active"}
-          <ActionBox {live} {game} />
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "story"} class:active={tab === "story"} onclick={() => (tab = "story")}>
+            Story
+            {#if live.thinking !== null && tab !== "story"}<span class="badge thinking" title="The DM is playing a round">…</span>
+            {:else if newRounds}<span class="badge">{newRounds}</span>{/if}
+          </button>
+          <button role="tab" aria-selected={tab === "chat"} class:active={tab === "chat"} onclick={() => (tab = "chat")}>
+            Party chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
+          </button>
+        </div>
+        {#if tab === "story"}
+          <Story rounds={game.rounds} members={game.members} thinking={live.thinking} over={game.status === "over"} />
+          {#if game.status === "active"}
+            <ActionBox {live} {game} />
+          {:else}
+            <div class="card over"><strong>The end.</strong> <a href="/new" onclick={link}>Start another adventure</a></div>
+          {/if}
         {:else}
-          <div class="card over"><strong>The end.</strong> <a href="/new" onclick={link}>Start another adventure</a></div>
+          <Chat {live} me={game.me.user_id} members={game.members} />
         {/if}
       </section>
     </div>
@@ -151,10 +184,16 @@
 <style>
   .game { max-width: 1280px; }
   .title { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; flex-wrap: wrap; }
+  .title > div:first-child { min-width: min(100%, 320px); flex: 1; }
   .title h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
   .quest { color: var(--accent); margin: 0; }
   .tools { flex-shrink: 0; position: relative; }
   .outsider { max-width: 560px; }
+  .tabs { display: flex; gap: 0.25rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.25rem; }
+  .tabs button { flex: 1; border: none; background: none; color: var(--muted); padding: 0.45em 0.75em; display: inline-flex; justify-content: center; align-items: center; gap: 0.4rem; }
+  .tabs button.active { background: var(--surface-2); color: var(--text); }
+  .badge { background: var(--accent); color: var(--accent-ink); border-radius: 99px; font-size: 0.72rem; font-weight: 700; padding: 0 0.45em; line-height: 1.5; }
+  .badge.thinking { background: var(--surface-2); color: var(--accent); }
   .eyebrow { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; color: var(--accent); margin: 0; }
   .waiting { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 0.3rem; animation: pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.3; } }

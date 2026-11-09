@@ -508,6 +508,56 @@ pub fn use_email_invite(db: &Database, game_id: i64, email: &str) -> Result<bool
     Ok(removed == 1)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatMessage {
+    pub id: i64,
+    pub user_id: i64,
+    pub name: String,
+    pub text: String,
+    pub at: i64,
+}
+
+/// Saves a chat message under the name the sender plays with in this game.
+pub fn add_chat(db: &Database, game_id: i64, member: &Member, text: &str) -> Result<ChatMessage> {
+    let at = now_ms();
+    let id = db.with(|connection| {
+        connection.execute("INSERT INTO chat_messages (game_id, user_id, text, created_at) VALUES (?1, ?2, ?3, ?4)", params![game_id, member.user_id, text, at])?;
+        Ok(connection.last_insert_rowid())
+    })?;
+    Ok(ChatMessage { id, user_id: member.user_id, name: member.name.clone(), text: text.to_string(), at })
+}
+
+/// Up to `limit` messages before `before` (or the latest), oldest first.
+pub fn chat(db: &Database, game_id: i64, before: Option<i64>, limit: usize) -> Result<Vec<ChatMessage>> {
+    let mut messages = db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT chat_messages.id, chat_messages.user_id, COALESCE(game_members.name, users.display_name, 'Someone'), chat_messages.text, chat_messages.created_at \
+                 FROM chat_messages JOIN users ON users.id = chat_messages.user_id \
+                 LEFT JOIN game_members ON game_members.game_id = chat_messages.game_id AND game_members.user_id = chat_messages.user_id \
+                 WHERE chat_messages.game_id = ?1 AND chat_messages.id < ?2 ORDER BY chat_messages.id DESC LIMIT ?3",
+            )?
+            .query_map(params![game_id, before.unwrap_or(i64::MAX), limit as i64], |row| {
+                Ok(ChatMessage { id: row.get(0)?, user_id: row.get(1)?, name: row.get(2)?, text: row.get(3)?, at: row.get(4)? })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    messages.reverse();
+    Ok(messages)
+}
+
+/// How many messages a user has sent to a game since `since`.
+pub fn chat_count_since(db: &Database, game_id: i64, user_id: i64, since: i64) -> Result<usize> {
+    let count: i64 = db.with(|connection| {
+        connection.query_row(
+            "SELECT COUNT(*) FROM chat_messages WHERE game_id = ?1 AND user_id = ?2 AND created_at > ?3",
+            params![game_id, user_id, since],
+            |row| row.get(0),
+        )
+    })?;
+    Ok(count as usize)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,6 +638,20 @@ mod tests {
         assert!(use_email_invite(&db, game.id, "bob@x.com").unwrap());
         assert!(!use_email_invite(&db, game.id, "bob@x.com").unwrap());
         assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap(), None);
+    }
+
+    #[test]
+    fn pages_through_chat() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let alice = member(&db, game.id, 1).unwrap().unwrap();
+        let ids: Vec<i64> = (0..5).map(|n| add_chat(&db, game.id, &alice, &format!("m{n}")).unwrap().id).collect();
+        let latest: Vec<String> = chat(&db, game.id, None, 3).unwrap().into_iter().map(|message| message.text).collect();
+        assert_eq!(latest, ["m2", "m3", "m4"]);
+        let older: Vec<String> = chat(&db, game.id, Some(ids[2]), 3).unwrap().into_iter().map(|message| message.text).collect();
+        assert_eq!(older, ["m0", "m1"]);
+        assert_eq!(chat(&db, game.id, None, 1).unwrap()[0].name, "Alice");
+        assert_eq!(chat_count_since(&db, game.id, 1, 0).unwrap(), 5);
     }
 
     #[test]

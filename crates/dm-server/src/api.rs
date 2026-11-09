@@ -30,6 +30,12 @@ const MAX_INVITE_USES: u32 = 20;
 /// Requests waiting at once, so a game's link can't be used to flood its party.
 const MAX_PENDING_REQUESTS: usize = 20;
 const MAX_EMAIL_INVITES_PER_DAY: usize = 20;
+const MAX_CHAT_CHARS: usize = 1_000;
+/// Chat messages in the game view; older ones are fetched as the player scrolls.
+const CHAT_PAGE: usize = 50;
+/// At most this many messages from one player in `CHAT_WINDOW_MS`.
+const CHAT_BURST: usize = 10;
+const CHAT_WINDOW_MS: i64 = 15_000;
 const POLL_WAIT: Duration = Duration::from_secs(25);
 const EVENTS_PER_READ: usize = 200;
 
@@ -109,6 +115,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
         "playing": state.tables.is_playing(game.id).then_some(game.round),
         "requests": store::pending_requests(&state.db, game.id)?,
+        "chat": store::chat(&state.db, game.id, None, CHAT_PAGE)?,
     }))
 }
 
@@ -368,6 +375,41 @@ pub async fn invite_by_email(State(state): State<AppState>, user: User, Path(slu
         state.tables.log(&game, "email_invite", json!({"by": user.id}));
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct NewChat {
+    text: String,
+}
+
+/// The party talking among themselves. Chat is out of character: it's shown to the
+/// party but never put in front of the DM.
+pub async fn send_chat(State(state): State<AppState>, user: User, Path(slug): Path<String>, Json(new): Json<NewChat>) -> ApiResult<(StatusCode, Json<Value>)> {
+    let (game, me, _) = as_member(&state, &slug, &user)?;
+    let text = new.text.trim();
+    if text.is_empty() {
+        return Err(ApiError::BadRequest("Say something first.".to_string()));
+    }
+    if text.chars().count() > MAX_CHAT_CHARS {
+        return Err(ApiError::BadRequest(format!("A message is at most {MAX_CHAT_CHARS} characters.")));
+    }
+    if store::chat_count_since(&state.db, game.id, me.user_id, now_ms() - CHAT_WINDOW_MS)? >= CHAT_BURST {
+        return Err(ApiError::TooMany("Slow down a little.".to_string()));
+    }
+    let message = store::add_chat(&state.db, game.id, &me, text)?;
+    state.hub.publish(game.id, "chat", json!({"message": message}))?;
+    Ok((StatusCode::CREATED, Json(json!({"message": message}))))
+}
+
+#[derive(Deserialize)]
+pub struct Before {
+    before: Option<i64>,
+}
+
+/// Older chat, a page at a time.
+pub async fn chat_history(State(state): State<AppState>, user: User, Path(slug): Path<String>, Query(query): Query<Before>) -> ApiResult<Json<Value>> {
+    let (game, _, _) = as_member(&state, &slug, &user)?;
+    Ok(Json(json!({"messages": store::chat(&state.db, game.id, query.before, CHAT_PAGE)?})))
 }
 
 #[derive(Deserialize)]

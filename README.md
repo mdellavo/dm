@@ -23,7 +23,7 @@ in the browser. Forked one way from the `!dm` game in matrix-llm-bot.
 
 - `web/`: the frontend, built with Svelte 5, TypeScript and Vite 6. It covers sign-in,
   your games, new games, the lobby with invite links, and the game screen: map, key,
-  party cards, story, and the action box. The map is drawn with WebGL2 by a small
+  party cards, who's here, the story with its action box, and party chat. The map is drawn with WebGL2 by a small
   renderer in `web/src/lib/map/`. Each tile and sprite is one instanced quad from a
   single texture, and shaders draw the water, mountains, glows and darkness. Creatures
   glide when they move. Labels and tooltips are HTML laid over the map. Without
@@ -89,6 +89,8 @@ except signing in.
 - `POST /games/{slug}/start` (owner) plays the opening.
   `POST /games/{slug}/actions {text}` sends your action. `POST /games/{slug}/go` plays
   the round now. `POST /games/{slug}/end` (owner) ends the game.
+- `POST /games/{slug}/chat {text}` sends party chat, and `GET /games/{slug}/chat?before=id`
+  pages back through it. Chat is out of character and is never put in front of the DM.
 - `GET /games/{slug}/events` is a server-sent event stream that resumes from
   `Last-Event-ID`. `GET /games/{slug}/poll?after=N` long polls for 25 seconds.
 - `GET /games/{slug}/log` (owner) returns the game log as JSON lines.

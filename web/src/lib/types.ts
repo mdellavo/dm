@@ -117,6 +117,16 @@ export interface GameView {
   playing: number | null;
   /// People waiting to be let in.
   requests: JoinRequest[];
+  /// The latest chat messages, oldest first.
+  chat: ChatMessage[];
+}
+
+export interface ChatMessage {
+  id: number;
+  user_id: number;
+  name: string;
+  text: string;
+  at: number;
 }
 
 export interface GameEvent {

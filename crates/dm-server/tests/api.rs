@@ -411,3 +411,51 @@ async fn an_email_invite_lets_that_address_in() {
     let (_, lobby) = sign_in(&server, "erin2@example.com", Some("Erin"), false).await.get(&format!("/api/games/{slug}")).await;
     assert_eq!(lobby["invited_by"], Value::Null, "the invite was for one address");
 }
+
+#[tokio::test]
+async fn the_party_chats_and_the_dm_never_hears_it() {
+    let server = serve().await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let outsider = sign_in(&server, "eve@example.com", Some("Eve"), false).await;
+    let (_, game) = alice.post("/api/games", json!({"premise": "a frozen pass"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+    let (_, invite) = alice.post(&format!("/api/games/{slug}/invites"), json!({})).await;
+    bob.post(&format!("/api/games/{slug}/join"), json!({"invite": invite["token"]})).await;
+
+    let (status, sent) = alice.post(&format!("/api/games/{slug}/chat"), json!({"text": "  secret plan: betray the innkeeper  "})).await;
+    assert_eq!((status, sent["message"]["text"].as_str(), sent["message"]["name"].as_str()), (StatusCode::CREATED, Some("secret plan: betray the innkeeper"), Some("Alice")));
+    assert_eq!(alice.post(&format!("/api/games/{slug}/chat"), json!({"text": "   "})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(outsider.post(&format!("/api/games/{slug}/chat"), json!({"text": "hi"})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(outsider.get(&format!("/api/games/{slug}/chat")).await.0, StatusCode::NOT_FOUND);
+
+    // Bob gets it as an event, and it's in the game and its history.
+    let (event, _) = bob.wait_for(&slug, "chat", 0).await;
+    assert_eq!(event["payload"]["message"]["text"], "secret plan: betray the innkeeper");
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["chat"][0]["name"], "Alice");
+    let (_, history) = bob.get(&format!("/api/games/{slug}/chat?before={}", sent["message"]["id"].as_i64().unwrap() + 1)).await;
+    assert_eq!(history["messages"].as_array().unwrap().len(), 1);
+
+    // Too many at once is refused.
+    let mut refused = false;
+    for n in 0..12 {
+        if bob.post(&format!("/api/games/{slug}/chat"), json!({"text": format!("spam {n}")})).await.0 == StatusCode::TOO_MANY_REQUESTS {
+            refused = true;
+        }
+    }
+    assert!(refused);
+
+    // Rounds are played without any of it.
+    alice.post(&format!("/api/games/{slug}/start"), json!({})).await;
+    let (_, seq) = alice.wait_for(&slug, "round_played", 0).await;
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I wave"})).await;
+    alice.post(&format!("/api/games/{slug}/go"), json!({})).await;
+    alice.wait_for(&slug, "round_played", seq).await;
+    let requests = server.claude.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        let sent = request.to_string();
+        assert!(!sent.contains("betray the innkeeper") && !sent.contains("spam"), "chat reached the DM: {sent}");
+    }
+}
