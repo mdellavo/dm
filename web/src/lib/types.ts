@@ -106,6 +106,8 @@ export interface GameView {
   status: Status;
   round: number;
   owner_id: number;
+  /// How the game's map is drawn unless a player picks otherwise.
+  tileset: string;
   member: true;
   me: Member;
   members: MemberView[];
@@ -134,4 +136,14 @@ export interface GameEvent {
   kind: string;
   payload: any;
   at?: number;
+}
+
+export interface Prompt {
+  id: string;
+  title: string;
+  blurb: string;
+  tone: string;
+  tileset: string | null;
+  party: string | null;
+  premise: string;
 }

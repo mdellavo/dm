@@ -90,6 +90,7 @@
   <div
     class="map"
     style:aspect-ratio="{world.width} / {world.height}"
+    style:background={tiles.background}
     style:--tween="{TWEEN_MS}ms"
     role="img"
     aria-label="Map of the area"

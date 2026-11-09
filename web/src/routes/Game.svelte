@@ -5,7 +5,7 @@
   import Lobby from "../components/Lobby.svelte";
   import MapGrid from "../components/MapGrid.svelte";
   import MapView from "../components/MapView.svelte";
-  import { tileset, type Tileset } from "../lib/tileset";
+  import { DEFAULT_TILESET, tileset, tilesets, type Tileset, type TilesetInfo } from "../lib/tileset";
   import MapKey from "../components/MapKey.svelte";
   import PartyCards from "../components/PartyCards.svelte";
   import Story from "../components/Story.svelte";
@@ -23,8 +23,37 @@
   let tilesFailed = $state(false);
   let joining = $state(false);
 
+  // Each player can draw the map their own way; the game's choice is the default.
+  const choiceKey = `dm.tileset.${untrack(() => slug)}`;
+  let chosen = $state<string | null>(readChoice());
+  let tilesetOptions = $state<TilesetInfo[]>([]);
+  function readChoice(): string | null {
+    try {
+      return localStorage.getItem(choiceKey);
+    } catch {
+      return null;
+    }
+  }
+  function choose(id: string) {
+    chosen = id;
+    try {
+      localStorage.setItem(choiceKey, id);
+    } catch {}
+  }
+  const tilesetId = $derived(chosen ?? live.game?.tileset ?? null);
+  $effect(() => {
+    const id = tilesetId;
+    if (!id) return;
+    tileset(id).then(
+      (loaded) => {
+        if (tilesetId === id) tiles = loaded;
+      },
+      () => (id === DEFAULT_TILESET ? (tilesFailed = true) : choose(DEFAULT_TILESET)),
+    );
+  });
+
   onMount(async () => {
-    tileset().then((loaded) => (tiles = loaded), () => (tilesFailed = true));
+    tilesets().then((index) => (tilesetOptions = index.tilesets), () => {});
     await live.load();
     if (invite && live.view && !live.view.member) await join();
     else if (invite) router.navigate(`/g/${slug}`, { replace: true });
@@ -144,13 +173,25 @@
       <section class="world">
         <div class="card map-card">
           {#if tiles}
-            <MapView state={game.state} me={game.me.entity_id} {tiles} />
+            {#key tiles}
+              <MapView state={game.state} me={game.me.entity_id} {tiles} />
+            {/key}
           {:else if tilesFailed}
             <MapGrid state={game.state} me={game.me.entity_id} />
           {:else}
             <div class="map-loading" style:aspect-ratio="{game.state.width} / {game.state.height}"></div>
           {/if}
           <MapKey state={game.state} {tiles} />
+          {#if tilesetOptions.length > 1}
+            <label class="tileset-choice">
+              <span>Tiles</span>
+              <select value={tilesetId} onchange={(event) => choose(event.currentTarget.value)}>
+                {#each tilesetOptions as option (option.id)}
+                  <option value={option.id}>{option.name}{option.id === game.tileset ? " (the game's)" : ""}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
         </div>
         <PartyCards state={game.state} members={game.members} online={live.online} {tiles} />
       </section>
@@ -208,6 +249,8 @@
   .play { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
   .over { text-align: center; }
   .map-loading { width: 100%; border-radius: 6px; background: #0e0e10; }
+  .tileset-choice { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; margin: 0.75rem 0 0; font-size: 0.8rem; }
+  .tileset-choice select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.4rem; font: inherit; }
   @media (min-width: 960px) {
     .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
     .world { display: flex; flex-direction: column; gap: 1rem; min-width: 0; position: sticky; top: 1rem; }

@@ -30,6 +30,7 @@ pub struct GameRow {
     pub round: u32,
     pub state: GameState,
     pub updated_at: i64,
+    pub tileset: String,
 }
 
 impl GameRow {
@@ -64,7 +65,7 @@ pub struct PlayedRound {
     pub rolls: Vec<String>,
 }
 
-const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at";
+const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at, tileset";
 
 fn read_game(row: &Row<'_>) -> rusqlite::Result<(GameRow, String)> {
     let state_json: String = row.get(6)?;
@@ -78,6 +79,7 @@ fn read_game(row: &Row<'_>) -> rusqlite::Result<(GameRow, String)> {
             round: row.get(5)?,
             state: GameState::new(&[]),
             updated_at: row.get(7)?,
+            tileset: row.get(8)?,
         },
         state_json,
     ))
@@ -88,8 +90,17 @@ fn with_state((mut game, state_json): (GameRow, String)) -> Result<GameRow> {
     Ok(game)
 }
 
+/// How a new game begins: its premise, how its map is drawn, and the library prompt
+/// it came from, if any.
+pub struct NewGame<'a> {
+    pub premise: &'a str,
+    pub tileset: &'a str,
+    pub prompt_id: Option<&'a str>,
+}
+
 /// A new game in its lobby, with its owner as its first member.
-pub fn create(db: &Database, owner_id: i64, owner_name: &str, premise: &str) -> Result<GameRow> {
+pub fn create(db: &Database, owner_id: i64, owner_name: &str, new: &NewGame<'_>) -> Result<GameRow> {
+    let premise = new.premise;
     let now = now_ms();
     let id = db.transaction(|transaction| {
         let mut slug = game::name_for(premise);
@@ -103,8 +114,9 @@ pub fn create(db: &Database, owner_id: i64, owner_name: &str, premise: &str) -> 
         let party = game::players(&[(owner_id.to_string(), owner_name.to_string())]);
         let state = game::Game::new(slug.clone(), premise.to_string(), &party).state;
         transaction.execute(
-            "INSERT INTO games (slug, premise, owner_id, status, round, state_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6)",
-            params![slug, premise, owner_id, LOBBY, serde_json::to_string(&state)?, now],
+            "INSERT INTO games (slug, premise, owner_id, status, round, state_json, created_at, updated_at, tileset, prompt_id) \
+             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6, ?7, ?8)",
+            params![slug, premise, owner_id, LOBBY, serde_json::to_string(&state)?, now, new.tileset, new.prompt_id],
         )?;
         let id = transaction.last_insert_rowid();
         transaction.execute(
@@ -153,7 +165,7 @@ pub fn for_user(db: &Database, user_id: i64) -> Result<Vec<(GameRow, String)>> {
                 "SELECT {columns}, game_members.role FROM games JOIN game_members ON game_members.game_id = games.id \
                  WHERE game_members.user_id = ?1 ORDER BY games.updated_at DESC"
             ))?
-            .query_map(params![user_id], |row| Ok((read_game(row)?, row.get::<_, String>(8)?)))?
+            .query_map(params![user_id], |row| Ok((read_game(row)?, row.get::<_, String>(9)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()
     })?;
     rows.into_iter().map(|(game, role)| Ok((with_state(game)?, role))).collect()
@@ -573,7 +585,7 @@ mod tests {
     #[test]
     fn a_game_gathers_its_party_then_starts() {
         let db = db_with_users(3);
-        let game = create(&db, 1, "Alice", "you found a cave").unwrap();
+        let game = create(&db, 1, "Alice", &NewGame { premise: "you found a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
         assert_eq!((game.status.as_str(), game.round), (LOBBY, 0));
         assert!(game.slug.starts_with("cave-"), "{}", game.slug);
         let bob = add_member(&db, &game, 2, "Alice").unwrap();
@@ -600,7 +612,7 @@ mod tests {
     #[test]
     fn keeps_actions_of_a_round_that_failed() {
         let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
         add_action(&db, game.id, &Action::new("1", "first", 1)).unwrap();
         let taken = take_actions(&db, game.id).unwrap();
         add_action(&db, game.id, &Action::new("1", "later", 2)).unwrap();
@@ -613,7 +625,7 @@ mod tests {
     fn a_request_is_decided_once() {
         let db = db_with_users(3);
         db.with(|connection| connection.execute("UPDATE users SET display_name = 'Name' || id", [])).unwrap();
-        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
         let (first, new) = request_to_join(&db, game.id, 2).unwrap();
         let (again, again_new) = request_to_join(&db, game.id, 2).unwrap();
         assert!(new && !again_new);
@@ -631,7 +643,7 @@ mod tests {
     #[test]
     fn email_invites_are_used_once() {
         let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
         assert!(invite_email(&db, game.id, "bob@x.com", 1).unwrap());
         assert!(!invite_email(&db, game.id, "bob@x.com", 1).unwrap());
         assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap().as_deref(), Some("Someone"));
@@ -643,7 +655,7 @@ mod tests {
     #[test]
     fn pages_through_chat() {
         let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
         let alice = member(&db, game.id, 1).unwrap().unwrap();
         let ids: Vec<i64> = (0..5).map(|n| add_chat(&db, game.id, &alice, &format!("m{n}")).unwrap().id).collect();
         let latest: Vec<String> = chat(&db, game.id, None, 3).unwrap().into_iter().map(|message| message.text).collect();
@@ -657,7 +669,7 @@ mod tests {
     #[test]
     fn invites_run_out() {
         let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
         let token = create_invite(&db, game.id, 1, 2).unwrap();
         assert!(redeem_invite(&db, game.id, &token).unwrap());
         assert!(!redeem_invite(&db, game.id + 1, &token).unwrap(), "only for its own game");

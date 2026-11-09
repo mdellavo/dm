@@ -1,9 +1,17 @@
 {
+ "default": "kenney-tiny",
  "tilesets": [
   {
    "id": "kenney-tiny",
    "name": "Tiny Town & Dungeon"
+  },
+  {
+   "id": "kenney-1bit",
+   "name": "1-Bit"
+  },
+  {
+   "id": "kenney-roguelike",
+   "name": "Roguelike"
   }
- ],
- "default": "kenney-tiny"
+ ]
 }

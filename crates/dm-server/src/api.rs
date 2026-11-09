@@ -23,6 +23,8 @@ use crate::hub::{Event, Signal, presence_event};
 use crate::store::{self, GameRow, Member, PlayedRound};
 
 const MAX_PARTY: usize = 6;
+/// How a game's map is drawn when its maker doesn't choose.
+const DEFAULT_TILESET: &str = "kenney-tiny";
 const MAX_PREMISE_CHARS: usize = 1_000;
 /// Actions one player can have waiting for a round, so nobody floods the DM.
 const MAX_PENDING_PER_PLAYER: usize = 3;
@@ -58,9 +60,16 @@ pub async fn list_games(State(state): State<AppState>, user: User) -> ApiResult<
     Ok(Json(json!({ "games": games })))
 }
 
+/// The prompt library, for starting a game.
+pub async fn prompts(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"prompts": *state.prompts}))
+}
+
 #[derive(Deserialize)]
 pub struct NewGame {
     premise: String,
+    tileset: Option<String>,
+    prompt_id: Option<String>,
 }
 
 pub async fn create_game(State(state): State<AppState>, user: User, Json(new): Json<NewGame>) -> ApiResult<(StatusCode, Json<Value>)> {
@@ -69,6 +78,15 @@ pub async fn create_game(State(state): State<AppState>, user: User, Json(new): J
     if premise.is_empty() || premise.chars().count() > MAX_PREMISE_CHARS {
         return Err(ApiError::BadRequest(format!("A premise is 1 to {MAX_PREMISE_CHARS} characters.")));
     }
+    let tileset = new.tileset.as_deref().unwrap_or(DEFAULT_TILESET);
+    if !crate::prompts::is_id(tileset) {
+        return Err(ApiError::BadRequest("That isn't a tileset.".to_string()));
+    }
+    if let Some(id) = &new.prompt_id
+        && !state.prompts.iter().any(|prompt| &prompt.id == id)
+    {
+        return Err(ApiError::BadRequest("There's no prompt by that name.".to_string()));
+    }
     let (running, owned) = store::running_counts(&state.db, user.id)?;
     if owned >= state.config.max_games_per_user {
         return Err(ApiError::TooMany(format!("You have {owned} games going. End one before starting another.")));
@@ -76,7 +94,7 @@ pub async fn create_game(State(state): State<AppState>, user: User, Json(new): J
     if running >= state.config.max_active_games {
         return Err(ApiError::TooMany("There are as many games going as the server can run. Try again later.".to_string()));
     }
-    let game = store::create(&state.db, user.id, name, premise)?;
+    let game = store::create(&state.db, user.id, name, &store::NewGame { premise, tileset, prompt_id: new.prompt_id.as_deref() })?;
     state.tables.log(&game, "start", json!({"premise": game.premise, "owner": user.id}));
     let view = game_view(&state, &game, &user)?;
     Ok((StatusCode::CREATED, Json(view)))
@@ -110,7 +128,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         .collect();
     let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| pending_view(action, &members)).collect();
     Ok(json!({
-        "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id,
+        "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
         "member": true, "me": me, "members": members_view, "state": game.state, "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
         "playing": state.tables.is_playing(game.id).then_some(game.round),

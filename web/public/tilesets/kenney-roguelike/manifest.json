@@ -1,0 +1,446 @@
+{
+ "id": "kenney-roguelike",
+ "name": "Roguelike",
+ "tile_size": 16,
+ "credit": "Roguelike/RPG Pack by Kenney, with Tiny Dungeon by Kenney and Tiny Creatures by Clint Bellanger, CC0",
+ "background": "#1d2b1d",
+ "sheets": {
+  "roguelike": {
+   "src": "roguelike.png",
+   "columns": 57,
+   "rows": 31,
+   "spacing": 1
+  },
+  "town": {
+   "src": "tiny-town.png",
+   "columns": 12,
+   "rows": 11
+  },
+  "dungeon": {
+   "src": "tiny-dungeon.png",
+   "columns": 12,
+   "rows": 11
+  },
+  "creatures": {
+   "src": "tiny-creatures.png",
+   "columns": 10,
+   "rows": 18
+  }
+ },
+ "palette": {
+  "water": "#4bb8d4",
+  "ripple": "#9fe2ef",
+  "rock": "#8a7a68",
+  "snow": "#f0eee8",
+  "rock_shade": "#a8977f",
+  "dark": "#101410",
+  "glow": "#ffe27a",
+  "grass": "#7cb342"
+ },
+ "ground": {
+  ".": {
+   "tiles": [
+    {
+     "sheet": "roguelike",
+     "index": 5,
+     "weight": 12
+    },
+    {
+     "sheet": "roguelike",
+     "index": 62,
+     "weight": 4
+    }
+   ]
+  },
+  ",": {
+   "tiles": [
+    {
+     "sheet": "roguelike",
+     "index": 6,
+     "weight": 3
+    },
+    {
+     "sheet": "roguelike",
+     "index": 63,
+     "weight": 1
+    }
+   ]
+  },
+  "_": {
+   "tiles": [
+    {
+     "sheet": "roguelike",
+     "index": 120,
+     "weight": 2
+    },
+    {
+     "sheet": "roguelike",
+     "index": 177,
+     "weight": 1
+    }
+   ]
+  },
+  "#": {
+   "tiles": [
+    {
+     "sheet": "roguelike",
+     "index": 1429
+    }
+   ]
+  },
+  "+": {
+   "base": ".",
+   "tiles": [
+    {
+     "sheet": "roguelike",
+     "index": 32
+    }
+   ]
+  },
+  "c": {
+   "base": ".",
+   "tiles": [
+    {
+     "sheet": "roguelike",
+     "index": 94
+    }
+   ]
+  },
+  "T": {
+   "base": ".",
+   "over": [
+    {
+     "sheet": "roguelike",
+     "index": 529,
+     "weight": 3
+    },
+    {
+     "sheet": "roguelike",
+     "index": 536,
+     "weight": 2
+    },
+    {
+     "sheet": "roguelike",
+     "index": 532,
+     "weight": 1
+    }
+   ]
+  },
+  "~": {
+   "tiles": [
+    {
+     "sheet": "roguelike",
+     "index": 0,
+     "weight": 3
+    },
+    {
+     "sheet": "roguelike",
+     "index": 1,
+     "weight": 1
+    }
+   ]
+  },
+  "^": {
+   "base": ".",
+   "over": [
+    {
+     "sheet": "roguelike",
+     "index": 1137,
+     "weight": 2
+    },
+    {
+     "sheet": "roguelike",
+     "index": 1138,
+     "weight": 1
+    },
+    {
+     "sheet": "roguelike",
+     "index": 1251,
+     "weight": 1
+    }
+   ]
+  },
+  "*": {
+   "base": ".",
+   "effect": "glow"
+  },
+  " ": {
+   "effect": "dark"
+  }
+ },
+ "looks": {
+  "bat": {
+   "sheet": "dungeon",
+   "index": 120
+  },
+  "bear": {
+   "sheet": "creatures",
+   "index": 163
+  },
+  "beetle": {
+   "sheet": "creatures",
+   "index": 143
+  },
+  "boar": {
+   "sheet": "creatures",
+   "index": 160
+  },
+  "bog-monster": {
+   "sheet": "creatures",
+   "index": 42
+  },
+  "cultist": {
+   "sheet": "creatures",
+   "index": 19
+  },
+  "cyclops": {
+   "sheet": "dungeon",
+   "index": 109
+  },
+  "demon": {
+   "sheet": "creatures",
+   "index": 38
+  },
+  "dragon": {
+   "sheet": "creatures",
+   "index": 33
+  },
+  "floating-eye": {
+   "sheet": "creatures",
+   "index": 120
+  },
+  "ghost": {
+   "sheet": "dungeon",
+   "index": 121
+  },
+  "giant-bee": {
+   "sheet": "creatures",
+   "index": 140
+  },
+  "goblin": {
+   "sheet": "creatures",
+   "index": 10
+  },
+  "golem": {
+   "sheet": "creatures",
+   "index": 47
+  },
+  "imp": {
+   "sheet": "creatures",
+   "index": 39
+  },
+  "minotaur": {
+   "sheet": "creatures",
+   "index": 20
+  },
+  "mushroom": {
+   "sheet": "creatures",
+   "index": 13
+  },
+  "ogre": {
+   "sheet": "creatures",
+   "index": 14
+  },
+  "orc": {
+   "sheet": "creatures",
+   "index": 11
+  },
+  "rat": {
+   "sheet": "dungeon",
+   "index": 123
+  },
+  "scorpion": {
+   "sheet": "creatures",
+   "index": 145
+  },
+  "skeleton": {
+   "sheet": "creatures",
+   "index": 1
+  },
+  "slime": {
+   "sheet": "dungeon",
+   "index": 108
+  },
+  "snake": {
+   "sheet": "creatures",
+   "index": 40
+  },
+  "spider": {
+   "sheet": "dungeon",
+   "index": 122
+  },
+  "treant": {
+   "sheet": "creatures",
+   "index": 113
+  },
+  "troll": {
+   "sheet": "creatures",
+   "index": 125
+  },
+  "vampire": {
+   "sheet": "creatures",
+   "index": 2
+  },
+  "werewolf": {
+   "sheet": "creatures",
+   "index": 24
+  },
+  "wolf": {
+   "sheet": "creatures",
+   "index": 23
+  },
+  "wraith": {
+   "sheet": "creatures",
+   "index": 4
+  },
+  "yeti": {
+   "sheet": "creatures",
+   "index": 43
+  },
+  "zombie": {
+   "sheet": "creatures",
+   "index": 0
+  },
+  "dwarf": {
+   "sheet": "dungeon",
+   "index": 87
+  },
+  "knight": {
+   "sheet": "dungeon",
+   "index": 96
+  },
+  "monk": {
+   "sheet": "dungeon",
+   "index": 111
+  },
+  "old-woman": {
+   "sheet": "dungeon",
+   "index": 100
+  },
+  "peasant": {
+   "sheet": "dungeon",
+   "index": 88
+  },
+  "ranger": {
+   "sheet": "dungeon",
+   "index": 112
+  },
+  "villager": {
+   "sheet": "dungeon",
+   "index": 85
+  },
+  "wizard": {
+   "sheet": "dungeon",
+   "index": 84
+  },
+  "woman": {
+   "sheet": "dungeon",
+   "index": 99
+  },
+  "axe": {
+   "sheet": "dungeon",
+   "index": 118
+  },
+  "bomb": {
+   "sheet": "town",
+   "index": 105
+  },
+  "bottle": {
+   "sheet": "roguelike",
+   "index": 739
+  },
+  "bow": {
+   "sheet": "town",
+   "index": 118
+  },
+  "bucket": {
+   "sheet": "roguelike",
+   "index": 25
+  },
+  "chest": {
+   "sheet": "roguelike",
+   "index": 550
+  },
+  "coin": {
+   "sheet": "roguelike",
+   "index": 615
+  },
+  "dagger": {
+   "sheet": "dungeon",
+   "index": 103
+  },
+  "hammer": {
+   "sheet": "dungeon",
+   "index": 117
+  },
+  "key": {
+   "sheet": "town",
+   "index": 117
+  },
+  "mana-potion": {
+   "sheet": "roguelike",
+   "index": 738
+  },
+  "mimic": {
+   "sheet": "dungeon",
+   "index": 92
+  },
+  "potion": {
+   "sheet": "roguelike",
+   "index": 682
+  },
+  "shield": {
+   "sheet": "dungeon",
+   "index": 102
+  },
+  "spear": {
+   "sheet": "dungeon",
+   "index": 131
+  },
+  "sword": {
+   "sheet": "dungeon",
+   "index": 104
+  },
+  "wand": {
+   "sheet": "dungeon",
+   "index": 129
+  },
+  "altar": {
+   "sheet": "roguelike",
+   "index": 677
+  },
+  "anvil": {
+   "sheet": "roguelike",
+   "index": 15
+  },
+  "bookshelf": {
+   "sheet": "roguelike",
+   "index": 732
+  },
+  "crystal": {
+   "sheet": "roguelike",
+   "index": 546
+  },
+  "grave": {
+   "sheet": "dungeon",
+   "index": 64
+  },
+  "gravestone": {
+   "sheet": "roguelike",
+   "index": 678
+  },
+  "sign": {
+   "sheet": "roguelike",
+   "index": 19
+  },
+  "table": {
+   "sheet": "roguelike",
+   "index": 362
+  },
+  "well": {
+   "sheet": "town",
+   "index": 104,
+   "top": 92
+  }
+ }
+}

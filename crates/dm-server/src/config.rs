@@ -21,13 +21,15 @@ pub struct Config {
     pub max_games_per_user: usize,
     /// The built frontend, served for every path outside /api.
     pub web_dir: PathBuf,
+    /// The library of game prompts.
+    pub prompts_dir: PathBuf,
 }
 
 impl Config {
     /// Reads `DM_LISTEN`, `DM_DATABASE`, `DM_PUBLIC_URL`, `DM_MODEL`,
     /// `DM_COST_LIMIT_USD`, `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`,
-    /// `DM_MAX_GAMES_PER_USER`, and `DM_WEB_DIR`, each with a default fit for
-    /// development.
+    /// `DM_MAX_GAMES_PER_USER`, `DM_WEB_DIR`, and `DM_PROMPTS_DIR`, each with a default
+    /// fit for development.
     pub fn from_env() -> Result<Self> {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
         let listen: SocketAddr = var("DM_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".to_string()).parse().context("DM_LISTEN isn't an address like 127.0.0.1:8080")?;
@@ -42,6 +44,7 @@ impl Config {
             max_active_games: number("DM_MAX_ACTIVE_GAMES", 20)? as usize,
             max_games_per_user: number("DM_MAX_GAMES_PER_USER", 3)? as usize,
             web_dir: PathBuf::from(var("DM_WEB_DIR").unwrap_or_else(|| "web/dist".to_string())),
+            prompts_dir: PathBuf::from(var("DM_PROMPTS_DIR").unwrap_or_else(|| "prompts".to_string())),
         })
     }
 

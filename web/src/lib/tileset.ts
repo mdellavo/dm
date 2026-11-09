@@ -28,7 +28,10 @@ export interface Manifest {
   name: string;
   tile_size: number;
   credit: string;
-  sheets: Record<string, { src: string; columns: number; rows: number }>;
+  /// Behind the map, where nothing's drawn.
+  background?: string;
+  /// `spacing` is the gap in pixels between tiles on a sheet.
+  sheets: Record<string, { src: string; columns: number; rows: number; spacing?: number }>;
   palette: Record<string, string>;
   ground: Record<string, Ground>;
   looks: Record<string, TileRef>;
@@ -56,12 +59,11 @@ export class Tileset {
     readonly base: string,
     images: Record<string, HTMLImageElement>,
   ) {
-    const size = manifest.tile_size;
-    const width = Math.max(...Object.values(manifest.sheets).map((sheet) => sheet.columns * size));
+    const width = Math.max(...Object.values(images).map((image) => image.naturalWidth));
     let height = 0;
-    for (const [name, sheet] of Object.entries(manifest.sheets)) {
+    for (const name of Object.keys(manifest.sheets)) {
       this.#offsets[name] = height;
-      height += sheet.rows * size;
+      height += images[name]!.naturalHeight;
     }
     this.atlas = document.createElement("canvas");
     this.atlas.width = width;
@@ -94,7 +96,8 @@ export class Tileset {
   rect(tile: TileRef, index = tile.index): Rect {
     const sheet = this.manifest.sheets[tile.sheet]!;
     const size = this.size;
-    return { x: (index % sheet.columns) * size, y: this.#offsets[tile.sheet]! + Math.floor(index / sheet.columns) * size, w: size, h: size };
+    const step = size + (sheet.spacing ?? 0);
+    return { x: (index % sheet.columns) * step, y: this.#offsets[tile.sheet]! + Math.floor(index / sheet.columns) * step, w: size, h: size };
   }
 
   /// How an entity looks: its own look, or for a player without one, a look by the
@@ -126,16 +129,23 @@ export class Tileset {
   sprite(tile: TileRef, scale: number, index = tile.index): string {
     const sheet = this.manifest.sheets[tile.sheet]!;
     const size = this.size;
+    const step = size + (sheet.spacing ?? 0);
     const column = index % sheet.columns;
     const row = Math.floor(index / sheet.columns);
+    const width = sheet.columns * step - (sheet.spacing ?? 0);
+    const height = sheet.rows * step - (sheet.spacing ?? 0);
     return [
       `background-image:url(${this.base}${sheet.src})`,
-      `background-position:${-column * size * scale}px ${-row * size * scale}px`,
-      `background-size:${sheet.columns * size * scale}px ${sheet.rows * size * scale}px`,
+      `background-position:${-column * step * scale}px ${-row * step * scale}px`,
+      `background-size:${width * scale}px ${height * scale}px`,
       `width:${size * scale}px`,
       `height:${size * scale}px`,
       "image-rendering:pixelated",
     ].join(";");
+  }
+
+  get background(): string {
+    return this.manifest.background ?? "#0e0e10";
   }
 }
 
@@ -156,6 +166,23 @@ export function itemLook(item: string): string | null {
   const words = item.toLowerCase().split(/[^\p{L}\p{N}]+/u).reverse();
   for (const word of words) if (ITEM_WORDS[word]) return ITEM_WORDS[word]!;
   return null;
+}
+
+export interface TilesetInfo {
+  id: string;
+  name: string;
+}
+
+let index: Promise<{ default: string; tilesets: TilesetInfo[] }> | null = null;
+
+/// The tilesets there are to choose from.
+export function tilesets(): Promise<{ default: string; tilesets: TilesetInfo[] }> {
+  index ??= fetch("/tilesets/index.json").then((response) => {
+    if (!response.ok) throw new Error("Couldn't load the list of tilesets.");
+    return response.json();
+  });
+  index.catch(() => (index = null));
+  return index;
 }
 
 const loaded = new Map<string, Promise<Tileset>>();

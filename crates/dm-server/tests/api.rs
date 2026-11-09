@@ -75,6 +75,7 @@ async fn serve() -> Server {
         max_active_games: 10,
         max_games_per_user: 2,
         web_dir: std::env::temp_dir().join(format!("dm-web-test-{}", std::process::id())),
+        prompts_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts").into(),
     };
     std::fs::create_dir_all(&config.web_dir).unwrap();
     std::fs::write(config.web_dir.join("index.html"), "<!doctype html><title>app</title>").unwrap();
@@ -458,4 +459,24 @@ async fn the_party_chats_and_the_dm_never_hears_it() {
         let sent = request.to_string();
         assert!(!sent.contains("betray the innkeeper") && !sent.contains("spam"), "chat reached the DM: {sent}");
     }
+}
+
+#[tokio::test]
+async fn a_game_starts_from_the_library_with_its_tileset() {
+    let server = serve().await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let (status, library) = alice.get("/api/prompts").await;
+    assert_eq!(status, StatusCode::OK);
+    let lighthouse = library["prompts"].as_array().unwrap().iter().find(|prompt| prompt["id"] == "lighthouse").unwrap().clone();
+    assert_eq!(lighthouse["tileset"], "kenney-1bit");
+
+    let (status, game) = alice
+        .post("/api/games", json!({"premise": lighthouse["premise"], "prompt_id": "lighthouse", "tileset": lighthouse["tileset"]}))
+        .await;
+    assert_eq!((status, game["tileset"].as_str()), (StatusCode::CREATED, Some("kenney-1bit")), "{game}");
+    let (_, plain) = alice.post("/api/games", json!({"premise": "a quiet road"})).await;
+    assert_eq!(plain["tileset"], "kenney-tiny", "the default");
+
+    assert_eq!(alice.post("/api/games", json!({"premise": "x", "tileset": "../etc"})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(alice.post("/api/games", json!({"premise": "x", "prompt_id": "nope"})).await.0, StatusCode::BAD_REQUEST);
 }

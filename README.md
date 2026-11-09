@@ -17,9 +17,15 @@ in the browser. Forked one way from the `!dm` game in matrix-llm-bot.
   Data is stored in SQLite.
 - `assets/looks.json`: the look names Claude can pick from. The engine and the web
   app both read it.
-- `web/public/tilesets/`: the tilesets the map is drawn with. Each has sprite sheets
-  and a `manifest.json` saying which tile draws each kind of ground and each look. A
-  test in `dm-engine` checks that every tileset draws everything.
+- `web/public/tilesets/`: the tilesets the map is drawn with: Tiny Town & Dungeon (the
+  default), 1-Bit, and Roguelike, all CC0 art by Kenney and Clint Bellanger. Each has
+  sprite sheets and a `manifest.json` saying which tile draws each kind of ground and
+  each look. `index.json` lists them. A test in `dm-engine` checks that every tileset
+  draws everything. A game has a default tileset, and each player can switch to
+  another for themselves.
+- `prompts/`: the library of starting premises offered when making a game. Each is
+  Markdown with `title`, `blurb`, `tone`, `tileset` and `party` frontmatter. To add
+  one, drop in a file; a test checks they all load.
 
 - `web/`: the frontend, built with Svelte 5, TypeScript and Vite 6. It covers sign-in,
   your games, new games, the lobby with invite links, and the game screen: map, key,
@@ -66,6 +72,7 @@ are written to the log for now, not sent. Settings come from the environment:
 | `DM_MAX_ACTIVE_GAMES` | `20` | games not yet over, server-wide |
 | `DM_MAX_GAMES_PER_USER` | `3` | games not yet over, per owner |
 | `DM_WEB_DIR` | `web/dist` | the built frontend |
+| `DM_PROMPTS_DIR` | `prompts` | the prompt library |
 
 ### API
 
@@ -76,7 +83,8 @@ except signing in.
   takes `{token}` or `{email, code}` and sets the cookie. `POST /auth/logout`.
 - `GET /me` and `PATCH /me {display_name}`. A display name is needed before
   making or joining a game.
-- `GET /games` lists your games. `POST /games {premise}` makes one, in its lobby.
+- `GET /prompts` is the prompt library. `GET /games` lists your games.
+  `POST /games {premise, tileset?, prompt_id?}` makes one, in its lobby.
 - `GET /games/{slug}` gives members the full game: state, rounds, waiting actions
   and who's online. Anyone else only sees the lobby.
 - `POST /games/{slug}/invites {uses?}` returns an invite link.

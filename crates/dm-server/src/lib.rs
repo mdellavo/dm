@@ -9,6 +9,7 @@ pub mod error;
 pub mod hub;
 pub mod mail;
 pub mod play;
+pub mod prompts;
 pub mod secret;
 pub mod store;
 
@@ -40,6 +41,7 @@ pub struct AppState {
     pub mailer: Arc<dyn Mailer>,
     pub hub: Arc<Hub>,
     pub tables: Arc<Tables>,
+    pub prompts: Arc<Vec<prompts::Prompt>>,
 }
 
 impl AppState {
@@ -49,7 +51,8 @@ impl AppState {
         let hub = Arc::new(Hub::new(Arc::clone(&db)));
         let usage = UsageTracker::resume(store::load_usage(&db)?.unwrap_or_default(), config.cost_limit_usd);
         let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.round_timeout);
-        Ok(Self { config: Arc::new(config), db, mailer, hub, tables })
+        let prompts = Arc::new(prompts::load(&config.prompts_dir)?);
+        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts })
     }
 }
 
@@ -59,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/verify", post(auth::verify))
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me).patch(auth::update_me))
+        .route("/prompts", get(api::prompts))
         .route("/games", get(api::list_games).post(api::create_game))
         .route("/games/{slug}", get(api::get_game))
         .route("/games/{slug}/start", post(api::start_game))

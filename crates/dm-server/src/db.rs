@@ -146,6 +146,11 @@ const MIGRATIONS: &[&str] = &["
         created_at INTEGER NOT NULL
     );
     CREATE INDEX chat_messages_game ON chat_messages (game_id, id);
+", "
+    -- How the game's map is drawn unless a player picks otherwise, and the library
+    -- prompt it began from, if any.
+    ALTER TABLE games ADD COLUMN tileset TEXT NOT NULL DEFAULT 'kenney-tiny';
+    ALTER TABLE games ADD COLUMN prompt_id TEXT;
 "];
 
 #[derive(Debug)]

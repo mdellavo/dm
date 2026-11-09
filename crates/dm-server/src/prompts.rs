@@ -1,0 +1,106 @@
+//! The library of ways to begin a game: Markdown files with a few `key: value`
+//! lines of frontmatter, whose body is the premise.
+//!
+//! ```text
+//! ---
+//! title: The Lighthouse
+//! blurb: The keeper has gone silent, and the lamp is dark.
+//! tone: eerie
+//! tileset: kenney-1bit
+//! party: 2-4
+//! ---
+//! A lighthouse keeper has gone silent on a storm-wracked island...
+//! ```
+
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Prompt {
+    /// The file's name without `.md`.
+    pub id: String,
+    pub title: String,
+    pub blurb: String,
+    pub tone: String,
+    /// The tileset it looks best with, offered as the game's default.
+    pub tileset: Option<String>,
+    /// How many players it suits, like "2-4".
+    pub party: Option<String>,
+    pub premise: String,
+}
+
+/// Every prompt in `dir`, by title. A missing directory is an empty library.
+pub fn load(dir: &Path) -> Result<Vec<Prompt>> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(Vec::new()) };
+    let mut prompts = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("md") {
+            continue;
+        }
+        let id = path.file_stem().and_then(|stem| stem.to_str()).context("a prompt file name isn't text")?.to_string();
+        let text = std::fs::read_to_string(&path).with_context(|| format!("couldn't read {}", path.display()))?;
+        prompts.push(parse(&id, &text).with_context(|| format!("{} is broken", path.display()))?);
+    }
+    prompts.sort_by(|a, b| a.title.cmp(&b.title));
+    Ok(prompts)
+}
+
+fn parse(id: &str, text: &str) -> Result<Prompt> {
+    if !is_id(id) {
+        bail!("its name should be lowercase letters, digits, and dashes");
+    }
+    let rest = text.strip_prefix("---\n").context("it doesn't start with --- frontmatter")?;
+    let (front, body) = rest.split_once("\n---\n").context("its frontmatter doesn't end with ---")?;
+    let field = |key: &str| {
+        front.lines().find_map(|line| line.split_once(':').filter(|(name, _)| name.trim() == key).map(|(_, value)| value.trim().to_string())).filter(|value| !value.is_empty())
+    };
+    let premise = body.trim().to_string();
+    if premise.is_empty() || premise.chars().count() > 1_000 {
+        bail!("its premise should be 1 to 1,000 characters");
+    }
+    Ok(Prompt {
+        id: id.to_string(),
+        title: field("title").context("it has no title")?,
+        blurb: field("blurb").context("it has no blurb")?,
+        tone: field("tone").unwrap_or_default(),
+        tileset: field("tileset"),
+        party: field("party"),
+        premise,
+    })
+}
+
+/// Whether a name is fit for a prompt or tileset ID, which end up in paths.
+pub fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_frontmatter_and_premise() {
+        let prompt = parse("mill", "---\ntitle: The Mill\nblurb: Something grinds at night.\ntone: eerie\n---\n\nThe old mill turns by itself.\n").unwrap();
+        assert_eq!((prompt.title.as_str(), prompt.tone.as_str(), prompt.tileset, prompt.premise.as_str()), ("The Mill", "eerie", None, "The old mill turns by itself."));
+        assert!(parse("mill", "no frontmatter").is_err());
+        assert!(parse("mill", "---\nblurb: b\n---\npremise").is_err(), "needs a title");
+        assert!(parse("Mill!", "---\ntitle: t\nblurb: b\n---\npremise").is_err());
+    }
+
+    /// The library in the repository is all good, and points at tilesets that exist.
+    #[test]
+    fn the_library_loads() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let prompts = load(&Path::new(root).join("prompts")).unwrap();
+        assert!(prompts.len() >= 6, "{} prompts", prompts.len());
+        for prompt in &prompts {
+            if let Some(tileset) = &prompt.tileset {
+                let manifest = Path::new(root).join("web/public/tilesets").join(tileset).join("manifest.json");
+                assert!(manifest.exists(), "{} wants a tileset called {tileset}, which there isn't", prompt.id);
+            }
+        }
+    }
+}
