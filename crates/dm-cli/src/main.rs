@@ -40,7 +40,8 @@ Options:
   --model <model>      Claude model (default: claude-opus-5-5, or $DM_MODEL)
   --cost-limit <usd>   stop playing once this game's estimated spend reaches it
 
-Needs ANTHROPIC_API_KEY. ANTHROPIC_BASE_URL points it at another server.";
+Needs DM_ANTHROPIC_API_KEY (or ANTHROPIC_API_KEY). DM_ANTHROPIC_BASE_URL (or
+ANTHROPIC_BASE_URL) points it at another server.";
 
 const HELP: &str = "\
 Type `Name: what they do` for a player's action (just the action when there's one player).
@@ -138,10 +139,10 @@ async fn run(args: &[String]) -> Result<()> {
         }
     };
 
-    let key = std::env::var("ANTHROPIC_API_KEY").context("set ANTHROPIC_API_KEY to play")?;
+    let key = dm_claude::api_key().context("set DM_ANTHROPIC_API_KEY to play")?;
     let mut config = Config::new(key)?;
-    if let Ok(base_url) = std::env::var("ANTHROPIC_BASE_URL") {
-        config = config.with_base_url(base_url.parse().context("ANTHROPIC_BASE_URL isn't a URL")?);
+    if let Some(base_url) = dm_claude::base_url() {
+        config = config.with_base_url(base_url.parse().context("the base URL isn't a URL")?);
     }
     let anthropic = Client::new(config);
     let usage = UsageTracker::resume(session.usage.clone(), options.cost_limit);

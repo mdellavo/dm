@@ -11,3 +11,21 @@ pub use threatflux_anthropic_sdk::{Client, Config};
 
 /// The model rounds are played with unless another is chosen.
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
+
+/// The API key to play with: `DM_ANTHROPIC_API_KEY`, or failing that
+/// `ANTHROPIC_API_KEY`. The DM_ name comes first because Claude Code signs itself
+/// in with `ANTHROPIC_API_KEY`, so setting that for development would replace a
+/// claude.ai login.
+pub fn api_key() -> Option<String> {
+    env_first(&["DM_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"])
+}
+
+/// Another Messages API server, like a test double: `DM_ANTHROPIC_BASE_URL`, or
+/// failing that `ANTHROPIC_BASE_URL`, which Claude Code also reads.
+pub fn base_url() -> Option<String> {
+    env_first(&["DM_ANTHROPIC_BASE_URL", "ANTHROPIC_BASE_URL"])
+}
+
+fn env_first(names: &[&str]) -> Option<String> {
+    names.iter().find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()))
+}

@@ -20,9 +20,19 @@ with a WebGL map).
 ## Playing in the terminal
 
 ```sh
-export ANTHROPIC_API_KEY=sk-ant-...
+export DM_ANTHROPIC_API_KEY=sk-ant-...
 cargo run -p dm-cli -- new "you found a cave in the woods" --players Alice,Bob --cost-limit 1
 cargo run -p dm-cli -- resume saves/cave-in-the-woods-x7k2.json
+```
+
+The key is read from `DM_ANTHROPIC_API_KEY`, or `ANTHROPIC_API_KEY` if that isn't set.
+For development, use the `DM_` name: Claude Code signs itself in with
+`ANTHROPIC_API_KEY`, so setting that (in your shell or in Claude Code's `env`
+settings) replaces your claude.ai login. To let Claude Code run games, put the key
+in `.claude/settings.local.json`, which git ignores:
+
+```json
+{ "env": { "DM_ANTHROPIC_API_KEY": "sk-ant-..." } }
 ```
 
 Type `Alice: I light a torch` for each player's action. The round plays once everyone
