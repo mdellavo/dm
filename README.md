@@ -17,9 +17,29 @@ in the browser. Forked one way from the `!dm` game in matrix-llm-bot.
   Data is stored in SQLite.
 - `assets/tiles`: the CC0 sprite sheets the web map will draw from (see its README).
 
-Coming next: `web/`, the frontend with a WebGL map.
+- `web/`: the frontend, built with Svelte 5, TypeScript and Vite 6. It covers sign-in,
+  your games, new games, the lobby with invite links, and the game screen: map, key,
+  party cards, story, and the action box. The map is drawn with CSS for now, and
+  becomes WebGL in milestone 4.
 
-## Running the server
+## Running the app
+
+Build the frontend once, then run the server, which serves it:
+
+```sh
+(cd web && npm install && npm run build)
+DM_ANTHROPIC_API_KEY=sk-ant-... DM_COST_LIMIT_USD=5 cargo run -p dm-server
+```
+
+Open <http://127.0.0.1:8080>. Use the same host as `DM_PUBLIC_URL`, not `localhost`,
+because the server refuses changes sent from any other origin.
+
+To work on the frontend with hot reload, run the server with
+`DM_PUBLIC_URL=http://localhost:5173`, run `npm run dev` in `web/`, and open
+<http://localhost:5173>. Vite passes `/api` through to the server. `npm run check`
+type-checks the frontend.
+
+## The server
 
 ```sh
 DM_ANTHROPIC_API_KEY=sk-ant-... DM_COST_LIMIT_USD=5 cargo run -p dm-server
@@ -38,6 +58,7 @@ are written to the log for now, not sent. Settings come from the environment:
 | `DM_ROUND_TIMEOUT_SECS` | `60` | how long a round waits after the first action |
 | `DM_MAX_ACTIVE_GAMES` | `20` | games not yet over, server-wide |
 | `DM_MAX_GAMES_PER_USER` | `3` | games not yet over, per owner |
+| `DM_WEB_DIR` | `web/dist` | the built frontend |
 
 ### API
 

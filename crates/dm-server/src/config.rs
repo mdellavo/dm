@@ -19,12 +19,15 @@ pub struct Config {
     pub round_timeout: Duration,
     pub max_active_games: usize,
     pub max_games_per_user: usize,
+    /// The built frontend, served for every path outside /api.
+    pub web_dir: PathBuf,
 }
 
 impl Config {
     /// Reads `DM_LISTEN`, `DM_DATABASE`, `DM_PUBLIC_URL`, `DM_MODEL`,
-    /// `DM_COST_LIMIT_USD`, `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`, and
-    /// `DM_MAX_GAMES_PER_USER`, each with a default fit for development.
+    /// `DM_COST_LIMIT_USD`, `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`,
+    /// `DM_MAX_GAMES_PER_USER`, and `DM_WEB_DIR`, each with a default fit for
+    /// development.
     pub fn from_env() -> Result<Self> {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
         let listen: SocketAddr = var("DM_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".to_string()).parse().context("DM_LISTEN isn't an address like 127.0.0.1:8080")?;
@@ -38,6 +41,7 @@ impl Config {
             round_timeout: Duration::from_secs(number("DM_ROUND_TIMEOUT_SECS", 60)?),
             max_active_games: number("DM_MAX_ACTIVE_GAMES", 20)? as usize,
             max_games_per_user: number("DM_MAX_GAMES_PER_USER", 3)? as usize,
+            web_dir: PathBuf::from(var("DM_WEB_DIR").unwrap_or_else(|| "web/dist".to_string())),
         })
     }
 

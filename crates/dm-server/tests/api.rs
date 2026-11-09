@@ -74,7 +74,10 @@ async fn serve() -> Server {
         round_timeout: Duration::from_secs(1),
         max_active_games: 10,
         max_games_per_user: 2,
+        web_dir: std::env::temp_dir().join(format!("dm-web-test-{}", std::process::id())),
     };
+    std::fs::create_dir_all(&config.web_dir).unwrap();
+    std::fs::write(config.web_dir.join("index.html"), "<!doctype html><title>app</title>").unwrap();
     let outbox = Arc::new(Outbox::default());
     let state = AppState::new(config, Database::open_in_memory().unwrap(), outbox.clone(), Some(anthropic)).unwrap();
     tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
@@ -150,6 +153,19 @@ async fn sign_in(server: &Server, email: &str, name: Option<&str>, by_link: bool
         assert_eq!((status, me["display_name"].as_str()), (StatusCode::OK, Some(name)));
     }
     player
+}
+
+#[tokio::test]
+async fn serves_the_app_for_its_own_paths_and_json_for_the_api() {
+    let server = serve().await;
+    for path in ["/", "/g/some-game", "/login?token=abc"] {
+        let response = reqwest::get(format!("{}{path}", server.base)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert!(response.text().await.unwrap().contains("<title>app</title>"), "{path}");
+    }
+    let missing = reqwest::get(format!("{}/api/nothing", server.base)).await.unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    assert!(missing.text().await.unwrap().contains("error"));
 }
 
 #[tokio::test]

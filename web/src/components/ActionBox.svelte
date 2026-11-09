@@ -1,0 +1,96 @@
+<script lang="ts">
+  import type { LiveGame } from "../lib/game.svelte";
+  import type { GameView } from "../lib/types";
+
+  const MAX = 500;
+  let { live, game }: { live: LiveGame; game: GameView } = $props();
+  let text = $state("");
+  let sending = $state(false);
+  let error = $state<string | null>(null);
+
+  const mine = $derived(game.pending.filter((action) => action.user_id === game.me.user_id));
+  const waitingFor = $derived(
+    game.members.filter((member) => live.online.includes(member.user_id) && !game.pending.some((action) => action.user_id === member.user_id)).map((member) => member.name),
+  );
+
+  async function send(event?: Event) {
+    event?.preventDefault();
+    if (!text.trim() || sending) return;
+    sending = true;
+    error = null;
+    try {
+      await live.act(text.trim());
+      text = "";
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      sending = false;
+    }
+  }
+
+  async function go() {
+    error = null;
+    try {
+      await live.go();
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) send(event);
+  }
+</script>
+
+<form class="card box" onsubmit={send}>
+  {#if game.pending.length}
+    <ul class="pending">
+      {#each game.pending as action, index (index)}
+        <li><strong>{action.user_id === game.me.user_id ? "You" : action.name}</strong> {action.text}</li>
+      {/each}
+    </ul>
+  {/if}
+  <label for="action" class="sr-only">What does your character do?</label>
+  <textarea
+    id="action"
+    rows="2"
+    maxlength={MAX}
+    bind:value={text}
+    onkeydown={keydown}
+    placeholder={mine.length ? "Add something else…" : "What does your character do?"}
+  ></textarea>
+  <div class="row foot">
+    <span class="faint status">
+      {#if live.thinking !== null}
+        The DM is playing the round. Anything you send now waits for the next.
+      {:else if live.notice}
+        <span class="error">{live.notice}</span>
+      {:else if game.pending.length && waitingFor.length}
+        Waiting for {waitingFor.join(", ")}.
+      {:else if game.pending.length}
+        Everyone here has acted.
+      {:else}
+        The round plays once everyone here has acted.
+      {/if}
+    </span>
+    <span class="faint count" class:near={text.length > MAX - 50}>{MAX - text.length}</span>
+    {#if game.pending.length && live.thinking === null}
+      <button type="button" onclick={go}>Play now</button>
+    {/if}
+    <button class="primary" disabled={sending || !text.trim()}>Act</button>
+  </div>
+  {#if error}<p class="error">{error}</p>{/if}
+</form>
+
+<style>
+  .box { padding: 0.9rem; position: sticky; bottom: 0.75rem; box-shadow: 0 8px 30px rgb(0 0 0 / 0.45); }
+  .pending { list-style: none; margin: 0 0 0.6rem; padding: 0; font-size: 0.88rem; color: var(--muted); display: grid; gap: 0.2rem; }
+  .pending strong { color: var(--text); }
+  textarea { min-height: 3.2em; font-family: var(--serif); font-size: 1.02rem; }
+  .foot { margin-top: 0.6rem; }
+  .status { flex: 1; font-size: 0.85rem; min-width: 12rem; }
+  .count { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+  .count:not(.near) { visibility: hidden; }
+  .error { margin: 0.5rem 0 0; font-size: 0.9rem; }
+  .status .error { margin: 0; }
+</style>

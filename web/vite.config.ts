@@ -1,0 +1,15 @@
+import { defineConfig } from "vite";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+
+// In development the API runs separately (cargo run -p dm-server) and Vite passes
+// /api through to it. Start the server with DM_PUBLIC_URL=http://localhost:5173 so
+// sign-in links point here and its same-origin check accepts this page.
+export default defineConfig({
+  plugins: [svelte()],
+  server: {
+    proxy: {
+      "/api": { target: "http://127.0.0.1:8080" },
+    },
+  },
+  build: { target: "es2022" },
+});

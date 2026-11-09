@@ -98,6 +98,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id,
         "member": true, "me": me, "members": members_view, "state": game.state, "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
+        "playing": state.tables.is_playing(game.id).then_some(game.round),
     }))
 }
 

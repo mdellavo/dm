@@ -1,0 +1,82 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { link, router } from "./lib/router.svelte";
+  import { session } from "./lib/session.svelte";
+  import SignIn from "./routes/SignIn.svelte";
+  import Verify from "./routes/Verify.svelte";
+  import Home from "./routes/Home.svelte";
+  import NewGame from "./routes/NewGame.svelte";
+  import Game from "./routes/Game.svelte";
+  import NamePrompt from "./components/NamePrompt.svelte";
+
+  let failed = $state<string | null>(null);
+
+  onMount(() => {
+    session.load().catch((error) => (failed = error.message));
+  });
+
+  const route = $derived(router.route);
+</script>
+
+<header class="bar">
+  <a class="brand" href="/" onclick={link}><span aria-hidden="true">🎲</span> Dungeon Master</a>
+  {#if session.user}
+    <div class="row">
+      <span class="muted who">{session.user.display_name ?? session.user.email}</span>
+      <button class="quiet" onclick={() => session.signOut().then(() => router.navigate("/"))}>Sign out</button>
+    </div>
+  {/if}
+</header>
+
+<main>
+  {#if failed}
+    <div class="page narrow card"><p class="error">{failed}</p></div>
+  {:else if !session.loaded}
+    <div class="page narrow muted">Loading…</div>
+  {:else if route.name === "login"}
+    <Verify token={route.token} />
+  {:else if !session.user}
+    <SignIn />
+  {:else if !session.user.display_name}
+    <NamePrompt />
+  {:else if route.name === "home"}
+    <Home />
+  {:else if route.name === "new"}
+    <NewGame />
+  {:else if route.name === "game"}
+    {#key route.slug}
+      <Game slug={route.slug} invite={route.invite} />
+    {/key}
+  {:else}
+    <div class="page narrow card">
+      <h2>Nothing here</h2>
+      <p><a href="/" onclick={link}>Back to your games</a></p>
+    </div>
+  {/if}
+</main>
+
+<style>
+  .bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .brand {
+    font-family: var(--serif);
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .who {
+    max-width: 40vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.9rem;
+  }
+</style>

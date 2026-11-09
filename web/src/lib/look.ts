@@ -1,0 +1,66 @@
+// How things are coloured and marked until the WebGL map draws them from tiles.
+
+import type { Entity, GameState, Kind } from "./types";
+
+export const PLAYER_COLOURS = ["#5aa9e6", "#f2a541", "#8bd17c", "#c792ea", "#ef6f6c", "#4ecdc4"];
+
+const KIND_COLOURS: Record<Kind, string> = {
+  player: "#5aa9e6",
+  monster: "#d64545",
+  npc: "#f08cb5",
+  item: "#d4af37",
+  feature: "#b06fd8",
+};
+
+export const TILES: Record<string, { name: string; colour: string; glyph?: string }> = {
+  ".": { name: "grass", colour: "#4f7a45" },
+  ",": { name: "dirt or path", colour: "#8a6a45" },
+  _: { name: "stone floor", colour: "#77746e" },
+  "#": { name: "wall", colour: "#3a3836" },
+  "^": { name: "rock or mountain", colour: "#6b5e55", glyph: "▲" },
+  T: { name: "tree", colour: "#2f5a2d", glyph: "♣" },
+  "~": { name: "water", colour: "#3a72b0", glyph: "≈" },
+  "+": { name: "door", colour: "#a0682f", glyph: "▯" },
+  c: { name: "cave mouth", colour: "#24201e", glyph: "◖" },
+  "*": { name: "glowing or magical spot", colour: "#7d5bd6", glyph: "✦" },
+  " ": { name: "darkness or unexplored", colour: "#0d0d10" },
+};
+
+export function tile(char: string) {
+  return TILES[char] ?? { name: "unknown", colour: "#222" };
+}
+
+/// Each player's colour, by the order their characters are on the map.
+export function playerColour(state: GameState, entityId: string): string {
+  const players = state.entities.filter((entity) => entity.kind === "player");
+  const index = players.findIndex((entity) => entity.id === entityId);
+  return PLAYER_COLOURS[(index < 0 ? 0 : index) % PLAYER_COLOURS.length]!;
+}
+
+export function colour(state: GameState, entity: Entity): string {
+  if (entity.hp === 0) return "#6e6e6e";
+  return entity.kind === "player" ? playerColour(state, entity.id) : KIND_COLOURS[entity.kind];
+}
+
+/// One or two characters to mark each entity: its initial, numbered when several
+/// share one, like W1 and W2 for two wolves. Places are drawn without a letter, so
+/// they don't take part.
+export function markers(state: GameState): Map<string, string> {
+  const byInitial = new Map<string, Entity[]>();
+  for (const entity of state.entities.filter((entity) => entity.kind !== "feature")) {
+    const initial = (entity.name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
+    byInitial.set(initial, [...(byInitial.get(initial) ?? []), entity]);
+  }
+  const marks = new Map<string, string>();
+  for (const [initial, entities] of byInitial) {
+    entities.forEach((entity, index) => marks.set(entity.id, entities.length > 1 ? `${initial}${index + 1}` : initial));
+  }
+  return marks;
+}
+
+export function health(entity: Entity): { ratio: number; tone: "good" | "hurt" | "bad" | "down" } {
+  const max = Math.max(entity.max_hp ?? entity.hp ?? 1, 1);
+  const hp = Math.max(entity.hp ?? max, 0);
+  const ratio = hp / max;
+  return { ratio, tone: hp === 0 ? "down" : ratio <= 1 / 3 ? "bad" : ratio <= 2 / 3 ? "hurt" : "good" };
+}

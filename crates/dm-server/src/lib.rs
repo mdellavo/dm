@@ -23,6 +23,7 @@ use axum::{Json, Router};
 use dm_claude::Client;
 use dm_claude::usage::UsageTracker;
 use serde_json::json;
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::config::Config;
@@ -71,9 +72,12 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{slug}/events", get(api::events))
         .route("/games/{slug}/poll", get(api::poll))
         .fallback(|| async { ApiError::NotFound });
+    // The app's own paths, like /g/some-game, are the page too, which routes them.
+    let web = ServeDir::new(&state.config.web_dir).fallback(ServeFile::new(state.config.web_dir.join("index.html")));
     Router::new()
         .nest("/api", api)
         .route("/health", get(|| async { Json(json!({"ok": true})) }))
+        .fallback_service(web)
         .layer(middleware::from_fn_with_state(state.clone(), same_origin))
         .layer(TraceLayer::new_for_http())
         .with_state(state)

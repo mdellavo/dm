@@ -1,0 +1,111 @@
+// What the API sends, mirroring dm-server's JSON.
+
+export interface User {
+  id: number;
+  email: string;
+  display_name: string | null;
+}
+
+export type Status = "lobby" | "active" | "over";
+export type Kind = "player" | "monster" | "npc" | "item" | "feature";
+
+export interface Entity {
+  id: string;
+  kind: Kind;
+  name: string;
+  x: number;
+  y: number;
+  hp?: number;
+  max_hp?: number;
+  items?: string[];
+  player?: string;
+  look?: string;
+  stats?: Record<string, number>;
+}
+
+export interface GameState {
+  width: number;
+  height: number;
+  rows: string[];
+  entities: Entity[];
+  quest: string;
+}
+
+export interface Action {
+  user_id: string;
+  text: string;
+  sent_at_ms: number;
+}
+
+export interface PlayedRound {
+  round: number;
+  actions: Action[];
+  narration: string;
+  summary: string;
+  rolls: string[];
+}
+
+export interface Member {
+  user_id: number;
+  role: "owner" | "player";
+  name: string;
+  entity_id: string;
+  joined_at: number;
+}
+
+export interface MemberView {
+  user_id: number;
+  name: string;
+  role: "owner" | "player";
+  entity_id: string;
+  online: boolean;
+}
+
+export interface Pending {
+  user_id: number | null;
+  name: string | null;
+  text: string;
+}
+
+export interface GameSummary {
+  slug: string;
+  premise: string;
+  status: Status;
+  round: number;
+  role: "owner" | "player";
+  quest: string;
+  updated_at: number;
+}
+
+export interface LobbyView {
+  slug: string;
+  premise: string;
+  status: Status;
+  round: number;
+  member: false;
+  party: string[];
+}
+
+export interface GameView {
+  slug: string;
+  premise: string;
+  status: Status;
+  round: number;
+  owner_id: number;
+  member: true;
+  me: Member;
+  members: MemberView[];
+  state: GameState;
+  pending: Pending[];
+  rounds: PlayedRound[];
+  last_seq: number;
+  /// The round being played right now, if one is.
+  playing: number | null;
+}
+
+export interface GameEvent {
+  seq?: number;
+  kind: string;
+  payload: any;
+  at?: number;
+}

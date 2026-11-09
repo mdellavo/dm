@@ -3,3 +3,5 @@
 /saves
 /.claude/settings.local.json
 /data
+/web/node_modules
+/web/dist

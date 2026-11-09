@@ -3,7 +3,7 @@
 //! One round runs at a time per game; one that fails keeps its actions for another
 //! try, and the cost limit or a rate limit pauses play the same way.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +34,8 @@ pub struct Tables {
     /// The round a game's timer was set for, so a late timer can't play the next one.
     timers: Mutex<HashMap<i64, u32>>,
     locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    /// Games with a round being played right now.
+    playing: Mutex<HashSet<i64>>,
 }
 
 impl Tables {
@@ -48,6 +50,7 @@ impl Tables {
             round_timeout,
             timers: Mutex::default(),
             locks: Mutex::default(),
+            playing: Mutex::default(),
         })
     }
 
@@ -119,6 +122,12 @@ impl Tables {
         }
     }
 
+    /// Whether a round of the game is being played right now, for a page that opens
+    /// partway through one.
+    pub fn is_playing(&self, game_id: i64) -> bool {
+        self.playing.lock().expect("playing mutex poisoned").contains(&game_id)
+    }
+
     async fn play_locked(&self, game_id: i64, only_round: Option<u32>) -> Result<()> {
         let Some(game) = store::by_id(&self.db, game_id)? else { return Ok(()) };
         if game.status != store::ACTIVE || only_round.is_some_and(|round| round != game.round) {
@@ -152,6 +161,14 @@ impl Tables {
             return Ok(());
         };
 
+        self.playing.lock().expect("playing mutex poisoned").insert(game.id);
+        let result = self.play_round(&game, actions, anthropic).await;
+        self.playing.lock().expect("playing mutex poisoned").remove(&game.id);
+        result
+    }
+
+    async fn play_round(&self, game: &GameRow, actions: Vec<Action>, anthropic: &Client) -> Result<()> {
+        let game = game.clone();
         self.hub.publish(game.id, "round_started", json!({"round": game.round}))?;
         let members = store::members(&self.db, game.id)?;
         let players: Vec<_> = members.iter().map(Member::player).collect();
