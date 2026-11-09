@@ -1,0 +1,317 @@
+//! The API end to end, against a fake Claude: two players sign in by email, one
+//! makes a game and invites the other, and they play rounds, following along by
+//! long polling and server-sent events.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::routing::post;
+use axum::{Json, Router};
+use dm_claude::{Client as Anthropic, Config as ClaudeConfig};
+use dm_server::config::Config;
+use dm_server::db::Database;
+use dm_server::mail::Outbox;
+use dm_server::{AppState, router};
+use futures_util::StreamExt;
+use reqwest::StatusCode;
+use serde_json::{Value, json};
+
+type Seen = Arc<Mutex<Vec<Value>>>;
+
+/// Plays every round in one response: a roll, a change, and the ending. The
+/// opening also draws the map.
+async fn fake_claude() -> (Anthropic, Seen) {
+    async fn messages(State(seen): State<Seen>, Json(body): Json<Value>) -> Json<Value> {
+        let user = body["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+        seen.lock().unwrap().push(body);
+        let changes = if user.contains("This is the opening") {
+            json!([
+                {"op": "set_map", "rows": ["TTTTTT", "T....c", "T.,,..", "~~...."]},
+                {"op": "move", "id": "alice", "x": 1, "y": 1},
+                {"op": "move", "id": "bob", "x": 2, "y": 1},
+                {"op": "set_quest", "quest": "Find the glow"},
+            ])
+        } else {
+            json!([{"op": "set_quest", "quest": "Go deeper"}])
+        };
+        Json(json!({
+            "id": "msg", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "stop_reason": "tool_use", "stop_sequence": null,
+            "usage": {"input_tokens": 100, "output_tokens": 100},
+            "content": [
+                {"type": "tool_use", "id": "a", "name": "roll_dice", "input": {"dice": "1d20", "reason": "Luck"}},
+                {"type": "tool_use", "id": "b", "name": "update_state", "input": {"changes": changes}},
+                {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around"}},
+            ],
+        }))
+    }
+    let seen: Seen = Arc::default();
+    let app = Router::new().route("/v1/messages", post(messages)).with_state(Arc::clone(&seen));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let base_url = format!("http://127.0.0.1:{port}/").parse().unwrap();
+    (Anthropic::new(ClaudeConfig::new("test-key").unwrap().with_base_url(base_url)), seen)
+}
+
+struct Server {
+    base: String,
+    outbox: Arc<Outbox>,
+    claude: Seen,
+}
+
+async fn serve() -> Server {
+    let (anthropic, claude) = fake_claude().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let base = format!("http://{address}");
+    let config = Config {
+        listen: address,
+        database: "unused".into(),
+        public_url: base.clone(),
+        model: "claude-opus-5-5".to_string(),
+        cost_limit_usd: None,
+        round_timeout: Duration::from_secs(1),
+        max_active_games: 10,
+        max_games_per_user: 2,
+    };
+    let outbox = Arc::new(Outbox::default());
+    let state = AppState::new(config, Database::open_in_memory().unwrap(), outbox.clone(), Some(anthropic)).unwrap();
+    tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
+    Server { base, outbox, claude }
+}
+
+/// One player's browser: the session cookie it was given, sent back each time.
+struct Player {
+    http: reqwest::Client,
+    base: String,
+    cookie: String,
+}
+
+impl Player {
+    async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let mut request = self.http.request(method, format!("{}{path}", self.base)).header("cookie", &self.cookie);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    }
+
+    async fn get(&self, path: &str) -> (StatusCode, Value) {
+        self.send(reqwest::Method::GET, path, None).await
+    }
+
+    async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
+        self.send(reqwest::Method::POST, path, Some(body)).await
+    }
+
+    /// Long polls until an event of `kind` arrives, returning it and the last number seen.
+    async fn wait_for(&self, slug: &str, kind: &str, mut after: i64) -> (Value, i64) {
+        for _ in 0..20 {
+            let (status, body) = self.get(&format!("/api/games/{slug}/poll?after={after}")).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            for event in body["events"].as_array().unwrap() {
+                after = event["seq"].as_i64().unwrap();
+                if event["kind"] == kind {
+                    return (event.clone(), after);
+                }
+            }
+        }
+        panic!("no {kind} event");
+    }
+}
+
+/// Signs in: by the emailed code, or by the link's token.
+async fn sign_in(server: &Server, email: &str, name: Option<&str>, by_link: bool) -> Player {
+    let http = reqwest::Client::new();
+    let response = http.post(format!("{}/api/auth/login", server.base)).json(&json!({"email": email})).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let body = {
+        let sent = server.outbox.sent.lock().unwrap();
+        let email = sent.iter().rev().find(|sent| sent.to == email).unwrap();
+        email.body.clone()
+    };
+    let token = body.split("token=").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    let code = body.split("code: ").nth(1).unwrap()[..6].to_string();
+    let verify = if by_link { json!({"token": token}) } else { json!({"email": email.to_uppercase(), "code": code}) };
+    let response = http.post(format!("{}/api/auth/verify", server.base)).json(&verify).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    assert!(response.headers()["set-cookie"].to_str().unwrap().contains("HttpOnly"));
+    let player = Player { http, base: server.base.clone(), cookie };
+    // Each link and code works once.
+    let again = player.http.post(format!("{}/api/auth/verify", server.base)).json(&verify).send().await.unwrap();
+    assert_eq!(again.status(), StatusCode::BAD_REQUEST);
+    if let Some(name) = name {
+        let (status, me) = player.send(reqwest::Method::PATCH, "/api/me", Some(json!({"display_name": format!("  {name} ")}))).await;
+        assert_eq!((status, me["display_name"].as_str()), (StatusCode::OK, Some(name)));
+    }
+    player
+}
+
+#[tokio::test]
+async fn sign_in_with_a_wrong_code_runs_out_of_tries() {
+    let server = serve().await;
+    let http = reqwest::Client::new();
+    http.post(format!("{}/api/auth/login", server.base)).json(&json!({"email": "eve@example.com"})).send().await.unwrap();
+    let real = server.outbox.sent.lock().unwrap()[0].body.split("code: ").nth(1).unwrap()[..6].to_string();
+    let wrong = if real == "000000" { "111111" } else { "000000" };
+    for _ in 0..5 {
+        let response = http.post(format!("{}/api/auth/verify", server.base)).json(&json!({"email": "eve@example.com", "code": wrong})).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    let response = http.post(format!("{}/api/auth/verify", server.base)).json(&json!({"email": "eve@example.com", "code": real})).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST, "five wrong codes use up the sign-in");
+
+    let response = http.get(format!("{}/api/me", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let bad = http.post(format!("{}/api/auth/login", server.base)).json(&json!({"email": "nope"})).send().await.unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    for _ in 0..4 {
+        http.post(format!("{}/api/auth/login", server.base)).json(&json!({"email": "eve@example.com"})).send().await.unwrap();
+    }
+    let flood = http.post(format!("{}/api/auth/login", server.base)).json(&json!({"email": "eve@example.com"})).send().await.unwrap();
+    assert_eq!(flood.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_party_gathers_and_plays() {
+    let server = serve().await;
+    let alice = sign_in(&server, "alice@example.com", None, false).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), true).await;
+
+    // A name is needed before making a game.
+    let (status, _) = alice.post("/api/games", json!({"premise": "you found a cave"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    alice.send(reqwest::Method::PATCH, "/api/me", Some(json!({"display_name": "Alice"}))).await;
+    let (status, game) = alice.post("/api/games", json!({"premise": "you found a cave"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{game}");
+    let slug = game["slug"].as_str().unwrap().to_string();
+    assert_eq!((game["status"].as_str(), game["me"]["role"].as_str()), (Some("lobby"), Some("owner")));
+
+    // With the link but no invite, Bob sees only the lobby, and can't follow along.
+    let (_, lobby) = bob.get(&format!("/api/games/{slug}")).await;
+    assert_eq!((lobby["member"].as_bool(), lobby["party"].clone()), (Some(false), json!(["Alice"])));
+    assert!(lobby.get("state").is_none());
+    assert_eq!(bob.get(&format!("/api/games/{slug}/poll")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.post(&format!("/api/games/{slug}/join"), json!({"invite": "guess"})).await.0, StatusCode::FORBIDDEN);
+
+    let (status, invite) = alice.post(&format!("/api/games/{slug}/invites"), json!({"uses": 1})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert!(invite["url"].as_str().unwrap().ends_with(&format!("/g/{slug}?invite={}", invite["token"].as_str().unwrap())));
+    let (status, joined) = bob.post(&format!("/api/games/{slug}/join"), json!({"invite": invite["token"]})).await;
+    assert_eq!((status, joined["me"]["entity_id"].as_str()), (StatusCode::OK, Some("bob")), "{joined}");
+
+    // Only the owner starts it, and the opening plays straight away.
+    assert_eq!(bob.post(&format!("/api/games/{slug}/start"), json!({})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(alice.post(&format!("/api/games/{slug}/start"), json!({})).await.0, StatusCode::NO_CONTENT);
+    let (opening, seq) = bob.wait_for(&slug, "round_played", 0).await;
+    assert_eq!(opening["payload"]["round"]["narration"], "The cave **glows**.");
+    assert_eq!(opening["payload"]["state"]["quest"], "Find the glow");
+    assert!(server.claude.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().contains("- Bob, whose character is \"bob\""));
+
+    // Both players are here, so the round plays as soon as both have acted.
+    assert_eq!(alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I light a torch"})).await.0, StatusCode::ACCEPTED);
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["pending"][0]["name"], "Alice");
+    assert_eq!(bob.post(&format!("/api/games/{slug}/actions"), json!({"text": "I follow"})).await.0, StatusCode::ACCEPTED);
+    let (round, _) = alice.wait_for(&slug, "round_played", seq).await;
+    assert_eq!(round["payload"]["round"]["round"], 1);
+    assert_eq!(round["payload"]["round"]["actions"].as_array().unwrap().len(), 2);
+    let prompt = server.claude.lock().unwrap().last().unwrap()["messages"][0]["content"].as_str().unwrap().to_string();
+    assert!(prompt.contains("[Alice] I light a torch\n[Bob] I follow\n"), "{prompt}");
+
+    // The game, as either player sees it now.
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    assert_eq!((game["round"].as_u64(), game["state"]["quest"].as_str()), (Some(2), Some("Go deeper")));
+    assert_eq!(game["rounds"].as_array().unwrap().len(), 2);
+    assert!(game["pending"].as_array().unwrap().is_empty());
+    let (_, list) = bob.get("/api/games").await;
+    assert_eq!(list["games"][0]["role"], "player");
+
+    // The log is the owner's.
+    assert_eq!(bob.get(&format!("/api/games/{slug}/log")).await.0, StatusCode::FORBIDDEN);
+    let (status, log) = alice.get(&format!("/api/games/{slug}/log")).await;
+    assert_eq!(status, StatusCode::OK);
+    let kinds: Vec<String> = log.as_str().unwrap().lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["kind"].as_str().unwrap().to_string()).collect();
+    for kind in ["start", "joined", "started", "prompt", "api", "tool", "round", "state", "action"] {
+        assert!(kinds.iter().any(|seen| seen == kind), "no {kind} in {kinds:?}");
+    }
+
+    // A change sent from another site is refused.
+    let response = alice
+        .http
+        .post(format!("{}/api/games/{slug}/go", server.base))
+        .header("cookie", &alice.cookie)
+        .header("origin", "https://evil.example")
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(alice.post(&format!("/api/games/{slug}/go"), json!({})).await.0, StatusCode::CONFLICT, "nobody has acted");
+
+    // Ending it: only the owner, and then nobody can act.
+    assert_eq!(bob.post(&format!("/api/games/{slug}/end"), json!({})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(alice.post(&format!("/api/games/{slug}/end"), json!({})).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(bob.post(&format!("/api/games/{slug}/actions"), json!({"text": "hello?"})).await.0, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn a_lone_action_plays_after_the_timeout_and_streams_as_events() {
+    let server = serve().await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let (_, game) = alice.post("/api/games", json!({"premise": "a haunted mill"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+    let (_, invite) = alice.post(&format!("/api/games/{slug}/invites"), json!({})).await;
+    bob.post(&format!("/api/games/{slug}/join"), json!({"invite": invite["token"]})).await;
+    alice.post(&format!("/api/games/{slug}/start"), json!({})).await;
+    let (_, seq) = alice.wait_for(&slug, "round_played", 0).await;
+
+    // Bob has the game open as an event stream, from just after the opening.
+    let response = bob
+        .http
+        .get(format!("{}/api/games/{slug}/events", server.base))
+        .header("cookie", &bob.cookie)
+        .header("last-event-id", seq.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
+    let mut stream = response.bytes_stream();
+    let mut received = String::new();
+    let mut next_data = async |received: &mut String| -> Value {
+        loop {
+            if let Some(end) = received.find("\n\n") {
+                let block: String = received.drain(..end + 2).collect();
+                if let Some(data) = block.lines().find_map(|line| line.strip_prefix("data: ")) {
+                    return serde_json::from_str(data).unwrap();
+                }
+                continue;
+            }
+            let chunk = tokio::time::timeout(Duration::from_secs(10), stream.next()).await.unwrap().unwrap().unwrap();
+            received.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    };
+    // Alice counts as here too, from her long polling.
+    let presence = next_data(&mut received).await;
+    assert_eq!((presence["kind"].as_str(), presence["payload"]["online"].clone()), (Some("presence"), json!([1, 2])));
+
+    // Bob is here but doesn't act, so Alice's action waits for the timeout.
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I knock"})).await;
+    let mut kinds = Vec::new();
+    while !kinds.contains(&"round_played".to_string()) {
+        let event = next_data(&mut received).await;
+        if event["kind"] != "presence" {
+            assert!(event["seq"].as_i64().unwrap() > seq, "nothing from before the stream's start");
+        }
+        if event["kind"] != "presence" {
+            kinds.push(event["kind"].as_str().unwrap().to_string());
+        }
+    }
+    assert_eq!(kinds, ["action", "round_started", "round_played"]);
+}

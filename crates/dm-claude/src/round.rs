@@ -251,6 +251,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_change_beside_the_ending_gets_fixed() {
+        let ending = tool("e", END_ROUND, json!({"narration": "You step inside.", "summary": "the party went in"}));
+        let (anthropic, seen) = serve(vec![
+            response(json!([tool("a", UPDATE_STATE, json!({"changes": [{"op": "move", "id": "alice", "x": 99, "y": 0}]})), ending]), "tool_use"),
+            response(json!([tool("b", UPDATE_STATE, json!({"changes": [{"op": "move", "id": "alice", "x": 1, "y": 0}]}))]), "tool_use"),
+        ])
+        .await;
+        let outcome = play(&anthropic, &UsageTracker::new(None)).await.outcome.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!((outcome.state.entity("alice").unwrap().x, outcome.ending.summary.as_str()), (1, "the party went in"));
+    }
+
+    #[tokio::test]
     async fn a_story_without_an_ending_still_counts() {
         let usage = UsageTracker::new(None);
         let (anthropic, _) = serve(vec![response(json!([{"type": "text", "text": "The cave is dark. Something moves."}]), "end_turn")]).await;

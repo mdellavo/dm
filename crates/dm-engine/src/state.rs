@@ -136,6 +136,41 @@ impl GameState {
         Self { width, height, rows: vec![".".repeat(width); height], entities, quest: String::new() }
     }
 
+    /// Adds a player who joined after the game began, on open ground as close to the
+    /// party as there is. Returns false if their character is already on the map.
+    pub fn add_player(&mut self, user_id: &str, name: &str, entity_id: &str) -> bool {
+        if self.entity(entity_id).is_some() {
+            return false;
+        }
+        let party: Vec<(usize, usize)> = self.entities.iter().filter(|entity| entity.kind == Kind::Player).map(|entity| (entity.x, entity.y)).collect();
+        let (x, y) = self.open_square_near(party.first().copied().unwrap_or((self.width / 2, self.height / 2)));
+        self.entities.push(Entity {
+            id: entity_id.to_string(),
+            kind: Kind::Player,
+            name: name.to_string(),
+            x,
+            y,
+            hp: Some(PLAYER_HP),
+            max_hp: Some(PLAYER_HP),
+            items: Vec::new(),
+            player: Some(user_id.to_string()),
+            look: None,
+            stats: BTreeMap::new(),
+        });
+        true
+    }
+
+    /// The nearest square to `(x, y)` that can be stood on and has nobody on it, or
+    /// `(x, y)` itself on a map with none.
+    fn open_square_near(&self, (x, y): (usize, usize)) -> (usize, usize) {
+        let open = |sx: usize, sy: usize| {
+            !matches!(self.tile(sx, sy), '#' | '^' | '~' | 'T' | ' ') && !self.entities.iter().any(|entity| (entity.x, entity.y) == (sx, sy))
+        };
+        let mut squares: Vec<(usize, usize)> = (0..self.height).flat_map(|sy| (0..self.width).map(move |sx| (sx, sy))).collect();
+        squares.sort_by_key(|&(sx, sy)| (sx.abs_diff(x).max(sy.abs_diff(y)), sx.abs_diff(x) + sy.abs_diff(y)));
+        squares.into_iter().find(|&(sx, sy)| open(sx, sy)).unwrap_or((x.min(self.width - 1), y.min(self.height - 1)))
+    }
+
     pub fn tile(&self, x: usize, y: usize) -> char {
         self.rows.get(y).and_then(|row| row.chars().nth(x)).unwrap_or(' ')
     }
@@ -337,6 +372,18 @@ mod tests {
         assert_eq!((state.width, state.height, state.rows.len()), (16, 10, 10));
         let alice = state.entity("alice").unwrap();
         assert_eq!((alice.kind.clone(), alice.hp, alice.player.as_deref()), (Kind::Player, Some(PLAYER_HP), Some("u1")));
+    }
+
+    #[test]
+    fn a_late_player_joins_beside_the_party() {
+        let mut state = state();
+        state.apply(&changes("[{\"op\": \"set_map\", \"rows\": [\"####\", \"#__#\", \"#__#\", \"####\"]}, {\"op\": \"move\", \"id\": \"alice\", \"x\": 1, \"y\": 1}]")).unwrap();
+        assert!(state.add_player("u2", "Bob", "bob"));
+        let bob = state.entity("bob").unwrap();
+        assert_eq!((bob.x, bob.y, bob.hp, bob.player.as_deref()), (2, 1, Some(PLAYER_HP), Some("u2")));
+        assert!(!state.add_player("u2", "Bob", "bob"), "only once");
+        assert!(state.add_player("u3", "Cy", "cy"));
+        assert_eq!((state.entity("cy").unwrap().x, state.entity("cy").unwrap().y), (1, 2));
     }
 
     #[test]

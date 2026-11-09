@@ -44,7 +44,7 @@ pub trait LocalTools: Sync {
     fn run<'a>(&'a self, name: &'a str, input: &'a Value) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
     /// True once the tools have everything they need, like a round that has been
     /// ended. The reply then stops without another request, which would only buy
-    /// a recap nobody reads.
+    /// a recap nobody reads, unless a call in the same batch failed.
     fn finished(&self) -> bool {
         false
     }
@@ -143,7 +143,10 @@ pub async fn complete(
             _ => None,
         };
 
-        if tool_results.is_some() && request.local_tools.is_some_and(|tools| tools.finished()) {
+        // Done, unless something in this batch failed: then the model hears why and
+        // gets to fix it, even though it said it was done in the same breath.
+        let failed = tool_results.as_ref().is_some_and(|results| results.iter().any(|result| result["is_error"] == true));
+        if tool_results.is_some() && !failed && request.local_tools.is_some_and(|tools| tools.finished()) {
             return Ok(final_text(&content));
         }
 

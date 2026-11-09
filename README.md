@@ -12,10 +12,56 @@ in the browser. Forked one way from the `!dm` game in matrix-llm-bot.
 - `crates/dm-claude`: plays a round with Claude. Holds the Messages API loop (`llm`),
   cost tracking with an optional limit (`usage`), and rate-limit backoff (`throttle`).
 - `crates/dm-cli`: the `dm` binary, for playing a game in the terminal.
+- `crates/dm-server`: the backend, `dm-server`. It handles email sign-in, games and
+  invites, plays rounds, and pushes events over SSE with a long-polling fallback.
+  Data is stored in SQLite.
 - `assets/tiles`: the CC0 sprite sheets the web map will draw from (see its README).
 
-Coming next: `dm-server` (axum, SQLite, email login, SSE) and `web/` (the frontend,
-with a WebGL map).
+Coming next: `web/`, the frontend with a WebGL map.
+
+## Running the server
+
+```sh
+DM_ANTHROPIC_API_KEY=sk-ant-... DM_COST_LIMIT_USD=5 cargo run -p dm-server
+```
+
+It listens on `127.0.0.1:8080` and keeps its database in `data/dm.db`. Sign-in emails
+are written to the log for now, not sent. Settings come from the environment:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `DM_LISTEN` | `127.0.0.1:8080` | address to serve on |
+| `DM_DATABASE` | `data/dm.db` | SQLite file |
+| `DM_PUBLIC_URL` | `http://` + listen address | used for links in emails and the Origin check |
+| `DM_MODEL` | `claude-opus-5-5` | the DM's model |
+| `DM_COST_LIMIT_USD` | none | pauses every game once spend reaches it |
+| `DM_ROUND_TIMEOUT_SECS` | `60` | how long a round waits after the first action |
+| `DM_MAX_ACTIVE_GAMES` | `20` | games not yet over, server-wide |
+| `DM_MAX_GAMES_PER_USER` | `3` | games not yet over, per owner |
+
+### API
+
+Everything is under `/api`, takes and returns JSON, and needs the session cookie,
+except signing in.
+
+- `POST /auth/login {email}` sends a link and a 6-digit code. `POST /auth/verify`
+  takes `{token}` or `{email, code}` and sets the cookie. `POST /auth/logout`.
+- `GET /me` and `PATCH /me {display_name}`. A display name is needed before
+  making or joining a game.
+- `GET /games` lists your games. `POST /games {premise}` makes one, in its lobby.
+- `GET /games/{slug}` gives members the full game: state, rounds, waiting actions
+  and who's online. Anyone else only sees the lobby.
+- `POST /games/{slug}/invites {uses?}` returns an invite link.
+  `POST /games/{slug}/join {invite}` joins with one.
+- `POST /games/{slug}/start` (owner) plays the opening.
+  `POST /games/{slug}/actions {text}` sends your action. `POST /games/{slug}/go` plays
+  the round now. `POST /games/{slug}/end` (owner) ends the game.
+- `GET /games/{slug}/events` is a server-sent event stream that resumes from
+  `Last-Event-ID`. `GET /games/{slug}/poll?after=N` long polls for 25 seconds.
+- `GET /games/{slug}/log` (owner) returns the game log as JSON lines.
+
+A round plays once every member who has the game open has acted, or
+`DM_ROUND_TIMEOUT_SECS` after the first action.
 
 ## Playing in the terminal
 

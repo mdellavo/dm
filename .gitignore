@@ -2,3 +2,4 @@
 *.log.jsonl
 /saves
 /.claude/settings.local.json
+/data

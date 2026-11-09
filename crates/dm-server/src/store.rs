@@ -1,0 +1,440 @@
+//! Games, their members, waiting actions, played rounds, invites, and the game log.
+
+use anyhow::{Context, Result};
+use dm_engine::game::{self, Action, Player, Round};
+use dm_engine::state::GameState;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::db::{Database, now_ms};
+use crate::secret;
+
+pub const LOBBY: &str = "lobby";
+pub const ACTIVE: &str = "active";
+pub const OVER: &str = "over";
+pub const OWNER: &str = "owner";
+pub const PLAYER: &str = "player";
+
+/// The user ID actions are noted under when the game says something itself, like
+/// who joined. It's no member's, so it never counts as anyone acting.
+pub const SYSTEM: &str = "system";
+
+#[derive(Debug, Clone)]
+pub struct GameRow {
+    pub id: i64,
+    pub slug: String,
+    pub premise: String,
+    pub owner_id: i64,
+    pub status: String,
+    pub round: u32,
+    pub state: GameState,
+    pub updated_at: i64,
+}
+
+impl GameRow {
+    /// The game as the engine knows it.
+    pub fn engine(&self) -> game::Game {
+        game::Game { name: self.slug.clone(), premise: self.premise.clone(), round: self.round, state: self.state.clone() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Member {
+    pub user_id: i64,
+    pub role: String,
+    pub name: String,
+    pub entity_id: String,
+    pub joined_at: i64,
+}
+
+impl Member {
+    pub fn player(&self) -> Player {
+        Player { user_id: self.user_id.to_string(), name: self.name.clone(), entity_id: self.entity_id.clone() }
+    }
+}
+
+/// A played round, as shown to players.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlayedRound {
+    pub round: u32,
+    pub actions: Vec<Action>,
+    pub narration: String,
+    pub summary: String,
+    pub rolls: Vec<String>,
+}
+
+const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at";
+
+fn read_game(row: &Row<'_>) -> rusqlite::Result<(GameRow, String)> {
+    let state_json: String = row.get(6)?;
+    Ok((
+        GameRow {
+            id: row.get(0)?,
+            slug: row.get(1)?,
+            premise: row.get(2)?,
+            owner_id: row.get(3)?,
+            status: row.get(4)?,
+            round: row.get(5)?,
+            state: GameState::new(&[]),
+            updated_at: row.get(7)?,
+        },
+        state_json,
+    ))
+}
+
+fn with_state((mut game, state_json): (GameRow, String)) -> Result<GameRow> {
+    game.state = serde_json::from_str(&state_json).with_context(|| format!("game {} has a broken state", game.id))?;
+    Ok(game)
+}
+
+/// A new game in its lobby, with its owner as its first member.
+pub fn create(db: &Database, owner_id: i64, owner_name: &str, premise: &str) -> Result<GameRow> {
+    let now = now_ms();
+    let id = db.transaction(|transaction| {
+        let mut slug = game::name_for(premise);
+        for _ in 0..10 {
+            let taken: bool = transaction.query_row("SELECT EXISTS (SELECT 1 FROM games WHERE slug = ?1)", params![slug], |row| row.get(0))?;
+            if !taken {
+                break;
+            }
+            slug = game::name_for(premise);
+        }
+        let party = game::players(&[(owner_id.to_string(), owner_name.to_string())]);
+        let state = game::Game::new(slug.clone(), premise.to_string(), &party).state;
+        transaction.execute(
+            "INSERT INTO games (slug, premise, owner_id, status, round, state_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6)",
+            params![slug, premise, owner_id, LOBBY, serde_json::to_string(&state)?, now],
+        )?;
+        let id = transaction.last_insert_rowid();
+        transaction.execute(
+            "INSERT INTO game_members (game_id, user_id, role, name, entity_id, joined_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, owner_id, OWNER, owner_name, party[0].entity_id, now],
+        )?;
+        Ok(id)
+    })?;
+    by_id(db, id)?.context("the new game vanished")
+}
+
+pub fn by_id(db: &Database, id: i64) -> Result<Option<GameRow>> {
+    db.with(|connection| connection.query_row(&format!("SELECT {GAME_COLUMNS} FROM games WHERE id = ?1"), params![id], read_game).optional())?
+        .map(with_state)
+        .transpose()
+}
+
+pub fn by_slug(db: &Database, slug: &str) -> Result<Option<GameRow>> {
+    db.with(|connection| connection.query_row(&format!("SELECT {GAME_COLUMNS} FROM games WHERE slug = ?1"), params![slug], read_game).optional())?
+        .map(with_state)
+        .transpose()
+}
+
+pub fn active(db: &Database) -> Result<Vec<GameRow>> {
+    let rows = db.with(|connection| {
+        connection.prepare(&format!("SELECT {GAME_COLUMNS} FROM games WHERE status = ?1"))?.query_map(params![ACTIVE], read_game)?.collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    rows.into_iter().map(with_state).collect()
+}
+
+/// Games not yet over, all told and owned by `owner_id`.
+pub fn running_counts(db: &Database, owner_id: i64) -> Result<(usize, usize)> {
+    db.with(|connection| {
+        let all: i64 = connection.query_row("SELECT COUNT(*) FROM games WHERE status != ?1", params![OVER], |row| row.get(0))?;
+        let owned: i64 = connection.query_row("SELECT COUNT(*) FROM games WHERE status != ?1 AND owner_id = ?2", params![OVER, owner_id], |row| row.get(0))?;
+        Ok((all as usize, owned as usize))
+    })
+}
+
+/// The games a user belongs to, most recently changed first, with their role.
+pub fn for_user(db: &Database, user_id: i64) -> Result<Vec<(GameRow, String)>> {
+    let columns = GAME_COLUMNS.split(", ").map(|column| format!("games.{column}")).collect::<Vec<_>>().join(", ");
+    let rows = db.with(|connection| {
+        connection
+            .prepare(&format!(
+                "SELECT {columns}, game_members.role FROM games JOIN game_members ON game_members.game_id = games.id \
+                 WHERE game_members.user_id = ?1 ORDER BY games.updated_at DESC"
+            ))?
+            .query_map(params![user_id], |row| Ok((read_game(row)?, row.get::<_, String>(8)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    rows.into_iter().map(|(game, role)| Ok((with_state(game)?, role))).collect()
+}
+
+pub fn members(db: &Database, game_id: i64) -> Result<Vec<Member>> {
+    db.with(|connection| members_in(connection, game_id))
+}
+
+fn members_in(connection: &Connection, game_id: i64) -> rusqlite::Result<Vec<Member>> {
+    connection
+        .prepare("SELECT user_id, role, name, entity_id, joined_at FROM game_members WHERE game_id = ?1 ORDER BY joined_at, user_id")?
+        .query_map(params![game_id], |row| Ok(Member { user_id: row.get(0)?, role: row.get(1)?, name: row.get(2)?, entity_id: row.get(3)?, joined_at: row.get(4)? }))?
+        .collect()
+}
+
+pub fn member(db: &Database, game_id: i64, user_id: i64) -> Result<Option<Member>> {
+    Ok(members(db, game_id)?.into_iter().find(|member| member.user_id == user_id))
+}
+
+/// Adds a member, with a map ID unlike anyone else's in the game. A game that has
+/// begun puts their character on the map and tells the DM, through a note with the
+/// next round's actions.
+pub fn add_member(db: &Database, game: &GameRow, user_id: i64, name: &str) -> Result<Member> {
+    let now = now_ms();
+    db.transaction(|transaction| {
+        let mut party: Vec<(String, String)> = members_in(transaction, game.id)?.iter().map(|member| (member.user_id.to_string(), member.name.clone())).collect();
+        party.push((user_id.to_string(), name.to_string()));
+        let mut players = game::players(&party);
+        let mut player = players.pop().context("no player")?;
+        // Something else on the map may already have the ID.
+        let base = player.entity_id.clone();
+        let mut n = 2;
+        while game.status == ACTIVE && game.state.entity(&player.entity_id).is_some() {
+            player.entity_id = format!("{base}{n}");
+            n += 1;
+        }
+        transaction.execute(
+            "INSERT INTO game_members (game_id, user_id, role, name, entity_id, joined_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![game.id, user_id, PLAYER, name, player.entity_id, now],
+        )?;
+        if game.status == ACTIVE {
+            let mut state = game.state.clone();
+            state.add_player(&player.user_id, name, &player.entity_id);
+            transaction.execute("UPDATE games SET state_json = ?2, updated_at = ?3 WHERE id = ?1", params![game.id, serde_json::to_string(&state)?, now])?;
+            let note = format!("{name} joins the party. Their character, \"{}\", is on the map; bring them into the story.", player.entity_id);
+            insert_action(transaction, game.id, &Action::new(SYSTEM, &note, now))?;
+        }
+        Ok(Member { user_id, role: PLAYER.to_string(), name: name.to_string(), entity_id: player.entity_id, joined_at: now })
+    })
+}
+
+/// Moves a game from its lobby to play, with the whole party on the map.
+pub fn start(db: &Database, game: &GameRow) -> Result<bool> {
+    let now = now_ms();
+    db.transaction(|transaction| {
+        let party: Vec<Player> = members_in(transaction, game.id)?.iter().map(Member::player).collect();
+        let state = game::Game::new(game.slug.clone(), game.premise.clone(), &party).state;
+        let changed = transaction.execute(
+            "UPDATE games SET status = ?2, state_json = ?3, updated_at = ?4 WHERE id = ?1 AND status = ?5",
+            params![game.id, ACTIVE, serde_json::to_string(&state)?, now, LOBBY],
+        )?;
+        Ok(changed == 1)
+    })
+}
+
+pub fn end(db: &Database, game_id: i64) -> Result<bool> {
+    let changed = db.with(|connection| connection.execute("UPDATE games SET status = ?2, updated_at = ?3 WHERE id = ?1 AND status != ?2", params![game_id, OVER, now_ms()]))?;
+    Ok(changed == 1)
+}
+
+fn insert_action(connection: &Connection, game_id: i64, action: &Action) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO game_actions (game_id, user_id, text, sent_at_ms) VALUES (?1, ?2, ?3, ?4)",
+        params![game_id, action.user_id, action.text, action.sent_at_ms],
+    )?;
+    Ok(())
+}
+
+pub fn add_action(db: &Database, game_id: i64, action: &Action) -> Result<()> {
+    db.with(|connection| insert_action(connection, game_id, action))
+}
+
+pub fn pending_actions(db: &Database, game_id: i64) -> Result<Vec<Action>> {
+    db.with(|connection| {
+        connection
+            .prepare("SELECT user_id, text, sent_at_ms FROM game_actions WHERE game_id = ?1 ORDER BY id")?
+            .query_map(params![game_id], |row| Ok(Action { user_id: row.get(0)?, text: row.get(1)?, sent_at_ms: row.get(2)? }))?
+            .collect()
+    })
+}
+
+/// Takes the waiting actions for a round, so new ones wait for the next.
+pub fn take_actions(db: &Database, game_id: i64) -> Result<Vec<Action>> {
+    db.transaction(|transaction| {
+        let actions = transaction
+            .prepare("SELECT user_id, text, sent_at_ms FROM game_actions WHERE game_id = ?1 ORDER BY id")?
+            .query_map(params![game_id], |row| Ok(Action { user_id: row.get(0)?, text: row.get(1)?, sent_at_ms: row.get(2)? }))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        transaction.execute("DELETE FROM game_actions WHERE game_id = ?1", params![game_id])?;
+        Ok(actions)
+    })
+}
+
+/// Puts back the actions of a round that wasn't played, ahead of any sent since.
+pub fn restore_actions(db: &Database, game_id: i64, actions: &[Action]) -> Result<()> {
+    db.transaction(|transaction| {
+        let newer = transaction
+            .prepare("SELECT user_id, text, sent_at_ms FROM game_actions WHERE game_id = ?1 ORDER BY id")?
+            .query_map(params![game_id], |row| Ok(Action { user_id: row.get(0)?, text: row.get(1)?, sent_at_ms: row.get(2)? }))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        transaction.execute("DELETE FROM game_actions WHERE game_id = ?1", params![game_id])?;
+        for action in actions.iter().chain(&newer) {
+            insert_action(transaction, game_id, action)?;
+        }
+        Ok(())
+    })
+}
+
+/// Records a played round and the world after it, and ends the game if it's over.
+/// Returns the round's event, written in the same transaction.
+pub fn finish_round(db: &Database, game: &GameRow, played: &PlayedRound, state: &GameState, over: bool, event: &Value) -> Result<i64> {
+    let now = now_ms();
+    db.transaction(|transaction| {
+        transaction.execute(
+            "INSERT INTO game_rounds (game_id, round, actions_json, narration, summary, rolls_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![game.id, played.round, serde_json::to_string(&played.actions)?, played.narration, played.summary, serde_json::to_string(&played.rolls)?, now],
+        )?;
+        transaction.execute(
+            "UPDATE games SET round = ?2, state_json = ?3, status = ?4, updated_at = ?5 WHERE id = ?1",
+            params![game.id, game.round + 1, serde_json::to_string(state)?, if over { OVER } else { ACTIVE }, now],
+        )?;
+        crate::hub::insert_event(transaction, game.id, "round_played", event)
+    })
+}
+
+pub fn rounds(db: &Database, game_id: i64) -> Result<Vec<PlayedRound>> {
+    let rows = db.with(|connection| {
+        connection
+            .prepare("SELECT round, actions_json, narration, summary, rolls_json FROM game_rounds WHERE game_id = ?1 ORDER BY round")?
+            .query_map(params![game_id], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get(2)?, row.get(3)?, row.get::<_, String>(4)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    rows.into_iter()
+        .map(|(round, actions, narration, summary, rolls)| {
+            Ok(PlayedRound { round, actions: serde_json::from_str(&actions)?, narration, summary, rolls: serde_json::from_str(&rolls)? })
+        })
+        .collect()
+}
+
+/// Played rounds as the engine's prompt wants them.
+pub fn engine_rounds(rounds: &[PlayedRound]) -> Vec<Round> {
+    rounds
+        .iter()
+        .map(|round| Round { round: round.round, actions: round.actions.clone(), narration: round.narration.clone(), summary: round.summary.clone() })
+        .collect()
+}
+
+pub fn log(db: &Database, game_id: i64, round: u32, kind: &str, user_id: Option<&str>, data: &Value) -> Result<()> {
+    db.with(|connection| {
+        connection.execute(
+            "INSERT INTO game_log (game_id, round, kind, user_id, data_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![game_id, round, kind, user_id, data.to_string(), now_ms()],
+        )
+    })?;
+    Ok(())
+}
+
+/// The game log as JSON lines, oldest first.
+pub fn log_lines(db: &Database, game_id: i64) -> Result<String> {
+    let rows = db.with(|connection| {
+        connection
+            .prepare("SELECT created_at, round, kind, user_id, data_json FROM game_log WHERE game_id = ?1 ORDER BY id")?
+            .query_map(params![game_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?, row.get::<_, String>(2)?, row.get::<_, Option<String>>(3)?, row.get::<_, String>(4)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    let mut out = String::new();
+    for (at, round, kind, user_id, data) in rows {
+        let data: Value = serde_json::from_str(&data)?;
+        out.push_str(&serde_json::json!({"at": at, "round": round, "kind": kind, "user_id": user_id, "data": data}).to_string());
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// A new invite token for a game, good for `uses` joins over a week.
+pub fn create_invite(db: &Database, game_id: i64, created_by: i64, uses: u32) -> Result<String> {
+    let (token, now) = (secret::token(), now_ms());
+    db.with(|connection| {
+        connection.execute(
+            "INSERT INTO invites (token_hash, game_id, created_by, uses_left, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![secret::hash(&token), game_id, created_by, uses, now, now + INVITE_TTL_MS],
+        )
+    })?;
+    Ok(token)
+}
+
+/// Uses up one join from an invite to this game, if it's still good.
+pub fn redeem_invite(db: &Database, game_id: i64, token: &str) -> Result<bool> {
+    let changed = db.with(|connection| {
+        connection.execute(
+            "UPDATE invites SET uses_left = uses_left - 1 WHERE token_hash = ?1 AND game_id = ?2 AND uses_left > 0 AND expires_at > ?3",
+            params![secret::hash(token), game_id, now_ms()],
+        )
+    })?;
+    Ok(changed == 1)
+}
+
+pub fn load_usage(db: &Database) -> Result<Option<dm_claude::usage::UsageSnapshot>> {
+    let json: Option<String> = db.with(|connection| connection.query_row("SELECT snapshot_json FROM usage WHERE id = 1", [], |row| row.get(0)).optional())?;
+    json.map(|json| serde_json::from_str(&json).context("the saved usage is broken")).transpose()
+}
+
+pub fn save_usage(db: &Database, snapshot: &dm_claude::usage::UsageSnapshot) -> Result<()> {
+    let json = serde_json::to_string(snapshot)?;
+    db.with(|connection| connection.execute("INSERT INTO usage (id, snapshot_json) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET snapshot_json = excluded.snapshot_json", params![json]))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db_with_users(count: i64) -> Database {
+        let db = Database::open_in_memory().unwrap();
+        for id in 1..=count {
+            db.with(|connection| connection.execute("INSERT INTO users (id, email, created_at) VALUES (?1, ?2, 0)", params![id, format!("u{id}@x.com")])).unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn a_game_gathers_its_party_then_starts() {
+        let db = db_with_users(3);
+        let game = create(&db, 1, "Alice", "you found a cave").unwrap();
+        assert_eq!((game.status.as_str(), game.round), (LOBBY, 0));
+        assert!(game.slug.starts_with("cave-"), "{}", game.slug);
+        let bob = add_member(&db, &game, 2, "Alice").unwrap();
+        assert_eq!(bob.entity_id, "alice2", "a second Alice gets her own map ID");
+        assert!(pending_actions(&db, game.id).unwrap().is_empty(), "joining a lobby tells the DM nothing");
+
+        assert!(start(&db, &game).unwrap());
+        assert!(!start(&db, &game).unwrap(), "only once");
+        let game = by_id(&db, game.id).unwrap().unwrap();
+        assert_eq!(game.status, ACTIVE);
+        assert!(game.state.entity("alice").is_some() && game.state.entity("alice2").is_some());
+
+        // Someone joining once it's going is put on the map, and the DM is told.
+        let cy = add_member(&db, &game, 3, "Cy").unwrap();
+        let game = by_id(&db, game.id).unwrap().unwrap();
+        assert_eq!(game.state.entity(&cy.entity_id).unwrap().player.as_deref(), Some("3"));
+        let pending = pending_actions(&db, game.id).unwrap();
+        assert_eq!(pending[0].user_id, SYSTEM);
+        assert!(pending[0].text.starts_with("Cy joins the party."), "{}", pending[0].text);
+        assert_eq!(for_user(&db, 3).unwrap()[0].1, PLAYER);
+        assert_eq!(running_counts(&db, 1).unwrap(), (1, 1));
+    }
+
+    #[test]
+    fn keeps_actions_of_a_round_that_failed() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        add_action(&db, game.id, &Action::new("1", "first", 1)).unwrap();
+        let taken = take_actions(&db, game.id).unwrap();
+        add_action(&db, game.id, &Action::new("1", "later", 2)).unwrap();
+        restore_actions(&db, game.id, &taken).unwrap();
+        let texts: Vec<String> = pending_actions(&db, game.id).unwrap().into_iter().map(|action| action.text).collect();
+        assert_eq!(texts, ["first", "later"]);
+    }
+
+    #[test]
+    fn invites_run_out() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", "a cave").unwrap();
+        let token = create_invite(&db, game.id, 1, 2).unwrap();
+        assert!(redeem_invite(&db, game.id, &token).unwrap());
+        assert!(!redeem_invite(&db, game.id + 1, &token).unwrap(), "only for its own game");
+        assert!(redeem_invite(&db, game.id, &token).unwrap());
+        assert!(!redeem_invite(&db, game.id, &token).unwrap(), "used up");
+        assert!(!redeem_invite(&db, game.id, "nonsense").unwrap());
+    }
+}

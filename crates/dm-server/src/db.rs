@@ -1,0 +1,185 @@
+//! The SQLite database: one connection behind a mutex, which is plenty for a game
+//! server whose writes are a few per round. Migrations run in order on open, tracked
+//! by `PRAGMA user_version`.
+
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use rusqlite::{Connection, Transaction};
+
+/// Each entry moves the schema up one version. Never edit one that has shipped; add
+/// another.
+const MIGRATIONS: &[&str] = &["
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE,
+        display_name TEXT,
+        created_at INTEGER NOT NULL
+    );
+    -- A sign-in waiting to be finished, by its link or by its code.
+    CREATE TABLE login_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        code_hash TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER
+    );
+    CREATE INDEX login_tokens_email ON login_tokens (email, created_at);
+    CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        created_at INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX sessions_user ON sessions (user_id);
+    -- status is lobby (gathering the party), active, or over.
+    CREATE TABLE games (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL UNIQUE,
+        premise TEXT NOT NULL,
+        owner_id INTEGER NOT NULL REFERENCES users (id),
+        status TEXT NOT NULL,
+        round INTEGER NOT NULL DEFAULT 0,
+        state_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE game_members (
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        role TEXT NOT NULL,
+        name TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (game_id, user_id)
+    );
+    CREATE INDEX game_members_user ON game_members (user_id);
+    CREATE TABLE invites (
+        token_hash TEXT PRIMARY KEY,
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        created_by INTEGER NOT NULL REFERENCES users (id),
+        uses_left INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    );
+    -- Actions waiting for the next round.
+    CREATE TABLE game_actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        user_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        sent_at_ms INTEGER NOT NULL
+    );
+    CREATE INDEX game_actions_game ON game_actions (game_id, id);
+    CREATE TABLE game_rounds (
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        round INTEGER NOT NULL,
+        actions_json TEXT NOT NULL,
+        narration TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        rolls_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (game_id, round)
+    );
+    -- Everything about how each round was played, for working out afterwards how
+    -- the DM did and what it cost.
+    CREATE TABLE game_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        round INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        user_id TEXT,
+        data_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX game_log_game ON game_log (game_id, id);
+    -- What players are sent, numbered per game so a reconnecting client can ask for
+    -- everything after the last one it saw.
+    CREATE TABLE events (
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        seq INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (game_id, seq)
+    );
+    -- Claude spend, so the cost limit holds across restarts.
+    CREATE TABLE usage (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        snapshot_json TEXT NOT NULL
+    );
+"];
+
+#[derive(Debug)]
+pub struct Database {
+    connection: Mutex<Connection>,
+}
+
+impl Database {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).with_context(|| format!("couldn't create {}", dir.display()))?;
+        }
+        let connection = Connection::open(path).with_context(|| format!("couldn't open {}", path.display()))?;
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        Self::ready(connection)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        Self::ready(Connection::open_in_memory()?)
+    }
+
+    fn ready(mut connection: Connection) -> Result<Self> {
+        connection.pragma_update(None, "foreign_keys", true)?;
+        connection.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: usize = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
+            let transaction = connection.transaction()?;
+            transaction.execute_batch(migration).with_context(|| format!("migration {} failed", index + 1))?;
+            transaction.pragma_update(None, "user_version", index + 1)?;
+            transaction.commit()?;
+        }
+        Ok(Self { connection: Mutex::new(connection) })
+    }
+
+    pub fn with<T>(&self, run: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
+        let connection = self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Ok(run(&connection)?)
+    }
+
+    /// Runs `run` in a transaction, committed only if it succeeds.
+    pub fn transaction<T>(&self, run: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let mut connection = self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let transaction = connection.transaction()?;
+        let result = run(&transaction)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+}
+
+/// Milliseconds since the Unix epoch.
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_once() {
+        let dir = std::env::temp_dir().join(format!("dm-db-test-{}", std::process::id()));
+        let path = dir.join("dm.db");
+        Database::open(&path).unwrap();
+        let reopened = Database::open(&path).unwrap();
+        let version: usize = reopened.with(|connection| connection.pragma_query_value(None, "user_version", |row| row.get(0))).unwrap();
+        assert_eq!(version, MIGRATIONS.len());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

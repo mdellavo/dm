@@ -1,0 +1,27 @@
+[package]
+name = "dm-server"
+description = "The web app's backend: accounts, games, rounds, and pushing what happens to players."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dm-engine.workspace = true
+dm-claude.workspace = true
+anyhow.workspace = true
+async-stream = "0.3.6"
+axum.workspace = true
+futures-util = { version = "0.3.32", default-features = false }
+rand.workspace = true
+# Bundled, so there's no system SQLite to match.
+rusqlite = { version = "0.37", default-features = false, features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10.9"
+tokio.workspace = true
+tower-http = { version = "0.6.11", features = ["trace"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+reqwest = { version = "0.13.4", default-features = false, features = ["json"] }
