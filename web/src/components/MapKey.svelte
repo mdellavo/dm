@@ -3,6 +3,7 @@
   import type { Tileset } from "../lib/tileset";
   import type { GameState } from "../lib/types";
   import Sprite from "./Sprite.svelte";
+  import Tip from "./Tip.svelte";
 
   let { state, tiles }: { state: GameState; tiles: Tileset | null } = $props();
 
@@ -40,7 +41,7 @@
               <span class="swatch {entity.kind}" style:--token={colour(state, entity)}>{entity.kind === "feature" ? "" : marks.get(entity.id)}</span>
             {/if}
             {#if look && entity.kind !== "player" && entity.kind !== "feature" && entity.kind !== "item"}<span class="mark" style:background={colour(state, entity)}>{marks.get(entity.id)}</span>{/if}
-            <span class="name">{entity.name}</span>
+            <span class="name"><Tip text={entity.description}>{entity.name}</Tip></span>
             {#if entity.hp !== undefined && entity.kind !== "player"}
               <span class="faint hp">{entity.hp === 0 ? "fallen" : `${entity.hp}/${entity.max_hp ?? entity.hp}`}</span>
             {/if}

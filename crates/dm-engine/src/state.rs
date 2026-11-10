@@ -15,6 +15,7 @@ const MAX_ITEMS: usize = 20;
 const MAX_QUEST_CHARS: usize = 200;
 const MAX_STATS: usize = 8;
 const MAX_STAT_NAME_CHARS: usize = 16;
+const MAX_DESCRIPTION_CHARS: usize = 240;
 const STAT_RANGE: std::ops::RangeInclusive<i32> = -999..=99_999;
 const MAX_HP: i32 = 999;
 pub const PLAYER_HP: i32 = 12;
@@ -68,6 +69,10 @@ pub struct Entity {
     /// Whatever else the story keeps count of, like gold, XP, or armour, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stats: BTreeMap<String, i32>,
+    /// What it looks like, or what it is, in a sentence or two from the DM: shown when
+    /// a player points at it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +84,10 @@ pub struct GameState {
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub quest: String,
+    /// What each carried item is, by its name in lower case: one description however
+    /// many carry it. Kept only while someone carries it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub item_descriptions: BTreeMap<String, String>,
 }
 
 /// One change Claude asks for through `update_state`.
@@ -98,6 +107,8 @@ pub enum Change {
         max_hp: Option<i32>,
         #[serde(default)]
         look: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
     },
     /// How something is drawn, from `looks::names()`, like a player who says they're an elf.
     SetLook { id: String, look: String },
@@ -106,9 +117,23 @@ pub enum Change {
     Move { id: String, x: usize, y: usize },
     SetHp { id: String, hp: i32 },
     Remove { id: String },
-    Give { id: String, item: String },
+    Give {
+        id: String,
+        item: String,
+        #[serde(default)]
+        description: Option<String>,
+    },
     Take { id: String, item: String },
     SetQuest { quest: String },
+    /// Describes something on the map (`id`), players' characters included, or an item
+    /// someone carries (`item`).
+    Describe {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        item: Option<String>,
+        description: String,
+    },
 }
 
 impl GameState {
@@ -131,9 +156,10 @@ impl GameState {
                 player: Some(user_id.clone()),
                 look: None,
                 stats: BTreeMap::new(),
+                description: None,
             })
             .collect();
-        Self { width, height, rows: vec![".".repeat(width); height], entities, quest: String::new() }
+        Self { width, height, rows: vec![".".repeat(width); height], entities, quest: String::new(), item_descriptions: BTreeMap::new() }
     }
 
     /// Adds a player who joined after the game began, on open ground as close to the
@@ -156,6 +182,7 @@ impl GameState {
             player: Some(user_id.to_string()),
             look: None,
             stats: BTreeMap::new(),
+            description: None,
         });
         true
     }
@@ -186,6 +213,7 @@ impl GameState {
             next.apply_one(change).map_err(|error| format!("Change {} was refused, so none were made: {error}", index + 1))?;
         }
         next.check_positions()?;
+        next.prune_item_descriptions();
         *self = next;
         Ok(())
     }
@@ -214,7 +242,7 @@ impl GameState {
                 let row: Vec<char> = self.rows[*y].chars().enumerate().map(|(column, old)| if column == *x { tile } else { old }).collect();
                 self.rows[*y] = row.into_iter().collect();
             }
-            Change::Add { id, kind, name, x, y, hp, max_hp, look } => {
+            Change::Add { id, kind, name, x, y, hp, max_hp, look, description } => {
                 if *kind == Kind::Player {
                     return Err("players are only the party's own characters, which already exist".to_string());
                 }
@@ -231,6 +259,7 @@ impl GameState {
                 if let Some(look) = look {
                     check_look(look)?;
                 }
+                let description = description.as_deref().map(check_description).transpose()?;
                 self.in_bounds(*x, *y)?;
                 self.entities.push(Entity {
                     id: id.clone(),
@@ -244,6 +273,7 @@ impl GameState {
                     player: None,
                     look: look.clone(),
                     stats: BTreeMap::new(),
+                    description,
                 });
             }
             Change::SetStat { id, stat, value } => {
@@ -288,13 +318,17 @@ impl GameState {
                 }
                 self.entities.retain(|entity| entity.id != *id);
             }
-            Change::Give { id, item } => {
+            Change::Give { id, item, description } => {
                 check_name(item)?;
+                let description = description.as_deref().map(check_description).transpose()?;
                 let entity = self.entity_mut(id)?;
                 if entity.items.len() >= MAX_ITEMS {
                     return Err(format!("{id} can carry at most {MAX_ITEMS} things"));
                 }
                 entity.items.push(item.clone());
+                if let Some(description) = description {
+                    self.item_descriptions.insert(item.trim().to_lowercase(), description);
+                }
             }
             Change::Take { id, item } => {
                 let entity = self.entity_mut(id)?;
@@ -309,8 +343,33 @@ impl GameState {
                 }
                 self.quest = quest.clone();
             }
+            Change::Describe { id, item, description } => {
+                let description = check_description(description)?;
+                match (id, item) {
+                    (Some(id), None) => self.entity_mut(id)?.description = Some(description),
+                    (None, Some(item)) => {
+                        let key = item.trim().to_lowercase();
+                        if !self.entities.iter().any(|entity| entity.items.iter().any(|held| held.trim().to_lowercase() == key)) {
+                            return Err(format!("nobody is carrying {item}; describe items on the map by their id"));
+                        }
+                        self.item_descriptions.insert(key, description);
+                    }
+                    _ => return Err("describe takes an id (something on the map) or an item (something carried), not both".to_string()),
+                }
+            }
         }
         Ok(())
+    }
+
+    /// The description of a carried item, if it has one.
+    pub fn item_description(&self, item: &str) -> Option<&str> {
+        self.item_descriptions.get(&item.trim().to_lowercase()).map(String::as_str)
+    }
+
+    /// Forgets the descriptions of items nobody carries any more.
+    fn prune_item_descriptions(&mut self) {
+        let held: std::collections::BTreeSet<String> = self.entities.iter().flat_map(|entity| entity.items.iter().map(|item| item.trim().to_lowercase())).collect();
+        self.item_descriptions.retain(|item, _| held.contains(item));
     }
 
     fn in_bounds(&self, x: usize, y: usize) -> Result<(), String> {
@@ -340,6 +399,15 @@ fn check_name(name: &str) -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+
+/// A description: trimmed, on one line, and short enough to read at a glance.
+fn check_description(description: &str) -> Result<String, String> {
+    let description = description.split_whitespace().collect::<Vec<_>>().join(" ");
+    if description.is_empty() || description.chars().count() > MAX_DESCRIPTION_CHARS {
+        return Err(format!("a description is 1 to {MAX_DESCRIPTION_CHARS} characters: a sentence or two"));
+    }
+    Ok(description)
 }
 
 fn check_look(look: &str) -> Result<(), String> {
@@ -384,6 +452,55 @@ mod tests {
         assert!(!state.add_player("u2", "Bob", "bob"), "only once");
         assert!(state.add_player("u3", "Cy", "cy"));
         assert_eq!((state.entity("cy").unwrap().x, state.entity("cy").unwrap().y), (1, 2));
+    }
+
+    #[test]
+    fn describes_what_the_party_can_see() {
+        let mut state = state();
+        state
+            .apply(&changes(
+                r#"[
+                {"op": "add", "id": "wolf-1", "kind": "monster", "name": "Wolf", "x": 4, "y": 1, "hp": 5, "description": "A grey wolf,  ribs showing,\n eyes on the torch."},
+                {"op": "add", "id": "altar", "kind": "feature", "name": "Altar", "x": 2, "y": 2},
+                {"op": "give", "id": "alice", "item": "Rusty Key", "description": "Cold iron, its teeth worn smooth."},
+                {"op": "describe", "id": "alice", "description": "A wiry ranger in a moss-green cloak."},
+                {"op": "describe", "id": "altar", "description": "Black stone, warm to the touch."}
+            ]"#,
+            ))
+            .unwrap();
+        assert_eq!(state.entity("wolf-1").unwrap().description.as_deref(), Some("A grey wolf, ribs showing, eyes on the torch."), "tidied onto one line");
+        assert_eq!(state.entity("alice").unwrap().description.as_deref(), Some("A wiry ranger in a moss-green cloak."));
+        assert_eq!(state.entity("altar").unwrap().description.as_deref(), Some("Black stone, warm to the touch."));
+        assert_eq!(state.item_description("rusty key"), Some("Cold iron, its teeth worn smooth."), "found by name, whatever the case");
+        state.apply(&changes(r#"[{"op": "describe", "item": "rusty KEY", "description": "Bent now."}]"#)).unwrap();
+        assert_eq!(state.item_description("Rusty Key"), Some("Bent now."));
+
+        for refused in [
+            r#"[{"op": "describe", "item": "sword", "description": "Sharp."}]"#,
+            r#"[{"op": "describe", "id": "ghost", "description": "Boo."}]"#,
+            r#"[{"op": "describe", "id": "alice", "item": "Rusty Key", "description": "Both."}]"#,
+            r#"[{"op": "describe", "id": "alice", "description": "   "}]"#,
+        ] {
+            assert!(state.clone().apply(&changes(refused)).is_err(), "{refused}");
+        }
+        let long = format!(r#"[{{"op": "describe", "id": "alice", "description": "{}"}}]"#, "word ".repeat(60));
+        assert!(state.clone().apply(&changes(&long)).is_err(), "too long");
+
+        // Once nobody carries it, its description goes too.
+        state.apply(&changes(r#"[{"op": "take", "id": "alice", "item": "rusty key"}]"#)).unwrap();
+        assert_eq!(state.item_description("Rusty Key"), None);
+        assert!(state.item_descriptions.is_empty());
+    }
+
+    #[test]
+    fn reads_a_world_saved_before_descriptions() {
+        let old = r#"{"width": 4, "height": 4, "rows": ["....", "....", "....", "...."], "quest": "",
+            "entities": [{"id": "alice", "kind": "player", "name": "Alice", "x": 0, "y": 0, "items": ["torch"]}]}"#;
+        let state: GameState = serde_json::from_str(old).unwrap();
+        assert_eq!(state.entity("alice").unwrap().description, None);
+        assert_eq!(state.item_description("torch"), None);
+        // And nothing new is written for worlds without descriptions.
+        assert!(!serde_json::to_string(&state).unwrap().contains("description"));
     }
 
     #[test]

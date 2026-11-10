@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { health, playerColour } from "../lib/look";
+  import { health, itemDescription, playerColour } from "../lib/look";
   import { itemLook, type Tileset } from "../lib/tileset";
   import type { GameState, MemberView } from "../lib/types";
   import Sprite from "./Sprite.svelte";
+  import Tip from "./Tip.svelte";
 
   let { state, members, online, tiles }: { state: GameState; members: MemberView[]; online: number[]; tiles: Tileset | null } = $props();
 
@@ -32,7 +33,7 @@
           {/if}
         </div>
         <div class="who">
-          <h3>{entity!.name}</h3>
+          <h3><Tip text={entity!.description}>{entity!.name}</Tip></h3>
           <p class="faint">
             <span class="dot" class:on={online.includes(member.user_id)}></span>
             {member.name !== entity!.name ? member.name : online.includes(member.user_id) ? "here" : "away"}{entity!.look ? ` · ${entity!.look.replace(/-/g, " ")}` : ""}
@@ -56,7 +57,9 @@
         <ul class="items">
           {#each entity!.items as item, index (index)}
             {@const icon = itemTile(item)}
-            <li>{#if tiles && icon}<Sprite {tiles} tile={icon} scale={1} />{/if}{item}</li>
+            <li>
+              <Tip text={itemDescription(state, item)}>{#if tiles && icon}<Sprite {tiles} tile={icon} scale={1} />{/if}{item}</Tip>
+            </li>
           {/each}
         </ul>
       {:else}

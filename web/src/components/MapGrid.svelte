@@ -32,7 +32,7 @@
   }
 
   function title(entities: Entity | undefined, char: string): string {
-    return entities ? entities.name : tile(char).name;
+    return entities ? (entities.description ? `${entities.name}: ${entities.description}` : entities.name) : tile(char).name;
   }
 </script>
 

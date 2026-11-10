@@ -32,6 +32,14 @@ when they say what their character is. Make
 maps readable, with walls, paths, and features that match your description. Use set_quest for the party's
 current goal, which is shown with every round.
 
+Describe what the party can see. Players read a thing's description when they point
+at it on the map or on a card, so give everything you add a description, and every
+item you give: one vivid sentence, about 25 words at most, of what it looks like or
+what it is, saying nothing the characters haven't learned. Describe each player's
+character with describe once you know what they are. When something changes, like a
+wolf that's wounded or a door that's been forced, describe it again. If anything on
+the map or in someone's pack has no description yet, add a few each round.
+
 The party sees a card for each player, with their health, stats, and what they
 carry. Keep it true: give and take items as they're found, used, or lost, and track
 what the story counts with set_stat, like gold, XP, or level, on each player's

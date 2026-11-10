@@ -31,6 +31,8 @@ async fn fake_claude() -> (Anthropic, Seen) {
                 {"op": "move", "id": "alice", "x": 1, "y": 1},
                 {"op": "move", "id": "bob", "x": 2, "y": 1},
                 {"op": "set_quest", "quest": "Find the glow"},
+                {"op": "describe", "id": "alice", "description": "A tall ranger with a patched cloak."},
+                {"op": "give", "id": "alice", "item": "Torch", "description": "Pitch-soaked rags on an ash handle."},
             ])
         } else {
             json!([{"op": "set_quest", "quest": "Go deeper"}])
@@ -246,6 +248,10 @@ async fn a_party_gathers_and_plays() {
     let (opening, seq) = bob.wait_for(&slug, "round_played", 0).await;
     assert_eq!(opening["payload"]["round"]["narration"], "The cave **glows**.");
     assert_eq!(opening["payload"]["state"]["quest"], "Find the glow");
+    // Descriptions reach the party with the world, for pointing at things.
+    let alice_on_map = opening["payload"]["state"]["entities"].as_array().unwrap().iter().find(|entity| entity["id"] == "alice").unwrap().clone();
+    assert_eq!(alice_on_map["description"], "A tall ranger with a patched cloak.");
+    assert_eq!(opening["payload"]["state"]["item_descriptions"]["torch"], "Pitch-soaked rags on an ash handle.");
     // Each roll reaches the party with its dice, so the page can draw them.
     let roll = &opening["payload"]["round"]["rolls"][0];
     assert_eq!((roll["reason"].as_str(), roll["sides"].as_u64(), roll["faces"].as_array().map(Vec::len)), (Some("Luck"), Some(20), Some(1)));

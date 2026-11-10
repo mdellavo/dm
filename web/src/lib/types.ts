@@ -21,6 +21,8 @@ export interface Entity {
   player?: string;
   look?: string;
   stats?: Record<string, number>;
+  /// What it looks like or is, from the DM, shown when it's pointed at.
+  description?: string;
 }
 
 export interface GameState {
@@ -29,6 +31,8 @@ export interface GameState {
   rows: string[];
   entities: Entity[];
   quest: string;
+  /// What each carried item is, by its name in lower case.
+  item_descriptions?: Record<string, string>;
 }
 
 export interface Action {

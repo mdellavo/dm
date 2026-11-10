@@ -67,3 +67,8 @@ export function health(entity: Entity): { ratio: number; tone: "good" | "hurt" |
   const ratio = hp / max;
   return { ratio, tone: hp === 0 ? "down" : ratio <= 1 / 3 ? "bad" : ratio <= 2 / 3 ? "hurt" : "good" };
 }
+
+/// The DM's description of a carried item, if there is one.
+export function itemDescription(state: GameState, item: string): string | undefined {
+  return state.item_descriptions?.[item.trim().toLowerCase()];
+}

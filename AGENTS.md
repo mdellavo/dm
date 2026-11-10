@@ -86,6 +86,14 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   app (a JSON import) both read it. Changing a look means updating every tileset
   manifest. `cargo test -p dm-engine` checks every tileset draws every look and kind
   of ground.
+- **Descriptions** come from the DM, through changes like everything else.
+  - `add` and `give` take an optional `description`, and `describe` takes an `id`
+    (anything on the map) or an `item` (something carried).
+  - Carried items are plain names, so their descriptions live in
+    `GameState.item_descriptions`, keyed by the name in lower case. Ones nobody
+    carries are dropped after every batch.
+  - In the web app, `Tip.svelte` shows a description on hover, focus or tap. Its
+    bubble is fixed to the screen, so lists that clip long names don't clip it.
 - **Ground characters** are `TILES` in `dm-engine/src/state.rs`. A new one needs:
   - an entry in every manifest
   - `TILES` in `web/src/lib/look.ts`, for the CSS fallback and key colours

@@ -162,11 +162,13 @@ impl RoundTools {
                     "Change the world so the map matches the story. Changes are made together, or not at all if \
                     one is wrong. Squares run from (0, 0) at the top left. Map characters: {}. Ops: \
                     set_map {{rows}} replaces the map for a new area, up to 24 wide and 16 tall, every row the same length; \
-                    set_tile {{x, y, tile}}; add {{id, kind: monster|npc|item|feature, name, x, y, hp?, max_hp?, look?}}, where a \
+                    set_tile {{x, y, tile}}; add {{id, kind: monster|npc|item|feature, name, x, y, hp?, max_hp?, look?, description?}}, where a \
                     feature is a place worth naming, like an altar, a den, or a glowing crystal; \
                     set_look {{id, look}}, for anything including players, like one who says they're a wizard; \
                     move {{id, x, y}}; set_hp {{id, hp}}, where 0 means fallen; remove {{id}}, not for players; \
-                    give {{id, item}}; take {{id, item}}; set_stat {{id, stat, value}}, for counts like gold, XP, \
+                    give {{id, item, description?}}; take {{id, item}}; describe {{id, description}} for anything on the map, \
+                    players included, or describe {{item, description}} for something carried; \
+                    set_stat {{id, stat, value}}, for counts like gold, XP, \
                     level, or armour, up to 8 each, with a null value removing one; set_quest {{quest}}. A look draws it as a picture, \
                     and must be one of: {}. Pick the closest; something with no close look is left without one and \
                     drawn as a lettered token.",

@@ -267,6 +267,7 @@
       <div class="tip" class:left={hover.left > 220} style:left="{hover.left}px" style:top="{hover.top}px">
         {#each hovered.here as entity (entity.id)}
           <div class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</div>
+          {#if entity.description}<div class="about">{entity.description}</div>{/if}
         {/each}
         <div class="ground">{hovered.ground}</div>
       </div>
@@ -280,7 +281,10 @@
   {#if pickedHere}
     <div class="inspect" aria-live="polite">
       {#each pickedHere.here as entity (entity.id)}
-        <span class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</span>
+        <div>
+          <span class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</span>
+          {#if entity.description}<p class="about">{entity.description}</p>{/if}
+        </div>
       {/each}
       <span class="ground">{pickedHere.ground}</span>
     </div>
@@ -365,11 +369,14 @@
     white-space: nowrap;
     z-index: 2;
   }
+  /* A description wraps, at a width that's easy to read. */
+  .tip .about { white-space: normal; width: max-content; max-width: 240px; color: var(--muted); margin: 0.1rem 0 0.3rem; line-height: 1.35; }
   .tip.left { transform: translate(calc(-100% - 12px), 12px); }
   .tip .you { color: var(--accent); }
   .tip .ground { color: var(--muted); font-size: 0.75rem; }
   .picked { position: absolute; box-shadow: 0 0 0 2px var(--accent), 0 0 10px var(--accent); border-radius: 3px; pointer-events: none; }
-  .inspect { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-top: 0.5rem; font-size: 0.85rem; }
+  .inspect { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; font-size: 0.85rem; }
+  .inspect .about { margin: 0.1rem 0 0; color: var(--muted); line-height: 1.4; }
   .inspect .you { color: var(--accent); }
   .inspect .ground { color: var(--muted); }
   /* The hint is only for touch screens, where there's no hovering. */

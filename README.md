@@ -217,6 +217,10 @@ Then open <http://localhost:5173>.
      land before the narration appears.
    - changes the world with `update_state`. Every change is checked, and a bad batch
      is refused as a whole.
+   - describes what it adds, in a sentence: creatures, people, places, items on
+     the map, what players carry, and the players' own characters. Point at
+     anything to read its description: hover or tap it on the map, its name in the
+     map's key, or a character's name or item on their card.
    - ends with `end_round`, which carries the narration and a one-line summary.
 
    If a round fails or is paused, its actions are kept for another try.
