@@ -13,7 +13,7 @@ layout(location = 0) in vec4 a_dest;   // x, y, w, h in squares
 layout(location = 1) in vec4 a_src;    // u0, v0, u1, v1 in the atlas
 layout(location = 2) in vec4 a_params; // effect, alpha, grey, seed
 layout(location = 3) in vec4 a_colour;
-uniform vec2 u_map;
+uniform vec4 u_view; // the squares in view: x, y of the top left, then width, height
 out vec2 v_uv;
 out vec2 v_local;
 out vec2 v_world;
@@ -27,7 +27,7 @@ void main() {
   v_world = position;
   v_params = a_params;
   v_colour = a_colour;
-  vec2 clip = position / u_map * 2.0 - 1.0;
+  vec2 clip = (position - u_view.xy) / u_view.zw * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
 }`;
 
@@ -139,6 +139,8 @@ export class MapRenderer {
   #start = performance.now();
   #still: boolean;
   #visible = true;
+  /// The squares in view, or null for the whole map.
+  #view: { x: number; y: number; width: number; height: number } | null = null;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -166,7 +168,7 @@ export class MapRenderer {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link failed");
     this.#program = program;
-    for (const name of ["u_map", "u_atlas", "u_time", "u_water", "u_ripple", "u_rock", "u_snow", "u_rock_shade", "u_dark", "u_glow"]) {
+    for (const name of ["u_view", "u_atlas", "u_time", "u_water", "u_ripple", "u_rock", "u_snow", "u_rock_shade", "u_dark", "u_glow"]) {
       this.#uniforms[name] = gl.getUniformLocation(program, name);
     }
 
@@ -249,6 +251,13 @@ export class MapRenderer {
       this.canvas.width = pixels;
       this.canvas.height = height;
     }
+  }
+
+  /// Draws only part of the map, zoomed in: the squares from (x, y), `width` across
+  /// and `height` down. Null draws all of it.
+  setView(view: { x: number; y: number; width: number; height: number } | null) {
+    this.#view = view;
+    this.#loop();
   }
 
   /// Whether the map is on screen; off screen, it stops drawing.
@@ -344,7 +353,8 @@ export class MapRenderer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.#program);
-    gl.uniform2f(this.#uniforms.u_map!, state.width, state.height);
+    const view = this.#view ?? { x: 0, y: 0, width: state.width, height: state.height };
+    gl.uniform4f(this.#uniforms.u_view!, view.x, view.y, view.width, view.height);
     gl.uniform1f(this.#uniforms.u_time!, this.#still ? 0 : (now - this.#start) / 1000);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.#buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, quads.length), gl.DYNAMIC_DRAW);

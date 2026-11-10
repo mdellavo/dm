@@ -1,9 +1,12 @@
 <script lang="ts">
   // The WebGL map, with HTML on top for what's better as text: letters on tokens,
-  // labels on creatures, and a tooltip for whatever the pointer is over.
-  import { onDestroy, onMount } from "svelte";
+  // labels on creatures, and a tooltip for whatever the pointer is over. It zooms:
+  // pinch or double-tap on a phone, a trackpad pinch or double-click on a computer,
+  // or the + and − buttons, and a zoomed map drags around.
+  import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
   import { MapRenderer, TWEEN_MS } from "../lib/map/renderer";
+  import { MAX_ZOOM, WHOLE, centreOn, panBy, shows, squareAt, zoomAt, type View } from "../lib/map/view";
   import type { Tileset } from "../lib/tileset";
   import type { Entity, GameState } from "../lib/types";
   import MapGrid from "./MapGrid.svelte";
@@ -11,12 +14,15 @@
   let { state: world, me, tiles }: { state: GameState; me: string; tiles: Tileset } = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
+  let box: HTMLElement | undefined = $state();
   let renderer: MapRenderer | null = null;
   let failed = $state(false);
   let hover = $state<{ x: number; y: number; left: number; top: number } | null>(null);
   // On a touch screen there's no hovering: a tap marks a tile, and what's there is
   // shown under the map until the same tile is tapped again.
   let picked = $state<{ x: number; y: number } | null>(null);
+  let view = $state<View>(WHOLE);
+  const size = $derived({ width: world.width, height: world.height });
   const observers: { disconnect(): void }[] = [];
 
   onMount(() => {
@@ -29,6 +35,7 @@
       return;
     }
     renderer.update(world, me);
+    draw(view);
     const resize = new ResizeObserver(() => renderer?.update(world, me));
     resize.observe(canvas);
     const onScreen = new IntersectionObserver(([entry]) => {
@@ -38,6 +45,9 @@
     observers.push(resize, onScreen);
     canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());
     canvas.addEventListener("webglcontextrestored", () => renderer?.restore());
+    // Not passive, so a trackpad pinch zooms the map rather than the page.
+    box?.addEventListener("wheel", wheel, { passive: false });
+    return () => box?.removeEventListener("wheel", wheel);
   });
 
   onDestroy(() => {
@@ -47,6 +57,23 @@
 
   $effect(() => {
     renderer?.update(world, me);
+  });
+
+  function draw(view: View) {
+    renderer?.setView(view.zoom === 1 ? null : { x: view.x, y: view.y, width: world.width / view.zoom, height: world.height / view.zoom });
+  }
+  $effect(() => draw(view));
+
+  // A new area starts out whole. Zoomed in, the view follows your character when
+  // they move out of it.
+  let area = "";
+  $effect(() => {
+    const key = `${world.width}x${world.height}:${world.rows.join("")}`;
+    if (area && key !== area) view = WHOLE;
+    area = key;
+    const mine = world.entities.find((entity) => entity.id === me);
+    const current = untrack(() => view);
+    if (mine && current.zoom > 1 && !shows(current, mine.x, mine.y, size)) view = centreOn(current, mine.x, mine.y, size);
   });
 
   const marks = $derived(markers(world));
@@ -72,26 +99,115 @@
   const hovered = $derived(hover ? at(hover) : null);
   const pickedHere = $derived(picked ? at(picked) : null);
 
+  /// Where a point on the screen is on the map, as fractions of its box.
+  function fraction(clientX: number, clientY: number) {
+    const rect = box!.getBoundingClientRect();
+    return { fx: (clientX - rect.left) / rect.width, fy: (clientY - rect.top) / rect.height, rect };
+  }
+
   /// The tile under the pointer, or null off the map.
   function tileAt(event: PointerEvent) {
-    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = Math.floor(((event.clientX - box.left) / box.width) * world.width);
-    const y = Math.floor(((event.clientY - box.top) / box.height) * world.height);
-    if (x < 0 || y < 0 || x >= world.width || y >= world.height) return null;
-    return { x, y, left: event.clientX - box.left, top: event.clientY - box.top };
+    const { fx, fy, rect } = fraction(event.clientX, event.clientY);
+    if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return null;
+    const square = squareAt(view, fx, fy, size);
+    return { x: Math.floor(square.x), y: Math.floor(square.y), left: event.clientX - rect.left, top: event.clientY - rect.top };
   }
 
-  function point(event: PointerEvent) {
-    if (event.pointerType === "mouse") hover = tileAt(event);
+  // Gestures: the pointers that are down, how far they've moved, and whether two
+  // were down at once. A pointer that goes up having barely moved is a tap.
+  const TAP_SLOP = 8;
+  const pointers = new Map<number, { x: number; y: number }>();
+  let travel = 0;
+  let pinched = false;
+  let lastTap: { time: number; x: number; y: number; picked: typeof picked } | null = null;
+
+  function down(event: PointerEvent) {
+    if ((event.target as HTMLElement).closest(".zoom") || (event.pointerType === "mouse" && event.button !== 0)) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) {
+      travel = 0;
+      pinched = false;
+    } else {
+      pinched = true;
+    }
+    // Keeps a drag going when it strays off the map. The pointer can already be gone.
+    try {
+      box?.setPointerCapture(event.pointerId);
+    } catch {}
   }
 
-  function press(event: PointerEvent) {
-    if (event.pointerType === "mouse") {
-      hover = tileAt(event);
+  function move(event: PointerEvent) {
+    const last = pointers.get(event.pointerId);
+    if (!last) {
+      if (event.pointerType === "mouse") hover = tileAt(event);
       return;
     }
+    const { rect } = fraction(event.clientX, event.clientY);
+    const now = { x: event.clientX, y: event.clientY };
+    travel += Math.hypot(now.x - last.x, now.y - last.y);
+    if (pointers.size >= 2) {
+      // Two fingers: the map follows their midpoint, and zooms as they spread.
+      const before = pair();
+      pointers.set(event.pointerId, now);
+      const after = pair();
+      if (before && after && before.spread > 0) {
+        const moved = panBy(view, (after.x - before.x) / rect.width, (after.y - before.y) / rect.height, size);
+        view = zoomAt(moved, after.spread / before.spread, (after.x - rect.left) / rect.width, (after.y - rect.top) / rect.height, size);
+      }
+    } else {
+      pointers.set(event.pointerId, now);
+      if (view.zoom > 1) view = panBy(view, (now.x - last.x) / rect.width, (now.y - last.y) / rect.height, size);
+    }
+    hover = event.pointerType === "mouse" && travel <= TAP_SLOP ? tileAt(event) : null;
+  }
+
+  /// The first two pointers' midpoint and how far apart they are.
+  function pair() {
+    const [a, b] = [...pointers.values()];
+    if (!a || !b) return null;
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+
+  function up(event: PointerEvent) {
+    if (!pointers.delete(event.pointerId) || pointers.size > 0) return;
+    if (pinched || travel > TAP_SLOP) return;
+    tap(event);
+  }
+
+  function cancel(event: PointerEvent) {
+    pointers.delete(event.pointerId);
+  }
+
+  /// A tap marks a tile (on a touch screen). Two quick taps zoom in there, or back
+  /// out to the whole map, and leave the marked tile as it was.
+  function tap(event: PointerEvent) {
+    const now = performance.now();
+    const double = lastTap && now - lastTap.time < 320 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30;
+    if (double && lastTap) {
+      picked = lastTap.picked;
+      lastTap = null;
+      const { fx, fy } = fraction(event.clientX, event.clientY);
+      view = view.zoom >= 2 ? WHOLE : zoomAt(view, 2.5 / view.zoom, fx, fy, size);
+      return;
+    }
+    lastTap = { time: now, x: event.clientX, y: event.clientY, picked };
+    if (event.pointerType === "mouse") return;
     const spot = tileAt(event);
     picked = spot && !(picked && picked.x === spot.x && picked.y === spot.y) ? { x: spot.x, y: spot.y } : null;
+  }
+
+  /// A trackpad pinch (which browsers send as a wheel with Ctrl) zooms; once zoomed
+  /// in, scrolling moves the map.
+  function wheel(event: WheelEvent) {
+    if (!event.ctrlKey && view.zoom === 1) return;
+    event.preventDefault();
+    const { fx, fy, rect } = fraction(event.clientX, event.clientY);
+    view = event.ctrlKey ? zoomAt(view, Math.exp(-event.deltaY * 0.01), fx, fy, size) : panBy(view, -event.deltaX / rect.width, -event.deltaY / rect.height, size);
+    hover = null;
+  }
+
+  function zoomBy(factor: number) {
+    view = zoomAt(view, factor, 0.5, 0.5, size);
   }
 
   function describe(entity: Entity): string {
@@ -105,40 +221,48 @@
 {:else}
   <div
     class="map"
+    class:zoomed={view.zoom > 1}
+    bind:this={box}
     style:aspect-ratio="{world.width} / {world.height}"
     style:background={tiles.background}
     style:--tween="{TWEEN_MS}ms"
     role="img"
     aria-label="Map of the area"
-    onpointermove={point}
-    onpointerdown={press}
-    onpointerleave={() => (hover = null)}
+    onpointerdown={down}
+    onpointermove={move}
+    onpointerup={up}
+    onpointercancel={cancel}
+    onpointerleave={(event) => event.pointerType === "mouse" && (hover = null)}
+    onscroll={(event) => event.currentTarget.scrollTo(0, 0)}
   >
     <canvas bind:this={canvas}></canvas>
-    {#each labels as { entity, token } (entity.id)}
-      <span
-        class="spot"
-        style:left="{(entity.x / world.width) * 100}%"
-        style:top="{(entity.y / world.height) * 100}%"
-        style:width="{100 / world.width}%"
-        style:height="{100 / world.height}%"
-      >
-        {#if token}
-          <span class="letter" class:down={entity.hp === 0}>{marks.get(entity.id)}</span>
-        {:else}
-          <span class="badge" style:background={colour(world, entity)}>{marks.get(entity.id)}</span>
-        {/if}
-      </span>
-    {/each}
-    {#if picked}
-      <span
-        class="picked"
-        style:left="{(picked.x / world.width) * 100}%"
-        style:top="{(picked.y / world.height) * 100}%"
-        style:width="{100 / world.width}%"
-        style:height="{100 / world.height}%"
-      ></span>
-    {/if}
+    <!-- Zoomed and moved with the map, so labels stay on their squares. -->
+    <div class="layer" style:transform="scale({view.zoom}) translate({(-view.x / world.width) * 100}%, {(-view.y / world.height) * 100}%)">
+      {#each labels as { entity, token } (entity.id)}
+        <span
+          class="spot"
+          style:left="{(entity.x / world.width) * 100}%"
+          style:top="{(entity.y / world.height) * 100}%"
+          style:width="{100 / world.width}%"
+          style:height="{100 / world.height}%"
+        >
+          {#if token}
+            <span class="letter" class:down={entity.hp === 0}>{marks.get(entity.id)}</span>
+          {:else}
+            <span class="badge" style:background={colour(world, entity)}>{marks.get(entity.id)}</span>
+          {/if}
+        </span>
+      {/each}
+      {#if picked}
+        <span
+          class="picked"
+          style:left="{(picked.x / world.width) * 100}%"
+          style:top="{(picked.y / world.height) * 100}%"
+          style:width="{100 / world.width}%"
+          style:height="{100 / world.height}%"
+        ></span>
+      {/if}
+    </div>
     {#if hover && hovered && (hovered.here.length || hovered.ground)}
       <div class="tip" class:left={hover.left > 220} style:left="{hover.left}px" style:top="{hover.top}px">
         {#each hovered.here as entity (entity.id)}
@@ -147,6 +271,11 @@
         <div class="ground">{hovered.ground}</div>
       </div>
     {/if}
+    <div class="zoom">
+      <button aria-label="Zoom in" disabled={view.zoom >= MAX_ZOOM} onclick={() => zoomBy(1.5)}>+</button>
+      <button aria-label="Zoom out" disabled={view.zoom <= 1} onclick={() => zoomBy(1 / 1.5)}>−</button>
+      {#if view.zoom > 1}<button aria-label="Show the whole map" onclick={() => (view = WHOLE)}>⤢</button>{/if}
+    </div>
   </div>
   {#if pickedHere}
     <div class="inspect" aria-live="polite">
@@ -156,7 +285,7 @@
       <span class="ground">{pickedHere.ground}</span>
     </div>
   {:else}
-    <p class="hint">Tap the map to see what's there.</p>
+    <p class="hint">Tap the map to see what's there. Pinch or double-tap to zoom.</p>
   {/if}
 {/if}
 
@@ -165,11 +294,38 @@
     position: relative;
     width: 100%;
     border-radius: 6px;
+    /* Clip, not just hide: the zoomed layer overhangs the box, and a box that hides
+       overflow can still be scrolled (by a drag), sliding the canvas aside. */
     overflow: hidden;
+    overflow: clip;
     background: #0e0e10;
     container-type: inline-size;
-    touch-action: manipulation;
+    /* The page still scrolls past the whole map; a pinch is the map's to handle. */
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
   }
+  /* Zoomed in, a drag moves the map instead of the page. */
+  .map.zoomed { touch-action: none; cursor: grab; }
+  .map.zoomed:active { cursor: grabbing; }
+  .layer { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
+  .zoom { position: absolute; top: 6px; right: 6px; z-index: 3; display: flex; flex-direction: column; gap: 4px; }
+  .zoom button {
+    width: 30px;
+    height: 30px;
+    min-height: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    font-size: 1.05rem;
+    line-height: 1;
+    border-radius: 6px;
+    background: rgb(20 20 24 / 0.78);
+    border-color: rgb(255 255 255 / 0.14);
+    color: var(--text);
+  }
+  .zoom button:disabled { opacity: 0.35; }
+  @media (pointer: coarse) { .zoom button { width: 36px; height: 36px; } }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
   .spot {
     position: absolute;

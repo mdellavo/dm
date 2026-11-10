@@ -42,6 +42,14 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   ones (rounds, joins, requests).
   - The map is `lib/map/renderer.ts`: WebGL2, one atlas texture, instanced quads.
     Effects live in the fragment shader.
+  - **Zoom** is a view (`lib/map/view.ts`): the zoom, and the square at the top
+    left, in squares.
+    - The renderer draws it through `u_view`, so zoomed pixels stay sharp.
+    - The HTML over the map sits in one `.layer`, scaled and moved to match.
+    - Anything new laid over the map goes in that layer, or it won't line up when
+      zoomed.
+    - The map box uses `overflow: clip`, not `hidden`: the zoomed layer overhangs
+      it, and a hidden-overflow box can still be scrolled by a drag.
   - HTML is laid over the map for text, and `MapGrid.svelte` is the fallback without
     WebGL2.
   - **Phones:** below 960px, `Game.svelte` shows one view at a time (`view`: story,
