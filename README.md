@@ -224,6 +224,11 @@ Then open <http://localhost:5173>.
    - ends with `end_round`, which carries the narration and a one-line summary.
 
    If a round fails or is paused, its actions are kept for another try.
+   The story keeps the latest three rounds in full and folds earlier ones to their
+   one-line summary. Click one to read it again, or show the whole story. On a
+   computer the game fills the window: the map and the story scroll in their own
+   columns, with the action box always at the bottom. Inviting players and ending
+   the game are in the ⋯ menu.
 6. **Talk.** Party chat is out of character and never sent to Claude.
 7. **End.** The story ends when Claude says so, after 150 rounds, or when the owner
    ends the game.

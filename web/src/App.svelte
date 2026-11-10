@@ -10,6 +10,8 @@
   import NamePrompt from "./components/NamePrompt.svelte";
 
   let failed = $state<string | null>(null);
+  // The game screen fills the window below this bar, so it needs the bar's height.
+  let barHeight = $state(0);
 
   onMount(() => {
     session.load().catch((error) => (failed = error.message));
@@ -18,7 +20,7 @@
   const route = $derived(router.route);
 </script>
 
-<header class="bar">
+<header class="bar" bind:clientHeight={barHeight}>
   <a class="brand" href="/" onclick={link}><span aria-hidden="true">🎲</span> Dungeon Master</a>
   {#if session.user}
     <div class="row">
@@ -28,7 +30,7 @@
   {/if}
 </header>
 
-<main>
+<main style:--bar-height="{barHeight}px">
   {#if failed}
     <div class="page narrow card"><p class="error">{failed}</p></div>
   {:else if !session.loaded}

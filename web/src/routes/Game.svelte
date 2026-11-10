@@ -10,7 +10,7 @@
   import PartyCards from "../components/PartyCards.svelte";
   import Story from "../components/Story.svelte";
   import ActionBox from "../components/ActionBox.svelte";
-  import Invite from "../components/Invite.svelte";
+  import GameMenu from "../components/GameMenu.svelte";
   import Requests from "../components/Requests.svelte";
   import Chat from "../components/Chat.svelte";
   import Presence from "../components/Presence.svelte";
@@ -160,8 +160,34 @@
   // On a phone, the screen stays on while the game is being played.
   onMount(() => keepAwake(() => live.game?.status === "active"));
 
-  // The premise can run long; on a phone it's cut to two lines until tapped.
+  // The premise can run long, so it's one line until it's clicked.
   let premiseOpen = $state(false);
+
+  // On a wide screen the story scrolls in its own column; on a phone, the page
+  // scrolls. Either way, a button brings back the latest round after reading back.
+  let storyPanel: HTMLElement | undefined = $state();
+  let awayFromLatest = $state(false);
+  function checkLatest() {
+    if (narrow) {
+      const story = storyPanel?.getBoundingClientRect();
+      awayFromLatest = !!story && story.bottom > innerHeight + 400;
+    } else if (storyPanel) {
+      awayFromLatest = storyPanel.scrollHeight - storyPanel.scrollTop - storyPanel.clientHeight > 400;
+    }
+  }
+  function toLatest() {
+    const latest = storyPanel?.querySelector<HTMLElement>(".round:last-of-type");
+    latest?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  $effect(() => {
+    if (!narrow) return;
+    addEventListener("scroll", checkLatest, { passive: true });
+    return () => removeEventListener("scroll", checkLatest);
+  });
+  $effect(() => {
+    void live.game?.rounds.length;
+    queueMicrotask(checkLatest);
+  });
 
   // The map can fill the screen, sideways, where the browser allows it.
   let mapCard: HTMLElement | undefined = $state();
@@ -241,20 +267,18 @@
 {:else if game}
   <div class="page game" class:docked={narrow}>
     <header class="title">
-      <div>
-        <h1 class:clamped={narrow && !premiseOpen}>{game.premise}</h1>
-        {#if narrow && game.premise.length > 90}
-          <button class="quiet more" aria-expanded={premiseOpen} onclick={() => (premiseOpen = !premiseOpen)}>{premiseOpen ? "Less" : "More"}</button>
-        {/if}
+      <div class="about">
+        <button class="premise" class:open={premiseOpen} aria-expanded={premiseOpen} title={premiseOpen ? "" : game.premise} onclick={() => (premiseOpen = !premiseOpen)}>
+          {game.premise}
+        </button>
         {#if game.state.quest && game.status === "active"}<p class="quest">🎯 {game.state.quest}</p>{/if}
       </div>
       <div class="row tools">
         <Presence members={game.members} online={live.online} state={game.state} {tiles} me={game.me.user_id} />
         {#if live.connection !== "live"}<span class="faint conn">{live.connection === "polling" ? "Polling" : live.connection === "offline" ? "Offline" : "Connecting…"}</span>{/if}
-        {#if game.status === "active"}<Notify {game} />{/if}
-        {#if game.status === "active"}<Invite {live} />{/if}
-        {#if game.status === "active" && game.me.role === "owner"}
-          <button class="quiet danger" onclick={() => confirmEnd()}>End game</button>
+        {#if game.status === "active"}
+          <Notify {game} compact />
+          <GameMenu {live} {game} onend={confirmEnd} />
         {/if}
       </div>
     </header>
@@ -304,8 +328,11 @@
           </div>
         {/if}
         <!-- Both stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
-        <div class="story-panel" hidden={panel !== "story"}>
+        <div class="story-panel" hidden={panel !== "story"} bind:this={storyPanel} onscroll={checkLatest}>
           <Story rounds={game.rounds} members={game.members} thinking={live.thinking} over={game.status === "over"} />
+          {#if awayFromLatest}
+            <button class="latest" onclick={toLatest}>Latest <span aria-hidden="true">↓</span></button>
+          {/if}
         </div>
         <div class="chat-panel" hidden={panel !== "chat"}>
           <Chat {live} me={game.me.user_id} members={game.members} />
@@ -340,11 +367,29 @@
 
 <style>
   .game { max-width: 1280px; }
-  .title { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; flex-wrap: wrap; }
-  .title > div:first-child { min-width: min(100%, 320px); flex: 1; }
-  .title h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
-  .quest { color: var(--accent); margin: 0; }
-  .tools { flex-shrink: 0; position: relative; }
+  /* One quiet line: the premise (click for all of it), the quest, and the tools. */
+  .title { display: flex; justify-content: space-between; gap: 0.5rem 1rem; align-items: center; margin-bottom: 0.75rem; }
+  .about { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.25rem 1rem; flex-wrap: wrap; }
+  .premise {
+    flex: 1 1 22rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+    font: 600 1.15rem / 1.35 var(--serif);
+    cursor: pointer;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .premise.open { display: block; font-size: 1.05rem; font-weight: 500; }
+  .quest { color: var(--accent); margin: 0; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tools { flex-shrink: 0; position: relative; gap: 0.25rem; flex-wrap: nowrap; }
   .outsider { max-width: 560px; }
   .tabs { display: flex; gap: 0.25rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.25rem; }
   .tabs button { flex: 1; border: none; background: none; color: var(--muted); padding: 0.45em 0.75em; display: inline-flex; justify-content: center; align-items: center; gap: 0.4rem; }
@@ -370,6 +415,22 @@
   .tileset-choice { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8rem; }
   .tileset-choice select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.4rem; font: inherit; }
   [hidden] { display: none !important; }
+  .story-panel { position: relative; }
+  .latest {
+    position: sticky;
+    bottom: 0.75rem;
+    float: right;
+    margin: -3rem 0.75rem 0 0;
+    z-index: 4;
+    border-radius: 99px;
+    padding: 0.35em 0.9em;
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: var(--accent);
+    font-weight: 600;
+    font-size: 0.85rem;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.45);
+  }
   /* Just a switch for showing it: the action box stays sticky within the column. */
   .act { display: contents; }
 
@@ -380,11 +441,10 @@
 
   /* On a phone: one view at a time, picked in the bar at the bottom. */
   .docked { --dock: 3.6rem; --act-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 0.5rem); --chat-height: max(320px, calc(100dvh - 15rem - var(--dock))); padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 1.5rem); }
-  .docked .title { margin-bottom: 0.75rem; gap: 0.5rem; }
-  .docked .title h1 { font-size: 1.1rem; line-height: 1.35; }
-  .docked .title h1.clamped { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0; }
-  .more { font-size: 0.8rem; padding: 0.1rem 0; min-height: 0; }
-  .docked .quest { font-size: 0.9rem; margin-top: 0.25rem; }
+  .docked .title { align-items: flex-start; }
+  /* On a phone, centred just above the docked action box. */
+  .docked .latest { position: fixed; bottom: calc(var(--act-bottom) + 9.25rem); left: 50%; transform: translateX(-50%); float: none; margin: 0; }
+  .docked .premise { font-size: 1.02rem; }
   .docked .tileset-choice select { font-size: 16px; }
   .docked .layout:not(.view-map) .map-card:not(.fullscreen) { display: none; }
   .docked .layout:not(.view-party) .world > :global(.party) { display: none; }
@@ -424,8 +484,19 @@
   /* While typing, the keyboard needs the room; the bar comes back after. */
   :global(body:has(textarea:focus, input:focus)) .dock { display: none; }
   :global(body:has(textarea:focus, input:focus)) .docked { --act-bottom: 0.5rem; }
+  /* On a wide screen the game fills the window and never scrolls as a page: the map
+     and party scroll in their column, and the story in its own, with the action box
+     always at the bottom of it. */
   @media (min-width: 960px) {
-    .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
-    .world { display: flex; flex-direction: column; gap: 1rem; min-width: 0; position: sticky; top: 1rem; }
+    .game { height: calc(100dvh - var(--bar-height, 3.4rem)); display: flex; flex-direction: column; padding-top: 1rem; padding-bottom: 1rem; }
+    .title { flex: none; }
+    .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: stretch; }
+    .world { display: flex; flex-direction: column; gap: 1rem; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding-right: 0.25rem; }
+    .world > * { flex: none; }
+    .play { min-height: 0; gap: 0.75rem; }
+    .play > :global(*) { flex: none; }
+    .story-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius); scrollbar-gutter: stable; }
+    .chat-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; --chat-height: 100%; }
+    .play :global(.box) { position: static; box-shadow: none; }
   }
 </style>

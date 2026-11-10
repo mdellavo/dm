@@ -17,6 +17,16 @@
     if (thinking !== null) awaited = thinking;
   });
 
+  // Only the latest few rounds are told in full; earlier ones fold down to their
+  // one-line summary, so the latest is never far. Any can be opened again, or all.
+  const RECENT = 3;
+  let wholeStory = $state(false);
+  let unfolded = $state<Set<number>>(new Set());
+  const hidden = $derived(Math.max(0, rounds.length - RECENT));
+  const folded = (index: number, round: PlayedRound) => !wholeStory && index < hidden && !unfolded.has(round.round);
+  const heading = (round: PlayedRound) => (round.round === 0 ? "The story begins" : `Round ${round.round + 1}`);
+  const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
   // Long lists of rolls are cut to the first few, with a button for the rest.
   const FIRST_ROLLS = 6;
   let opened = $state<Set<number>>(new Set());
@@ -58,11 +68,24 @@
 </script>
 
 <div class="story card" bind:this={story}>
-  {#each rounds as round (round.round)}
+  {#if hidden > 0}
+    <button class="quiet whole" aria-expanded={wholeStory} onclick={() => ((wholeStory = !wholeStory), (unfolded = new Set()))}>
+      {wholeStory ? "Fold the earlier rounds" : `Show the whole story (${hidden} earlier ${hidden === 1 ? "round" : "rounds"})`}
+    </button>
+  {/if}
+  {#each rounds as round, index (round.round)}
     {@const live = round.round === awaited}
     {@const times = timing(round.rolls.slice(0, FIRST_ROLLS))}
+    {#if folded(index, round)}
+      <section class="round recap">
+        <button class="unfold" aria-expanded="false" onclick={() => (unfolded = new Set(unfolded).add(round.round))}>
+          <span class="when">{heading(round)}</span>
+          <span class="what">{sentence(round.summary)}</span>
+        </button>
+      </section>
+    {:else}
     <section class="round">
-      <h2>{round.round === 0 ? "The story begins" : `Round ${round.round + 1}`}</h2>
+      <h2>{heading(round)}</h2>
       {#if round.actions.some((action) => action.user_id !== "system")}
         <ul class="actions">
           {#each round.actions.filter((action) => action.user_id !== "system") as action, index (index)}
@@ -84,6 +107,7 @@
       {/if}
       <div class="narration" class:after-dice={live && round.rolls.length > 0} style:--after="{times.done}ms">{@html narration(round.narration)}</div>
     </section>
+    {/if}
   {:else}
     {#if thinking === null}<p class="muted">The story hasn't begun.</p>{/if}
   {/each}
@@ -100,6 +124,13 @@
 <style>
   .story { padding: 1.25rem 1.4rem; }
   .round { scroll-margin-top: 0.75rem; }
+  .whole { font-size: 0.82rem; padding: 0 0 0.75rem; min-height: 0; }
+  /* A folded round: one line, its summary, opened with a click. */
+  .round.recap + .round.recap { border-top: 0; margin-top: 0.15rem; padding-top: 0; }
+  .unfold { width: 100%; display: grid; grid-template-columns: 8.75rem minmax(0, 1fr); gap: 0.75rem; align-items: baseline; text-align: left; border: 0; background: none; padding: 0.3rem 0; min-height: 0; color: var(--muted); }
+  .unfold:hover .what { color: var(--text); }
+  .unfold .when { flex: none; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); opacity: 0.75; }
+  .unfold .what { font-family: var(--serif); font-size: 0.98rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Room for the docked action box when the end comes into view. */
   .story > div:last-child { scroll-margin-bottom: 11rem; }
   .round + .round { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }

@@ -6,7 +6,8 @@
   import { blocked, needsInstall, serverKey, supported, turnOnDevice } from "../lib/push";
   import type { GameView } from "../lib/types";
 
-  let { game }: { game: GameView } = $props();
+  // `compact`: just the bell, for a crowded header. The label stays for screen readers.
+  let { game, compact = false }: { game: GameView; compact?: boolean } = $props();
   let available = $state(false);
   let busy = $state(false);
   let note = $state<string | null>(null);
@@ -49,9 +50,9 @@
 
 {#if available}
   <div class="notify">
-    <button class="quiet" aria-pressed={on} disabled={busy} onclick={toggle} title={on ? "Stop notifications for this game" : "Get a notification when a round is played"}>
+    <button class="quiet" class:compact aria-pressed={on} disabled={busy} onclick={toggle} title={on ? "Stop notifications for this game" : "Get a notification when a round is played"}>
       <span aria-hidden="true">{on ? "🔔" : "🔕"}</span>
-      <span class="label">{on ? "Notifying" : "Notify me"}</span>
+      <span class="label" class:sr-only={compact}>{on ? "Notifying" : "Notify me"}</span>
     </button>
     {#if note}
       <div class="note" role="status">
@@ -65,6 +66,7 @@
 <style>
   .notify { position: relative; }
   button[aria-pressed="true"] { color: var(--accent); }
+  .compact { font-size: 1.05rem; padding: 0.3em 0.45em; }
   .note {
     position: absolute;
     right: 0;

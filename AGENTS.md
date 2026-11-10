@@ -52,6 +52,14 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
       it, and a hidden-overflow box can still be scrolled by a drag.
   - HTML is laid over the map for text, and `MapGrid.svelte` is the fallback without
     WebGL2.
+  - **Wide screens:** from 960px the game fills the window and never scrolls as a
+    page. The map column and the story column scroll on their own, and the action
+    box sits at the bottom of the story's column. `App.svelte` passes the top bar's
+    height down as `--bar-height` for this.
+  - **The story** shows the latest three rounds in full. Earlier ones fold to their
+    one-line summary until opened. A "Latest" button appears after scrolling back.
+  - **The header** is one line. Rarer actions (inviting, ending the game) live in
+    `GameMenu.svelte`.
   - **Phones:** below 960px, `Game.svelte` shows one view at a time (`view`: story,
     map, chat, party), picked in a bar at the bottom.
     - Story and chat stay mounted and are hidden with `hidden`, so switching doesn't
