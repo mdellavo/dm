@@ -48,6 +48,8 @@ resource "aws_instance" "server" {
     region              = var.region
     bucket              = aws_s3_bucket.data.bucket
     api_key_parameter   = aws_ssm_parameter.anthropic_api_key.name
+    google_client_id    = var.google_client_id
+    google_secret_param = aws_ssm_parameter.google_client_secret.name
     mail_from           = "${var.mail_from_name} <${local.mail_from_address}>"
     model               = var.model
     cost_limit_usd      = var.cost_limit_usd

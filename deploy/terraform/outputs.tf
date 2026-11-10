@@ -34,3 +34,8 @@ output "name_servers" {
   description = "If create_zone is true: point the domain's registrar at these."
   value       = var.create_zone ? aws_route53_zone.this[0].name_servers : []
 }
+
+output "google_secret_parameter" {
+  description = "For signing in with Google: put the OAuth client's secret here (see secrets.tf)."
+  value       = aws_ssm_parameter.google_client_secret.name
+}

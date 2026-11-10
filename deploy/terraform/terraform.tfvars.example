@@ -12,6 +12,9 @@ region      = "us-east-1"
 # While SES is in its sandbox, the addresses it may send to (each gets a link to click):
 # verified_recipients = ["you@example.com"]
 
+# To sign in with Google, the OAuth client's ID. Its secret goes in Parameter Store:
+# google_client_id = "1234-abc.apps.googleusercontent.com"
+
 # acme_email     = "you@example.com"
 # instance_type  = "t3a.micro"
 # cost_limit_usd = 10

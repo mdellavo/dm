@@ -115,3 +115,9 @@ variable "verified_recipients" {
   type        = list(string)
   default     = []
 }
+
+variable "google_client_id" {
+  description = "DM_GOOGLE_CLIENT_ID: the client ID of a Google OAuth client (Web application) whose authorized redirect URI is https://<domain_name>/api/auth/google/callback. Its secret goes in Parameter Store (see secrets.tf). Empty for no Google sign-in."
+  type        = string
+  default     = ""
+}

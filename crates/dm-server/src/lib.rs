@@ -1,4 +1,4 @@
-//! The web app's backend: email sign-in (`auth`), games and their rounds (`api`,
+//! The web app's backend: signing in by email (`auth`) or Google (`google`), games and their rounds (`api`,
 //! `store`, `play`), pushing what happens to players (`hub`), and keeping abuse and
 //! spend down (`limits`, and the budgets in `play`).
 
@@ -7,6 +7,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod google;
 pub mod hub;
 pub mod limits;
 pub mod mail;
@@ -67,6 +68,9 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/verify", post(auth::verify))
         .route("/auth/logout", post(auth::logout))
+        .route("/auth/methods", get(google::methods))
+        .route("/auth/google", get(google::start))
+        .route("/auth/google/callback", get(google::callback))
         .route("/me", get(auth::me).patch(auth::update_me))
         .route("/prompts", get(api::prompts))
         .route("/games", get(api::list_games).post(api::create_game))

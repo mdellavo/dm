@@ -177,7 +177,9 @@ Then open <http://localhost:5173>.
 ## How a game works
 
 1. **Sign in.** Enter your email to get a link and a 6-digit code. Either works once,
-   for 15 minutes. The first time, you pick a display name. Sessions last 30 days.
+   for 15 minutes. Or, if the server has it set up, continue with Google. Either way
+   signs in to the same account for that address. The first time, you pick a display
+   name (Google's sign-in fills in your first name). Sessions last 30 days.
 2. **Start a game.** Pick a beginning from the library (`prompts/`) or write your own
    premise, and choose a default tileset. The game starts in a lobby.
 3. **Gather the party** (up to 6 players), in any of three ways:
@@ -224,6 +226,7 @@ crates/
   dm-cli/       the `dm` binary: play in the terminal
   dm-server/    the backend
     auth.rs       email sign-in and sessions
+    google.rs     signing in with Google (OpenID Connect, run on the server)
     api.rs        game routes
     store.rs      SQL for games, members, actions, rounds, invites, requests, chat
     play.rs       the round scheduler (Tables)
@@ -304,8 +307,29 @@ The server reads its settings from the environment.
 | `DM_TRUST_PROXY` | off | Set to `true` behind a proxy on the same machine (Caddy, deployed). The client's address for per-IP limits is then the last one in `X-Forwarded-For`. |
 | `DM_MAIL` | `log` | Where email goes: `log` writes it to the log, and `ses` sends it through Amazon SES, using the environment's AWS credentials and `AWS_REGION`. |
 | `DM_MAIL_FROM` | none | Who email is from, like `Dungeon Master <noreply@example.com>`. Needed with `DM_MAIL=ses`. |
+| `DM_GOOGLE_CLIENT_ID`, `DM_GOOGLE_CLIENT_SECRET` | none | Turn on signing in with Google. Both are needed; see [Signing in with Google](#signing-in-with-google). |
 
 `RUST_LOG` controls log verbosity. The default is `info,tower_http=warn`.
+
+### Signing in with Google
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
+   set up the OAuth consent screen (external, with the `openid`, `email` and
+   `profile` scopes), then create an **OAuth client ID** of type **Web
+   application**.
+2. Add `<DM_PUBLIC_URL>/api/auth/google/callback` as an authorized redirect URI:
+   `https://dm.example.com/api/auth/google/callback` deployed, and
+   `http://localhost:5173/api/auth/google/callback` for `./dev.sh`. No JavaScript
+   origins are needed.
+3. Set `DM_GOOGLE_CLIENT_ID` and `DM_GOOGLE_CLIENT_SECRET`. The sign-in page then
+   shows **Continue with Google**. Deployed, see
+   [deploy/README.md](deploy/README.md#signing-in-with-google).
+
+The whole flow runs on the server: the browser goes to Google and back to the
+callback, which exchanges the code for an ID token (with PKCE and the client
+secret) and checks its issuer, audience, expiry and nonce. The page loads nothing
+from Google, so the Content Security Policy is unchanged. Only verified addresses
+sign in, to the account with that address, made if it's new.
 
 ## API
 
@@ -320,6 +344,8 @@ sent with an `Origin` other than `DM_PUBLIC_URL` are refused.
 | `POST /auth/login {email}` | Sends a link and a code. Answers the same whether or not the address has an account. At most 5 an hour per address. |
 | `POST /auth/verify {token}` or `{email, code}` | Sets the session cookie. Five wrong codes use up the sign-in. |
 | `POST /auth/logout` | |
+| `GET /auth/methods` | `{email, google}`: which ways of signing in are on. |
+| `GET /auth/google?next=/path` | Not JSON: the browser goes here, and is sent to Google. Google sends it back to `GET /auth/google/callback`, which sets the session cookie and goes on to `next`, or to `/login?error=...` if it failed. |
 | `GET /me`, `PATCH /me {display_name}` | A display name is needed before making or joining a game. |
 
 **Games**

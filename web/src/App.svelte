@@ -34,7 +34,7 @@
   {:else if !session.loaded}
     <div class="page narrow muted">Loading…</div>
   {:else if route.name === "login"}
-    <Verify token={route.token} />
+    <Verify token={route.token} error={route.error} />
   {:else if !session.user}
     <SignIn />
   {:else if !session.user.display_name}

@@ -29,6 +29,9 @@ async fn main() -> Result<()> {
             None
         }
     };
+    if config.google.is_some() {
+        info!("signing in with Google is on");
+    }
     let db = Database::open(&config.database)?;
     let listen = config.listen;
     let mailer: Arc<dyn Mailer> = match config.mail.as_str() {

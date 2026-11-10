@@ -37,14 +37,40 @@ pub struct Config {
     /// Whether a proxy on this machine (Caddy) is in front, so the client's address is
     /// the last one in `X-Forwarded-For`.
     pub trust_proxy: bool,
+    /// Signing in with Google, if it's set up.
+    pub google: Option<GoogleConfig>,
+}
+
+/// An OAuth client from Google Cloud Console ("Web application"), with
+/// `<public_url>/api/auth/google/callback` as an authorized redirect URI.
+#[derive(Debug, Clone)]
+pub struct GoogleConfig {
+    pub client_id: String,
+    pub client_secret: String,
+    /// Where players are sent to sign in. Changed only by tests.
+    pub auth_url: String,
+    /// Where sign-in codes are exchanged for ID tokens. Changed only by tests.
+    pub token_url: String,
+}
+
+impl GoogleConfig {
+    pub fn new(client_id: String, client_secret: String) -> Self {
+        Self {
+            client_id,
+            client_secret,
+            auth_url: "https://accounts.google.com/o/oauth2/v2/auth".to_string(),
+            token_url: "https://oauth2.googleapis.com/token".to_string(),
+        }
+    }
 }
 
 impl Config {
     /// Reads `DM_LISTEN`, `DM_DATABASE`, `DM_PUBLIC_URL`, `DM_MODEL`,
     /// `DM_COST_LIMIT_USD`, `DM_GAME_COST_LIMIT_USD`, `DM_USER_DAILY_COST_USD`,
     /// `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`, `DM_MAX_GAMES_PER_USER`,
-    /// `DM_WEB_DIR`, `DM_PROMPTS_DIR`, `DM_MAIL`, `DM_MAIL_FROM`, and `DM_TRUST_PROXY`,
-    /// each with a default fit for development.
+    /// `DM_WEB_DIR`, `DM_PROMPTS_DIR`, `DM_MAIL`, `DM_MAIL_FROM`, `DM_TRUST_PROXY`,
+    /// `DM_GOOGLE_CLIENT_ID` and `DM_GOOGLE_CLIENT_SECRET`, each with a default fit for
+    /// development.
     pub fn from_env() -> Result<Self> {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
         let listen: SocketAddr = var("DM_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".to_string()).parse().context("DM_LISTEN isn't an address like 127.0.0.1:8080")?;
@@ -56,6 +82,15 @@ impl Config {
                 None => default,
             };
             Ok(amount.filter(|amount| *amount > 0.0))
+        };
+        let google = match (var("DM_GOOGLE_CLIENT_ID"), var("DM_GOOGLE_CLIENT_SECRET")) {
+            (Some(id), Some(secret)) => Some(GoogleConfig::new(id, secret)),
+            (None, None) => None,
+            // Not fatal: the secret may just not be in Parameter Store yet.
+            _ => {
+                tracing::warn!("Google sign-in needs both DM_GOOGLE_CLIENT_ID and DM_GOOGLE_CLIENT_SECRET, so it's off");
+                None
+            }
         };
         Ok(Self {
             listen,
@@ -73,6 +108,7 @@ impl Config {
             mail: var("DM_MAIL").unwrap_or_else(|| "log".to_string()),
             mail_from: var("DM_MAIL_FROM"),
             trust_proxy: matches!(var("DM_TRUST_PROXY").as_deref(), Some("1" | "true" | "yes")),
+            google,
         })
     }
 

@@ -135,6 +135,15 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     name must not be cached long.
   - `cargo test -p dm-server --features embed` tests the embedded server against the
     real build.
+- **Google sign-in** (`google.rs`) runs entirely on the server: the browser is
+  redirected to Google and back. Don't switch to Google's JavaScript button, which
+  would need the CSP opened to Google.
+  - The flow's state, nonce and PKCE verifier live in a short-lived cookie,
+    `__Host-dm_google` over HTTPS. It's checked and cleared on the callback.
+  - The callback ends in a redirect: to `next`, which must pass `safe_next`, or to
+    `/login?error=...` with a message for players.
+  - Tests fake Google's token endpoint (`fake_google` in `tests/api.rs`). Each code
+    is the claims the ID token should carry.
 - **Content Security Policy** (`lib.rs`): scripts, styles, images and connections only
   from this site, plus inline styles and `data:` images. A frontend change that loads
   anything from elsewhere will be blocked. Check the browser console after UI changes.

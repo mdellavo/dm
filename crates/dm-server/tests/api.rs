@@ -88,6 +88,7 @@ async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
         mail: "log".to_string(),
         mail_from: None,
         trust_proxy: false,
+        google: None,
     };
     adjust(&mut config);
     std::fs::create_dir_all(&web_dir).unwrap();
@@ -595,4 +596,156 @@ async fn shutting_down_ends_event_streams() {
     alice.post(&format!("/api/games/{slug}/go"), json!({})).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(server.claude.lock().unwrap().len(), after_opening);
+}
+
+// Signing in with Google, against a fake token endpoint. The fake treats each code as
+// the ID token's claims (base64url JSON), so a test decides what "Google" says.
+
+const GOOGLE_CLIENT: &str = "client-1.apps.googleusercontent.com";
+
+async fn fake_google() -> (dm_server::config::GoogleConfig, Seen) {
+    use base64::Engine;
+    async fn token(State(seen): State<Seen>, axum::Form(form): axum::Form<std::collections::HashMap<String, String>>) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        let code = form.get("code").cloned().unwrap_or_default();
+        seen.lock().unwrap().push(json!(form));
+        if code == "refused" {
+            return (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid_grant"}))).into_response();
+        }
+        let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
+        Json(json!({"access_token": "unused", "id_token": format!("{header}.{code}.signature")})).into_response()
+    }
+    let seen: Seen = Arc::default();
+    let app = Router::new().route("/token", post(token)).with_state(Arc::clone(&seen));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut google = dm_server::config::GoogleConfig::new(GOOGLE_CLIENT.to_string(), "google-secret".to_string());
+    google.auth_url = "https://accounts.example/auth".to_string();
+    google.token_url = format!("http://127.0.0.1:{port}/token");
+    (google, seen)
+}
+
+async fn serve_with_google() -> (Server, Seen) {
+    let (google, seen) = fake_google().await;
+    (serve_with(move |config| config.google = Some(google)).await, seen)
+}
+
+/// What came back from the callback: where it sends the browser, and the cookies it set.
+struct Landed {
+    location: String,
+    cookies: Vec<String>,
+    /// The PKCE challenge sent to Google at the start.
+    challenge: String,
+}
+
+impl Landed {
+    fn session(&self) -> Option<&str> {
+        self.cookies.iter().find(|cookie| cookie.starts_with("dm_session=")).map(|cookie| cookie.split(';').next().unwrap())
+    }
+}
+
+/// Starts a Google sign-in as a browser would, then comes back from "Google" with an
+/// ID token whose claims `adjust` may change, and the callback query `query` makes.
+async fn sign_in_with_google(server: &Server, next: &str, adjust: impl FnOnce(&mut Value), query: impl FnOnce(&str, &str) -> String) -> Landed {
+    use base64::Engine;
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let start = reqwest::Url::parse_with_params(&format!("{}/api/auth/google", server.base), [("next", next)]).unwrap();
+    let started = http.get(start).send().await.unwrap();
+    assert_eq!(started.status(), StatusCode::SEE_OTHER);
+    let to_google = reqwest::Url::parse(started.headers()["location"].to_str().unwrap()).unwrap();
+    assert!(to_google.as_str().starts_with("https://accounts.example/auth?"));
+    let asked: std::collections::HashMap<String, String> = to_google.query_pairs().into_owned().collect();
+    assert_eq!(asked["client_id"], GOOGLE_CLIENT);
+    assert_eq!(asked["redirect_uri"], format!("{}/api/auth/google/callback", server.base));
+    assert_eq!((asked["scope"].as_str(), asked["code_challenge_method"].as_str()), ("openid email profile", "S256"));
+    let flow_cookie = started.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    assert!(flow_cookie.starts_with("dm_google="), "{flow_cookie}");
+
+    let mut claims = json!({
+        "iss": "https://accounts.google.com", "aud": GOOGLE_CLIENT, "exp": 4_000_000_000i64, "nonce": asked["nonce"],
+        "email": "carol@example.com", "email_verified": true, "given_name": "Carol", "name": "Carol Danvers",
+    });
+    adjust(&mut claims);
+    let code = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+    let back = http
+        .get(format!("{}/api/auth/google/callback?{}", server.base, query(&code, &asked["state"])))
+        .header("cookie", flow_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(back.status(), StatusCode::SEE_OTHER);
+    let cookies = back.headers().get_all("set-cookie").iter().map(|value| value.to_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(cookies.iter().any(|cookie| cookie.starts_with("dm_google=;") && cookie.contains("Max-Age=0")), "the flow's cookie is used once: {cookies:?}");
+    Landed { location: back.headers()["location"].to_str().unwrap().to_string(), cookies, challenge: asked["code_challenge"].clone() }
+}
+
+fn usual(code: &str, state: &str) -> String {
+    format!("code={code}&state={state}")
+}
+
+#[tokio::test]
+async fn signs_in_with_google_to_the_account_with_that_address() {
+    use base64::Engine;
+    use sha2::Digest;
+    let (server, google) = serve_with_google().await;
+    let (_, methods) = sign_in(&server, "alice@example.com", Some("Alice"), false).await.get("/api/auth/methods").await;
+    assert_eq!(methods, json!({"email": true, "google": true}));
+
+    // Someone who signed in by email before: the same account, and their name stays.
+    let landed = sign_in_with_google(&server, "/g/some-game?invite=abc", |claims| claims["email"] = json!("Alice@Example.com"), usual).await;
+    assert_eq!(landed.location, "/g/some-game?invite=abc", "back to where sign-in started");
+    let alice = Player { http: reqwest::Client::new(), base: server.base.clone(), cookie: landed.session().unwrap().to_string() };
+    let (status, me) = alice.get("/api/me").await;
+    assert_eq!((status, me["email"].as_str(), me["display_name"].as_str()), (StatusCode::OK, Some("alice@example.com"), Some("Alice")));
+    assert!(landed.cookies.iter().any(|cookie| cookie.starts_with("dm_session=") && cookie.contains("HttpOnly")));
+
+    // The code was exchanged with the client secret and the PKCE verifier.
+    let exchanged = google.lock().unwrap().last().unwrap().clone();
+    assert_eq!((exchanged["client_secret"].as_str(), exchanged["grant_type"].as_str()), (Some("google-secret"), Some("authorization_code")));
+    let verifier = exchanged["code_verifier"].as_str().unwrap();
+    assert_eq!(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier)), landed.challenge);
+
+    // Someone new: an account, named from Google. Nowhere safe to go back to: home.
+    let landed = sign_in_with_google(&server, "//evil.example", |_| {}, usual).await;
+    assert_eq!(landed.location, "/");
+    let carol = Player { http: reqwest::Client::new(), base: server.base.clone(), cookie: landed.session().unwrap().to_string() };
+    let (_, me) = carol.get("/api/me").await;
+    assert_eq!((me["email"].as_str(), me["display_name"].as_str()), (Some("carol@example.com"), Some("Carol")));
+}
+
+#[tokio::test]
+async fn refuses_google_sign_ins_that_dont_check_out() {
+    let (server, _) = serve_with_google().await;
+    let refused = |landed: Landed, why: &str| {
+        assert!(landed.location.starts_with("/login?error="), "{why}: {}", landed.location);
+        assert_eq!(landed.session(), None, "{why}: no session");
+        landed.location
+    };
+    refused(sign_in_with_google(&server, "/", |_| {}, |code, _| format!("code={code}&state=forged")).await, "another sign-in's state");
+    refused(sign_in_with_google(&server, "/", |claims| claims["nonce"] = json!("replayed"), usual).await, "another sign-in's nonce");
+    refused(sign_in_with_google(&server, "/", |claims| claims["aud"] = json!("someone-else"), usual).await, "a token for another app");
+    refused(sign_in_with_google(&server, "/", |claims| claims["iss"] = json!("https://evil.example"), usual).await, "a token from elsewhere");
+    refused(sign_in_with_google(&server, "/", |claims| claims["exp"] = json!(1), usual).await, "an expired token");
+    refused(sign_in_with_google(&server, "/", |_| {}, |_, state| format!("code=refused&state={state}")).await, "Google refused the code");
+    let unverified = refused(sign_in_with_google(&server, "/", |claims| claims["email_verified"] = json!(false), usual).await, "unverified");
+    assert!(unverified.contains("verified"), "says why: {unverified}");
+    let cancelled = refused(sign_in_with_google(&server, "/", |_| {}, |_, state| format!("error=access_denied&state={state}")).await, "cancelled");
+    assert!(cancelled.contains("cancelled"), "{cancelled}");
+
+    // Coming back without the cookie from the start, as a forged link would.
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let forged = http.get(format!("{}/api/auth/google/callback?code=abc&state=abc", server.base)).send().await.unwrap();
+    assert_eq!(forged.status(), StatusCode::SEE_OTHER);
+    assert!(forged.headers()["location"].to_str().unwrap().starts_with("/login?error="));
+    assert!(!forged.headers().get_all("set-cookie").iter().any(|cookie| cookie.to_str().unwrap().starts_with("dm_session=")));
+}
+
+#[tokio::test]
+async fn offers_google_only_when_its_set_up() {
+    let server = serve().await;
+    let (status, methods) = sign_in(&server, "dave@example.com", None, false).await.get("/api/auth/methods").await;
+    assert_eq!((status, methods), (StatusCode::OK, json!({"email": true, "google": false})));
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    assert_eq!(http.get(format!("{}/api/auth/google", server.base)).send().await.unwrap().status(), StatusCode::NOT_FOUND);
 }

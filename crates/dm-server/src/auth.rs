@@ -1,4 +1,4 @@
-//! Signing in by email. Asking to sign in sends a link and a six-digit code; either
+//! Signing in by email (and, in `google`, with Google). Asking to sign in sends a link and a six-digit code; either
 //! one finishes it, once, within 15 minutes, and starts a 30-day session kept in an
 //! HttpOnly cookie. There are no passwords, and an account is made the first time an
 //! address signs in.
@@ -171,9 +171,22 @@ pub async fn verify(State(state): State<AppState>, ClientIp(ip): ClientIp, Json(
     };
     let email = email.ok_or_else(|| ApiError::BadRequest("That sign-in link or code isn't valid any more. Ask for a new one.".to_string()))?;
 
+    let (user, cookie) = start_session(&state, &email, None)?;
+    Ok(([(SET_COOKIE, cookie)], Json(user)).into_response())
+}
+
+/// Signs `email` in, making their account if it's new, and returns the cookie that
+/// carries the session. `name` becomes their display name if they don't have one yet
+/// and it's a valid one.
+pub(crate) fn start_session(state: &AppState, email: &str, name: Option<&str>) -> ApiResult<(User, HeaderValue)> {
+    let now = now_ms();
     let session = secret::token();
+    let name = name.and_then(clean_name);
     let user = state.db.with(|connection| {
         connection.execute("INSERT INTO users (email, created_at) VALUES (?1, ?2) ON CONFLICT (email) DO NOTHING", params![email, now])?;
+        if let Some(name) = &name {
+            connection.execute("UPDATE users SET display_name = ?1 WHERE email = ?2 AND display_name IS NULL", params![name, email])?;
+        }
         let user = connection.query_row("SELECT id, email, display_name FROM users WHERE email = ?1", params![email], |row| {
             Ok(User { id: row.get(0)?, email: row.get(1)?, display_name: row.get(2)? })
         })?;
@@ -188,7 +201,7 @@ pub async fn verify(State(state): State<AppState>, ClientIp(ip): ClientIp, Json(
         SESSION_TTL_MS / 1000,
         if state.config.https() { "; Secure" } else { "" }
     );
-    Ok(([(SET_COOKIE, HeaderValue::from_str(&cookie).map_err(anyhow::Error::from)?)], Json(user)).into_response())
+    Ok((user, HeaderValue::from_str(&cookie).map_err(anyhow::Error::from)?))
 }
 
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
@@ -210,12 +223,17 @@ pub struct UpdateMe {
 
 /// Sets the display name. Games already joined keep the name the player joined with.
 pub async fn update_me(State(state): State<AppState>, user: User, Json(update): Json<UpdateMe>) -> ApiResult<Json<User>> {
-    let name = update.display_name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS || name.chars().any(char::is_control) {
-        return Err(ApiError::BadRequest(format!("A display name is 1 to {MAX_NAME_CHARS} characters.")));
-    }
+    let name = clean_name(&update.display_name).ok_or_else(|| ApiError::BadRequest(format!("A display name is 1 to {MAX_NAME_CHARS} characters.")))?;
     state.db.with(|connection| connection.execute("UPDATE users SET display_name = ?1 WHERE id = ?2", params![name, user.id]))?;
     Ok(Json(User { display_name: Some(name), ..user }))
+}
+
+/// A display name with its spaces tidied, or `None` if it's empty, too long, or has
+/// control characters.
+fn clean_name(name: &str) -> Option<String> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let valid = !name.is_empty() && name.chars().count() <= MAX_NAME_CHARS && !name.chars().any(char::is_control);
+    valid.then_some(name)
 }
 
 /// Lowercased and trimmed, or `None` if it can't be an address.

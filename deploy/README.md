@@ -20,11 +20,11 @@ What Terraform (`deploy/terraform`) makes:
 | | |
 | --- | --- |
 | **EC2** | One instance with an Elastic IP, encrypted gp3 disk, IMDSv2 only, and standard CPU credits, so a busy spell slows it down rather than billing extra. Only ports 80 and 443 are open. |
-| **IAM** | An instance role that can: read releases from the bucket; read and write backups; send email from `noreply@<domain>` only; read the API key parameter; and use SSM, for a shell and for deploys. No access keys anywhere. |
+| **IAM** | An instance role that can: read releases from the bucket; read and write backups; send email from `noreply@<domain>` only; read the API key and Google client secret parameters; and use SSM, for a shell and for deploys. No access keys anywhere. |
 | **S3** | One private, encrypted, versioned bucket. `releases/` expires after 90 days, and old backup versions after 30. |
 | **SES** | The domain as a sending identity with DKIM, a `mail.<domain>` MAIL FROM with SPF, and a DMARC record. |
 | **Route 53** | The `A` record for the domain, and the email records. It can create the hosted zone or use one you have. |
-| **SSM Parameter Store** | `/dm/anthropic-api-key`, a SecureString you fill in yourself, so the key never passes through Terraform. |
+| **SSM Parameter Store** | `/dm/anthropic-api-key` and `/dm/google-client-secret`, SecureStrings you fill in yourself, so secrets never pass through Terraform. |
 
 On first boot, the instance:
 - installs Caddy and Litestream (pinned versions, checked against their published
@@ -116,7 +116,7 @@ running, Node, and a domain.
 | A shell on the server | `aws ssm start-session --target $(terraform -chdir=deploy/terraform output -raw instance_id)` (needs the Session Manager plugin) |
 | Logs | See [Logs](#logs) |
 | Change a setting | Edit `/etc/dm/dm.env` on the server, then `systemctl restart dm` |
-| Rotate the API key | `put-parameter` again, then `systemctl restart dm` |
+| Rotate the API key or Google's client secret | `put-parameter` again, then `systemctl restart dm` |
 | Update the OS | Security updates install themselves (Ubuntu's unattended upgrades). For the rest: `sudo apt update && sudo apt upgrade` |
 | Read the game logs | `GET /api/games/{slug}/log` as the game's owner |
 
@@ -160,6 +160,39 @@ aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" \
 **Game logs** are a different thing: they record how Claude played each round (the
 prompt, every tool call and the cost). A game's owner can read them in the browser at
 `https://<domain>/api/games/<slug>/log`.
+
+## Signing in with Google
+
+This is optional: email sign-in works without it.
+
+1. **Make an OAuth client** in Google Cloud Console, as in the main README's
+   [Signing in with Google](../README.md#signing-in-with-google), with
+   `https://<domain_name>/api/auth/google/callback` as its redirect URI.
+2. **Give Terraform the client ID** in `terraform.tfvars`, then apply:
+   ```sh
+   google_client_id = "1234-abc.apps.googleusercontent.com"
+   ```
+3. **Put the client secret in Parameter Store**, like the API key:
+   ```sh
+   aws ssm put-parameter --overwrite --type SecureString \
+     --name "$(terraform output -raw google_secret_parameter)" --value 'GOCSPX-...'
+   ```
+4. **Deploy** a release that has Google sign-in (`deploy/deploy.sh`).
+
+A server made after step 2 is already set up. A server made before it isn't, because
+the first-boot script only runs once. Either replace it (`terraform apply
+-replace=aws_instance.server`, which restores the database from its backup), or run
+this in a shell on it:
+
+```sh
+echo 'DM_GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com' | sudo tee -a /etc/dm/dm.env
+sudo tee -a /usr/local/bin/dm-secrets >/dev/null <<'SCRIPT'
+google=$(/snap/bin/aws ssm get-parameter --region us-east-1 --name /dm/google-client-secret --with-decryption --query Parameter.Value --output text 2>/dev/null || true)
+if [ -n "$google" ] && [ "$google" != unset ]; then printf 'DM_GOOGLE_CLIENT_SECRET=%s\n' "$google" >> /run/dm/secrets.env; fi
+SCRIPT
+sudo systemctl restart dm
+sudo journalctl -u dm -n 20 | grep -i google   # should say "signing in with Google is on"
+```
 
 ## Backups and recovery
 
