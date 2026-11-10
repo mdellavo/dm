@@ -32,7 +32,8 @@ Svelte frontend.
 
 ## Status and milestones
 
-All eight milestones are done.
+Milestones 1 to 8 are done, and Google sign-in has been added since (`0579f26`).
+Milestones 9 to 14 are planned, roughly in order.
 
 | # | Milestone | Status | What it covers |
 | --- | --- | --- | --- |
@@ -44,10 +45,17 @@ All eight milestones are done.
 | 6 | Party chat and presence | ✅ `e8528e5` | Out-of-character chat, kept from the DM, in tabs with unread counts, plus a "who's here" strip. |
 | 7 | Prompt library and tilesets | ✅ `dde4c48` | Eight starting prompts, 1-Bit and Roguelike tilesets, and per-player tileset switching. |
 | 8 | Hardening and deployment | ✅ `534fd48`, `331d3ea` | Email through SES; deployment to EC2 with Terraform (SES, S3, Route 53, Litestream backups, `deploy/deploy.sh`); per-IP and per-user rate limits; per-game and per-owner daily Claude budgets; the frontend and prompts built into a single binary; security headers; shutdown that waits for rounds in progress; and the long-polling fallback, checked in a browser. |
+| 9 | Operations | Planned | Knowing when it breaks. CI in GitHub Actions: tests, clippy, `svelte-check`, the web build and `terraform validate` on every push. SES bounce and complaint notifications through an SNS topic with an email subscription (`aws_ses_identity_notification_topic`); SES's suppression list already stops mail to those addresses, but nothing tells anyone, AWS reviewers may ask, and rising rates can get sending paused. CloudWatch alarms to the same topic: status-check auto-recovery, CPU credit balance, disk space, and an uptime check on `/health`. An alert as Claude spend nears the server-wide limit. A script that restores the latest Litestream backup somewhere temporary and checks it. |
+| 10 | Accounts and privacy | Planned | Deleting your account and exporting your data (email address, actions, chat). Short privacy and terms pages linked from sign-in, which Google's consent screen needs before it can be published. Passkeys alongside email and Google. Seeing and revoking your sessions ("sign out everywhere"). |
+| 11 | Cheaper and faster rounds | Planned | A running recap of older rounds in place of the last five in full, so later rounds cost less than today's 7–8¢. A model per game, chosen by the owner, with an estimated cost per round. Streaming narration over the existing event stream (deferred until now for simplicity). A game's spend against its budget shown to the owner, and a paused game saying why and what to do. |
+| 12 | Richer play | Planned | Initiative and turns during fights, checked by the engine through `Change`. Fog of war: players see only tiles their characters have seen. ~~Every roll Claude makes shown as a dice result in the story~~ (done: each die drawn in HTML, tumbling as a round arrives). Full character sheets, with items the DM gives and players use or drop. |
+| 13 | Sharing and replay | Planned | Exporting a finished game's story as a shareable page or Markdown. Read-only spectator links. Stepping through the rounds to watch the map and party change. Saving your own premises to a personal library, and sharing them. |
+| 14 | Polish and reach | Planned | A mobile layout, with touch zoom and pan on the map. Accessibility: keyboard play, screen-reader text for map changes, contrast, and reduced motion. Playwright smoke tests for sign-in, making a game, acting and chat. The API's TypeScript types generated from the Rust types (`ts-rs`); they're written by hand for now. |
 
 ### Decisions made along the way
 
-- **Identity:** email sign-in by link or 6-digit code. There are no passwords.
+- **Identity:** email sign-in by link or 6-digit code, or Google, when it's set up.
+  There are no passwords. Both reach the same account for an address.
 - **Who approves join requests:** any member. The first decision stands.
 - **Narration:** a round is shown when it's complete, not streamed word by word. The
   page shows "The DM is thinking…" while Claude plays it.
@@ -57,15 +65,25 @@ All eight milestones are done.
   Nothing needs a low-latency path from client to server, so there are no WebSockets.
 - **Map rendering:** a small hand-written WebGL2 renderer, not PixiJS. The map is at
   most 24×16 tiles, so a library would mostly add weight.
+- **Google sign-in runs on the server,** by redirect, not with Google's JavaScript
+  button, so the page loads nothing from Google and the Content Security Policy stays
+  closed.
 
-### Ideas past milestone 8
+### Smaller enhancements
 
-- Generating the API's TypeScript types from the Rust types (`ts-rs`). They're written
-  by hand for now.
-- Passkeys alongside email sign-in.
+Not tied to a milestone:
+
 - Owners changing a game's default tileset after it's made.
-- Cheaper rounds. Later rounds cost about 7–8¢, because the prompt carries the last
-  five rounds in full and attacks and damage are rolled together.
+- Owner controls: removing a player, handing the game to someone else, renaming it.
+- Emailing a player when the party is waiting on them, which they can turn off. Needs
+  SES production access.
+- Pruning the event history of finished games, so the `events` table doesn't grow
+  forever.
+- Checking that a player's action can't rewrite the DM's rules. Actions only reach
+  Claude as player text, so this is a review and tests, not a new design.
+- Terraform state in S3 with locking (see `versions.tf`).
+- A staging server, like `staging.dm.quuux.org` on a t3a.nano, to try deploys on
+  first.
 
 ## Quick start
 
@@ -194,7 +212,9 @@ Then open <http://localhost:5173>.
 5. **Play rounds.** Each player says what their character does. A round plays as soon
    as everyone who has the game open has acted, or 60 seconds after the first action,
    or when someone presses **Play now**. In each round, Claude:
-   - rolls dice with `roll_dice`
+   - rolls dice with `roll_dice`. Every roll is shown in the story, die by die, with
+     what it was for. When a round you were waiting for arrives, its dice tumble and
+     land before the narration appears.
    - changes the world with `update_state`. Every change is checked, and a bad batch
      is refused as a whole.
    - ends with `end_round`, which carries the narration and a one-line summary.
@@ -398,7 +418,7 @@ client that reconnects gets everything it missed. Each event is sent as
 | `request_decided` | `id`, `name`, `approved`, `by` |
 | `action` | `round`, `action` |
 | `round_started` | `round` |
-| `round_played` | `round` (with narration, summary, rolls and actions), `state`, `game_over` |
+| `round_played` | `round` (with narration, summary, rolls and actions), `state`, `game_over`. Each roll is `{reason, dice, sides, faces, modifier, total}`; rounds played before faces were kept have none. |
 | `round_failed`, `paused` | `round`, `reason` |
 | `game_over` | `reason` |
 | `chat` | `message` |

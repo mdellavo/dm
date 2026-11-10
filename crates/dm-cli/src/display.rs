@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use dm_claude::usage::UsageSnapshot;
 use dm_engine::game::{Game, Player};
 use dm_engine::state::{Entity, GameState, Kind, TILES};
-use dm_engine::tools::Ending;
+use dm_engine::tools::{Ending, Roll};
 
 const RESET: &str = "\x1b[0m";
 const BOLD: &str = "\x1b[1m";
@@ -42,7 +42,7 @@ pub fn title(game: &Game, players: &[Player]) -> String {
 
 /// A round's story: its heading, the narration with names in bold, the goal, and
 /// the dice.
-pub fn round(round: u32, ending: &Ending, rolls: &[String], goal: &str) -> String {
+pub fn round(round: u32, ending: &Ending, rolls: &[Roll], goal: &str) -> String {
     let mut out = format!("\n{}\n\n{}\n", paint(BOLD, &format!("── Round {round} ──")), bold_names(ending.narration.trim()));
     if !goal.trim().is_empty() && !ending.game_over {
         out.push_str(&format!("\n{} {}\n", paint(BOLD, "Goal:"), goal.trim()));
@@ -50,7 +50,7 @@ pub fn round(round: u32, ending: &Ending, rolls: &[String], goal: &str) -> Strin
     if !rolls.is_empty() {
         out.push_str(&format!("\n{}\n", paint(BOLD, "Rolls")));
         for roll in rolls {
-            out.push_str(&format!("  🎲 {roll}\n"));
+            out.push_str(&format!("  🎲 {roll} {}\n", muted(&format!("({})", roll.detail()))));
         }
     }
     out

@@ -34,7 +34,7 @@ pub struct Dm<'a> {
 pub struct Outcome {
     pub ending: Ending,
     pub state: GameState,
-    pub rolls: Vec<String>,
+    pub rolls: Vec<dm_engine::tools::Roll>,
 }
 
 /// A round's outcome, and the record of how it came about, kept whether it worked.
@@ -228,7 +228,7 @@ mod tests {
         let alice = state.entity("alice").unwrap();
         assert_eq!((alice.x, alice.y), (3, 3));
         assert_eq!(rolls.len(), 1);
-        assert!(rolls[0].starts_with("Alice attacks the wolf: 1d20+2 → "), "{rolls:?}");
+        assert!(rolls[0].to_string().starts_with("Alice attacks the wolf: 1d20+2 → "), "{rolls:?}");
 
         let seen = seen.lock().unwrap();
         // Ending the round ends the conversation: no third request for a recap.

@@ -37,12 +37,22 @@ export interface Action {
   sent_at_ms: number;
 }
 
+/// One roll of the dice. Rounds played before each die's face was kept have no faces.
+export interface Roll {
+  reason: string;
+  dice: string;
+  sides: number;
+  faces: number[];
+  modifier: number;
+  total: number;
+}
+
 export interface PlayedRound {
   round: number;
   actions: Action[];
   narration: string;
   summary: string;
-  rolls: string[];
+  rolls: Roll[];
 }
 
 export interface Member {

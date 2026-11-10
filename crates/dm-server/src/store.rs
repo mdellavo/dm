@@ -3,6 +3,7 @@
 use anyhow::{Context, Result};
 use dm_engine::game::{self, Action, Player, Round};
 use dm_engine::state::GameState;
+use dm_engine::tools::Roll;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::Value;
@@ -62,7 +63,7 @@ pub struct PlayedRound {
     pub actions: Vec<Action>,
     pub narration: String,
     pub summary: String,
-    pub rolls: Vec<String>,
+    pub rolls: Vec<Roll>,
 }
 
 const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at, tileset";
@@ -311,9 +312,23 @@ pub fn rounds(db: &Database, game_id: i64) -> Result<Vec<PlayedRound>> {
     })?;
     rows.into_iter()
         .map(|(round, actions, narration, summary, rolls)| {
-            Ok(PlayedRound { round, actions: serde_json::from_str(&actions)?, narration, summary, rolls: serde_json::from_str(&rolls)? })
+            Ok(PlayedRound { round, actions: serde_json::from_str(&actions)?, narration, summary, rolls: read_rolls(&rolls)? })
         })
         .collect()
+}
+
+/// A round's rolls: objects now, or one-line text for rounds played before each
+/// die's face was kept. A line that can't be read is left out rather than losing
+/// the round.
+fn read_rolls(json: &str) -> Result<Vec<Roll>> {
+    let kept: Vec<Value> = serde_json::from_str(json)?;
+    Ok(kept
+        .into_iter()
+        .filter_map(|roll| match roll {
+            Value::String(line) => Roll::from_line(&line),
+            other => serde_json::from_value(other).ok(),
+        })
+        .collect())
 }
 
 /// Played rounds as the engine's prompt wants them.
@@ -616,6 +631,15 @@ mod tests {
             db.with(|connection| connection.execute("INSERT INTO users (id, email, created_at) VALUES (?1, ?2, 0)", params![id, format!("u{id}@x.com")])).unwrap();
         }
         db
+    }
+
+    #[test]
+    fn reads_rolls_old_and_new() {
+        let new = r#"{"reason":"Bob sneaks","dice":"1d20","sides":20,"faces":[7],"modifier":0,"total":7}"#;
+        let rolls = read_rolls(&format!(r#"["Alice attacks: 1d20+3 → 17", {new}, "unreadable"]"#)).unwrap();
+        assert_eq!(rolls.len(), 2, "the unreadable line is left out");
+        assert_eq!((rolls[0].reason.as_str(), rolls[0].total, rolls[0].faces.len()), ("Alice attacks", 17, 0));
+        assert_eq!((rolls[1].reason.as_str(), rolls[1].faces.as_slice()), ("Bob sneaks", &[7][..]));
     }
 
     #[test]

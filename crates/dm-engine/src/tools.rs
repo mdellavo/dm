@@ -1,9 +1,10 @@
 //! The tools Claude plays a round with: real dice, checked changes to the world, and
 //! the round's ending, which carries what the party is shown.
 
+use std::fmt;
 use std::sync::Mutex;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::state::{Change, GameState, TILES};
@@ -19,6 +20,50 @@ const MAX_ROLLS: usize = 30;
 const MAX_NARRATION_CHARS: usize = 3_000;
 const MAX_SUMMARY_CHARS: usize = 200;
 
+/// One roll of the dice, kept so the party can see it: what it was for, each die's
+/// face, and the total.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Roll {
+    /// What it was for, like "Alice attacks the wolf". May be empty.
+    pub reason: String,
+    /// As Claude asked for it, like `1d20+3`.
+    pub dice: String,
+    pub sides: u32,
+    /// Each die's face, in order. Empty for rolls kept before faces were.
+    #[serde(default)]
+    pub faces: Vec<u32>,
+    #[serde(default)]
+    pub modifier: i32,
+    pub total: i64,
+}
+
+impl Roll {
+    /// The faces and modifier, like "rolled 14, +3".
+    pub fn detail(&self) -> String {
+        let shown: Vec<String> = self.faces.iter().map(u32::to_string).collect();
+        match self.modifier {
+            0 => format!("rolled {}", shown.join(", ")),
+            modifier => format!("rolled {}, {modifier:+}", shown.join(", ")),
+        }
+    }
+
+    /// A roll from the one-line form rounds used to be kept in, like
+    /// "Alice attacks: 1d20+3 → 17". Its faces weren't kept, so there are none.
+    pub fn from_line(line: &str) -> Option<Self> {
+        let (rest, total) = line.rsplit_once(" → ")?;
+        let (reason, dice) = rest.rsplit_once(": ").unwrap_or(("", rest));
+        let (_, sides, modifier) = parse_dice(dice).ok()?;
+        Some(Self { reason: reason.to_string(), dice: dice.to_string(), sides, faces: Vec::new(), modifier, total: total.trim().parse().ok()? })
+    }
+}
+
+/// The one-line form: "Alice attacks: 1d20+3 → 17".
+impl fmt::Display for Roll {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.reason.is_empty() { write!(f, "{} → {}", self.dice, self.total) } else { write!(f, "{}: {} → {}", self.reason, self.dice, self.total) }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Ending {
     pub narration: String,
@@ -30,7 +75,7 @@ pub struct Ending {
 /// One round's tools, holding the world as Claude changes it.
 pub struct RoundTools {
     pub state: Mutex<GameState>,
-    pub rolls: Mutex<Vec<String>>,
+    pub rolls: Mutex<Vec<Roll>>,
     pub ending: Mutex<Option<Ending>>,
     /// Every call in order, with what it was given and what it said back, for the
     /// game log.
@@ -63,10 +108,11 @@ impl RoundTools {
                 if rolls.len() >= MAX_ROLLS {
                     return Err(format!("that's {MAX_ROLLS} rolls this round; resolve the rest without dice"));
                 }
-                let (total, detail) = roll(dice, |sides| rand::random_range(1..=sides))?;
-                let line = if reason.is_empty() { format!("{dice} → {total}") } else { format!("{reason}: {dice} → {total}") };
-                rolls.push(line);
-                Ok(format!("{dice} = {total} ({detail})"))
+                let mut rolled = roll(dice, |sides| rand::random_range(1..=sides))?;
+                rolled.reason = reason.to_string();
+                let told = format!("{dice} = {} ({})", rolled.total, rolled.detail());
+                rolls.push(rolled);
+                Ok(told)
             }
             UPDATE_STATE => {
                 let changes: Vec<Change> = serde_json::from_value(input["changes"].clone()).map_err(|error| format!("the changes couldn't be read: {error}"))?;
@@ -153,7 +199,15 @@ impl RoundTools {
 }
 
 /// Rolls dice like `2d6+3`, with `die` giving each die's result, so tests can fix it.
-fn roll(dice: &str, mut die: impl FnMut(u32) -> u32) -> Result<(i64, String), String> {
+fn roll(dice: &str, mut die: impl FnMut(u32) -> u32) -> Result<Roll, String> {
+    let (count, sides, modifier) = parse_dice(dice)?;
+    let faces: Vec<u32> = (0..count).map(|_| die(sides)).collect();
+    let total = faces.iter().map(|&face| i64::from(face)).sum::<i64>() + i64::from(modifier);
+    Ok(Roll { reason: String::new(), dice: dice.trim().to_string(), sides, faces, modifier, total })
+}
+
+/// How many dice, of how many sides, and the modifier: `2d6+3` is (2, 6, 3).
+fn parse_dice(dice: &str) -> Result<(u32, u32, i32), String> {
     let spec = dice.trim().to_ascii_lowercase().replace(' ', "");
     let bad = || format!("{dice} isn't dice like 1d20 or 2d6+3");
     let (count, rest) = spec.split_once('d').ok_or_else(bad)?;
@@ -166,14 +220,7 @@ fn roll(dice: &str, mut die: impl FnMut(u32) -> u32) -> Result<(i64, String), St
     if !(1..=MAX_DICE).contains(&count) || !SIDES.contains(&sides) || modifier.abs() > MAX_MODIFIER {
         return Err(format!("{dice}: use 1 to {MAX_DICE} dice of 2, 4, 6, 8, 10, 12, 20, or 100 sides, and a modifier up to ±{MAX_MODIFIER}"));
     }
-    let results: Vec<u32> = (0..count).map(|_| die(sides)).collect();
-    let total = results.iter().map(|&result| i64::from(result)).sum::<i64>() + i64::from(modifier);
-    let shown: Vec<String> = results.iter().map(u32::to_string).collect();
-    let detail = match modifier {
-        0 => format!("rolled {}", shown.join(", ")),
-        _ => format!("rolled {}, {modifier:+}", shown.join(", ")),
-    };
-    Ok((total, detail))
+    Ok((count, sides, modifier))
 }
 
 fn truncate(text: &str, chars: usize) -> String {
@@ -190,17 +237,32 @@ mod tests {
 
     #[test]
     fn rolls_dice() {
-        assert_eq!(roll("1d20+3", |_| 14), Ok((17, "rolled 14, +3".to_string())));
-        assert_eq!(roll("2d6", |_| 4), Ok((8, "rolled 4, 4".to_string())));
-        assert_eq!(roll("d8-1", |_| 1), Ok((0, "rolled 1, -1".to_string())));
-        assert_eq!(roll(" 1D20 ", |_| 20).unwrap().0, 20);
+        let rolled = roll("1d20+3", |_| 14).unwrap();
+        assert_eq!((rolled.total, rolled.sides, rolled.faces.as_slice(), rolled.modifier), (17, 20, &[14][..], 3));
+        assert_eq!(rolled.detail(), "rolled 14, +3");
+        let rolled = roll("2d6", |_| 4).unwrap();
+        assert_eq!((rolled.total, rolled.faces.as_slice(), rolled.detail().as_str()), (8, &[4, 4][..], "rolled 4, 4"));
+        assert_eq!(roll("d8-1", |_| 1).unwrap().detail(), "rolled 1, -1");
+        assert_eq!(roll("d8-1", |_| 1).unwrap().total, 0);
+        assert_eq!(roll(" 1D20 ", |_| 20).unwrap().total, 20);
         for bad in ["", "20", "1d7", "0d6", "21d6", "1d6+500", "xd6", "1d20+a"] {
             assert!(roll(bad, |_| 1).is_err(), "{bad}");
         }
         for _ in 0..200 {
-            let (total, _) = roll("1d20", |sides| rand::random_range(1..=sides)).unwrap();
-            assert!((1..=20).contains(&total));
+            let rolled = roll("1d20", |sides| rand::random_range(1..=sides)).unwrap();
+            assert!((1..=20).contains(&rolled.total));
         }
+    }
+
+    #[test]
+    fn reads_rolls_kept_as_lines() {
+        let old = Roll::from_line("Alice attacks: the wolf: 1d20+3 → 17").unwrap();
+        assert_eq!((old.reason.as_str(), old.dice.as_str(), old.sides, old.modifier, old.total), ("Alice attacks: the wolf", "1d20+3", 20, 3, 17));
+        assert!(old.faces.is_empty());
+        assert_eq!(old.to_string(), "Alice attacks: the wolf: 1d20+3 → 17");
+        let bare = Roll::from_line("2d6 → 9").unwrap();
+        assert_eq!((bare.reason.as_str(), bare.sides, bare.total), ("", 6, 9));
+        assert_eq!(Roll::from_line("nonsense"), None);
     }
 
     #[test]
@@ -208,7 +270,9 @@ mod tests {
         let tools = RoundTools::new(GameState::new(&[("u1".to_string(), "Alice".to_string(), "alice".to_string())]));
         let rolled = tools.run_tool(ROLL_DICE, &json!({"dice": "1d20", "reason": "Alice attacks"})).unwrap();
         assert!(rolled.starts_with("1d20 = "), "{rolled}");
-        assert!(tools.rolls.lock().unwrap()[0].starts_with("Alice attacks: 1d20 → "));
+        let kept = tools.rolls.lock().unwrap()[0].clone();
+        assert_eq!((kept.reason.as_str(), kept.sides, kept.faces.len()), ("Alice attacks", 20, 1));
+        assert!(kept.to_string().starts_with("Alice attacks: 1d20 → "), "{kept}");
 
         let moved = tools.run_tool(UPDATE_STATE, &json!({"changes": [{"op": "move", "id": "alice", "x": 0, "y": 0}]})).unwrap();
         assert!(moved.contains("\"x\":0"), "{moved}");

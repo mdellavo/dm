@@ -243,6 +243,10 @@ async fn a_party_gathers_and_plays() {
     let (opening, seq) = bob.wait_for(&slug, "round_played", 0).await;
     assert_eq!(opening["payload"]["round"]["narration"], "The cave **glows**.");
     assert_eq!(opening["payload"]["state"]["quest"], "Find the glow");
+    // Each roll reaches the party with its dice, so the page can draw them.
+    let roll = &opening["payload"]["round"]["rolls"][0];
+    assert_eq!((roll["reason"].as_str(), roll["sides"].as_u64(), roll["faces"].as_array().map(Vec::len)), (Some("Luck"), Some(20), Some(1)));
+    assert_eq!(roll["total"], roll["faces"][0]);
     assert!(server.claude.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().contains("- Bob, whose character is \"bob\""));
 
     // Both players are here, so the round plays as soon as both have acted.
