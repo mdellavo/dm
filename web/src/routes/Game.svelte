@@ -14,6 +14,7 @@
   import Requests from "../components/Requests.svelte";
   import Chat from "../components/Chat.svelte";
   import Presence from "../components/Presence.svelte";
+  import { BUZZ, buzz, keepAwake, showUnread } from "../lib/device";
 
   let { slug, invite }: { slug: string; invite: string | null } = $props();
   // App keys this component by slug, so a new game is a new component.
@@ -95,21 +96,104 @@
     return () => clearInterval(timer);
   });
 
-  // The story and the party's chat share a column, as tabs. Each tab counts what
-  // arrived while the other was open.
-  let tab = $state<"story" | "chat">("story");
+  // What's on screen. On a wide screen the map and party are always there, and the
+  // story and the party's chat share a column as tabs. On a phone a bar at the
+  // bottom picks one of the four, and the action box stays docked above it.
+  type View = "story" | "map" | "chat" | "party";
+  let view = $state<View>("story");
+  const phoneQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 959px)") : null;
+  let narrow = $state(phoneQuery?.matches ?? false);
+  $effect(() => {
+    if (!phoneQuery) return;
+    const changed = () => (narrow = phoneQuery.matches);
+    phoneQuery.addEventListener("change", changed);
+    return () => phoneQuery.removeEventListener("change", changed);
+  });
+  const panel = $derived<View>(narrow ? view : view === "chat" ? "chat" : "story");
+
+  // Each view counts what arrived while it wasn't showing.
   let chatSeen = $state(Infinity);
   let roundsSeen = $state(Infinity);
   $effect(() => {
     const newest = live.chat[live.chat.length - 1]?.id ?? 0;
-    if (tab === "chat" || chatSeen === Infinity) chatSeen = newest;
+    if (panel === "chat" || chatSeen === Infinity) chatSeen = newest;
   });
   $effect(() => {
     const rounds = live.game?.rounds.length ?? 0;
-    if (tab === "story" || roundsSeen === Infinity) roundsSeen = rounds;
+    if (panel === "story" || roundsSeen === Infinity) roundsSeen = rounds;
   });
   const unreadChat = $derived(live.chat.filter((message) => message.id > chatSeen && message.user_id !== live.game?.me.user_id).length);
   const newRounds = $derived(Math.max(0, (live.game?.rounds.length ?? 0) - roundsSeen));
+
+  // While the page is out of sight, its title (and an installed app's icon) counts
+  // new rounds and messages, so a glance at the tabs says it's your move.
+  let away = $state<{ rounds: number; chat: number } | null>(null);
+  $effect(() => {
+    const changed = () => {
+      away = document.hidden ? { rounds: live.game?.rounds.length ?? 0, chat: live.chat[live.chat.length - 1]?.id ?? 0 } : null;
+    };
+    document.addEventListener("visibilitychange", changed);
+    return () => {
+      document.removeEventListener("visibilitychange", changed);
+      showUnread(0, TITLE);
+    };
+  });
+  const TITLE = "Dungeon Master";
+  $effect(() => {
+    const missed = away
+      ? Math.max(0, (live.game?.rounds.length ?? 0) - away.rounds) +
+        live.chat.filter((message) => message.id > away!.chat && message.user_id !== live.game?.me.user_id).length
+      : 0;
+    showUnread(missed, TITLE);
+  });
+
+  // A buzz when a round comes back and it's the party's move again. A round with
+  // dice buzzes as they land instead (see Dice).
+  let roundsKnown = -1;
+  $effect(() => {
+    const rounds = live.game?.rounds ?? [];
+    if (roundsKnown >= 0 && rounds.length > roundsKnown && live.game?.status === "active" && !rounds[rounds.length - 1]?.rolls.length) buzz(BUZZ.yourMove);
+    roundsKnown = rounds.length;
+  });
+
+  // On a phone, the screen stays on while the game is being played.
+  onMount(() => keepAwake(() => live.game?.status === "active"));
+
+  // The premise can run long; on a phone it's cut to two lines until tapped.
+  let premiseOpen = $state(false);
+
+  // The map can fill the screen, sideways, where the browser allows it.
+  let mapCard: HTMLElement | undefined = $state();
+  const canFullscreen = typeof document !== "undefined" && document.fullscreenEnabled;
+  let fullscreen = $state(false);
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+      return;
+    }
+    await mapCard?.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (to: string) => Promise<void> };
+    await orientation.lock?.("landscape").catch(() => {});
+  }
+  $effect(() => {
+    const changed = () => {
+      fullscreen = document.fullscreenElement === mapCard;
+      if (!document.fullscreenElement) screen.orientation?.unlock?.();
+    };
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  });
+
+  const DOCK: { id: View; icon: string; label: string }[] = [
+    { id: "story", icon: "📜", label: "Story" },
+    { id: "map", icon: "🗺️", label: "Map" },
+    { id: "chat", icon: "💬", label: "Chat" },
+    { id: "party", icon: "🛡️", label: "Party" },
+  ];
+  function show(next: View) {
+    view = next;
+    scrollTo({ top: 0 });
+  }
 
   async function confirmEnd() {
     if (window.confirm("End this game for everyone? It can't be restarted.")) await live.end();
@@ -154,10 +238,13 @@
 {:else if game && game.status === "lobby"}
   <Lobby {live} {game} />
 {:else if game}
-  <div class="page game">
+  <div class="page game" class:docked={narrow}>
     <header class="title">
       <div>
-        <h1>{game.premise}</h1>
+        <h1 class:clamped={narrow && !premiseOpen}>{game.premise}</h1>
+        {#if narrow && game.premise.length > 90}
+          <button class="quiet more" aria-expanded={premiseOpen} onclick={() => (premiseOpen = !premiseOpen)}>{premiseOpen ? "Less" : "More"}</button>
+        {/if}
         {#if game.state.quest && game.status === "active"}<p class="quest">🎯 {game.state.quest}</p>{/if}
       </div>
       <div class="row tools">
@@ -169,9 +256,9 @@
         {/if}
       </div>
     </header>
-    <div class="layout">
+    <div class="layout view-{panel}">
       <section class="world">
-        <div class="card map-card">
+        <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{game.state.width} / {game.state.height}">
           {#if tiles}
             {#key tiles}
               <MapView state={game.state} me={game.me.entity_id} {tiles} />
@@ -182,43 +269,70 @@
             <div class="map-loading" style:aspect-ratio="{game.state.width} / {game.state.height}"></div>
           {/if}
           <MapKey state={game.state} {tiles} />
-          {#if tilesetOptions.length > 1}
-            <label class="tileset-choice">
-              <span>Tiles</span>
-              <select value={tilesetId} onchange={(event) => choose(event.currentTarget.value)}>
-                {#each tilesetOptions as option (option.id)}
-                  <option value={option.id}>{option.name}{option.id === game.tileset ? " (the game's)" : ""}</option>
-                {/each}
-              </select>
-            </label>
-          {/if}
+          <div class="map-tools">
+            {#if canFullscreen}
+              <button class="quiet" onclick={toggleFullscreen}>{fullscreen ? "Exit full screen" : "⛶ Full screen"}</button>
+            {/if}
+            {#if tilesetOptions.length > 1 && !fullscreen}
+              <label class="tileset-choice">
+                <span>Tiles</span>
+                <select value={tilesetId} onchange={(event) => choose(event.currentTarget.value)}>
+                  {#each tilesetOptions as option (option.id)}
+                    <option value={option.id}>{option.name}{option.id === game.tileset ? " (the game's)" : ""}</option>
+                  {/each}
+                </select>
+              </label>
+            {/if}
+          </div>
         </div>
         <PartyCards state={game.state} members={game.members} online={live.online} {tiles} />
       </section>
       <section class="play">
         <Requests {live} requests={game.requests} />
-        <div class="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "story"} class:active={tab === "story"} onclick={() => (tab = "story")}>
-            Story
-            {#if live.thinking !== null && tab !== "story"}<span class="badge thinking" title="The DM is playing a round">…</span>
-            {:else if newRounds}<span class="badge">{newRounds}</span>{/if}
-          </button>
-          <button role="tab" aria-selected={tab === "chat"} class:active={tab === "chat"} onclick={() => (tab = "chat")}>
-            Party chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
-          </button>
-        </div>
-        {#if tab === "story"}
+        {#if !narrow}
+          <div class="tabs" role="tablist">
+            <button role="tab" aria-selected={panel === "story"} class:active={panel === "story"} onclick={() => (view = "story")}>
+              Story
+              {#if live.thinking !== null && panel !== "story"}<span class="badge thinking" title="The DM is playing a round">…</span>
+              {:else if newRounds}<span class="badge">{newRounds}</span>{/if}
+            </button>
+            <button role="tab" aria-selected={panel === "chat"} class:active={panel === "chat"} onclick={() => (view = "chat")}>
+              Party chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
+            </button>
+          </div>
+        {/if}
+        <!-- Both stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
+        <div class="story-panel" hidden={panel !== "story"}>
           <Story rounds={game.rounds} members={game.members} thinking={live.thinking} over={game.status === "over"} />
-          {#if game.status === "active"}
-            <ActionBox {live} {game} />
-          {:else}
-            <div class="card over"><strong>The end.</strong> <a href="/new" onclick={link}>Start another adventure</a></div>
-          {/if}
-        {:else}
+        </div>
+        <div class="chat-panel" hidden={panel !== "chat"}>
           <Chat {live} me={game.me.user_id} members={game.members} />
+        </div>
+        {#if game.status === "active"}
+          <div class="act" hidden={!(panel === "story" || (narrow && panel === "map"))}>
+            <ActionBox {live} {game} />
+          </div>
+        {:else}
+          <div class="card over" hidden={panel !== "story"}><strong>The end.</strong> <a href="/new" onclick={link}>Start another adventure</a></div>
         {/if}
       </section>
     </div>
+    {#if narrow}
+      <nav class="dock" aria-label="Game">
+        {#each DOCK as item (item.id)}
+          <button aria-current={view === item.id ? "page" : undefined} class:active={view === item.id} onclick={() => show(item.id)}>
+            <span class="icon" aria-hidden="true">{item.icon}</span>
+            <span class="label">{item.label}</span>
+            {#if item.id === "story" && view !== "story"}
+              {#if live.thinking !== null}<span class="badge thinking" title="The DM is playing a round">…</span>
+              {:else if newRounds}<span class="badge">{newRounds}</span>{/if}
+            {:else if item.id === "chat" && unreadChat}
+              <span class="badge">{unreadChat}</span>
+            {/if}
+          </button>
+        {/each}
+      </nav>
+    {/if}
   </div>
 {/if}
 
@@ -249,8 +363,65 @@
   .play { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
   .over { text-align: center; }
   .map-loading { width: 100%; border-radius: 6px; background: #0e0e10; }
-  .tileset-choice { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; margin: 0.75rem 0 0; font-size: 0.8rem; }
+  .map-tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; margin: 0.75rem 0 0; flex-wrap: wrap; }
+  .map-tools > button { font-size: 0.8rem; margin-right: auto; padding-left: 0; }
+  .tileset-choice { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8rem; }
   .tileset-choice select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.4rem; font: inherit; }
+  [hidden] { display: none !important; }
+  /* Just a switch for showing it: the action box stays sticky within the column. */
+  .act { display: contents; }
+
+  /* The map filling the screen: as big as fits, centred, with its key below. */
+  .map-card.fullscreen { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.5rem; background: var(--bg); border: 0; border-radius: 0; padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left)); }
+  .map-card.fullscreen > :global(.map), .map-card.fullscreen > :global(.grid) { width: min(100%, calc((100dvh - 6.5rem) * var(--aspect))); }
+  .map-card.fullscreen .map-tools { margin: 0; }
+
+  /* On a phone: one view at a time, picked in the bar at the bottom. */
+  .docked { --dock: 3.6rem; --act-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 0.5rem); --chat-height: max(320px, calc(100dvh - 15rem - var(--dock))); padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 1.5rem); }
+  .docked .title { margin-bottom: 0.75rem; gap: 0.5rem; }
+  .docked .title h1 { font-size: 1.1rem; line-height: 1.35; }
+  .docked .title h1.clamped { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0; }
+  .more { font-size: 0.8rem; padding: 0.1rem 0; min-height: 0; }
+  .docked .quest { font-size: 0.9rem; margin-top: 0.25rem; }
+  .docked .tileset-choice select { font-size: 16px; }
+  .docked .layout:not(.view-map) .map-card:not(.fullscreen) { display: none; }
+  .docked .layout:not(.view-party) .world > :global(.party) { display: none; }
+  .docked .layout.view-party .play { display: none; }
+  .docked .map-card { padding: 0.5rem; }
+  .dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(8px);
+    border-top: 1px solid var(--line);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .dock button {
+    flex: 1;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1rem;
+    height: var(--dock);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+  .dock button.active { color: var(--accent); }
+  .dock .icon { font-size: 1.25rem; line-height: 1; filter: grayscale(0.7); }
+  .dock button.active .icon { filter: none; }
+  .dock .badge { position: absolute; top: 0.35rem; left: calc(50% + 0.55rem); }
+  /* While typing, the keyboard needs the room; the bar comes back after. */
+  :global(body:has(textarea:focus, input:focus)) .dock { display: none; }
+  :global(body:has(textarea:focus, input:focus)) .docked { --act-bottom: 0.5rem; }
   @media (min-width: 960px) {
     .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
     .world { display: flex; flex-direction: column; gap: 1rem; min-width: 0; position: sticky; top: 1rem; }

@@ -53,6 +53,8 @@ button {
   transition: background 0.15s, border-color 0.15s;
 }
 button:hover:not(:disabled) { border-color: var(--muted); }
+/* No double-tap zoom delay or grey flash on taps. */
+button, a, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); }
@@ -88,7 +90,13 @@ label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 0
 .page {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 1.5rem 16px 4rem;
+  /* Clear of a phone's notch and rounded corners when sideways or installed. */
+  padding: 1.5rem max(16px, env(safe-area-inset-right)) 4rem max(16px, env(safe-area-inset-left));
+}
+
+/* Fingers need bigger targets than pointers: at least 44px tall. */
+@media (pointer: coarse) {
+  button, select { min-height: 44px; }
 }
 .narrow { max-width: 460px; margin: 3rem auto; }
 

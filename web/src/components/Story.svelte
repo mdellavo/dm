@@ -30,16 +30,34 @@
     return { starts, done: done + 150 };
   }
 
-  // Brings the newest round into view when one arrives.
+  // Opens at the newest round, not the beginning, once a game has a few: that's
+  // where play is. Then brings each new round into view as it arrives.
+  let story: HTMLElement | undefined = $state();
+  let startedAtLatest = false;
+  $effect(() => {
+    if (startedAtLatest || !story || rounds.length < 2) return;
+    startedAtLatest = true;
+    tick().then(() => story?.querySelector<HTMLElement>(".round:last-of-type")?.scrollIntoView({ block: "start" }));
+  });
+  // A round that's just been played scrolls to its heading, so it's read from the
+  // top, above the docked action box; "The DM is thinking" just comes into view.
   let seen = 0;
+  let seenRounds = 0;
   $effect(() => {
     const count = rounds.length + (thinking !== null ? 1 : 0);
-    if (count > seen && seen > 0) tick().then(() => end?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    if (count > seen && seen > 0) {
+      const played = rounds.length > seenRounds;
+      tick().then(() => {
+        const target = played ? story?.querySelector<HTMLElement>(".round:not(.thinking):last-of-type") : end;
+        target?.scrollIntoView({ behavior: "smooth", block: played ? "start" : "nearest" });
+      });
+    }
     seen = count;
+    seenRounds = rounds.length;
   });
 </script>
 
-<div class="story card">
+<div class="story card" bind:this={story}>
   {#each rounds as round (round.round)}
     {@const live = round.round === awaited}
     {@const times = timing(round.rolls.slice(0, FIRST_ROLLS))}
@@ -81,6 +99,9 @@
 
 <style>
   .story { padding: 1.25rem 1.4rem; }
+  .round { scroll-margin-top: 0.75rem; }
+  /* Room for the docked action box when the end comes into view. */
+  .story > div:last-child { scroll-margin-bottom: 11rem; }
   .round + .round { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
   h2 { font-size: 0.8rem; font-family: var(--sans); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); margin-bottom: 0.75rem; }
   .actions { list-style: none; margin: 0 0 0.9rem; padding: 0 0 0 0.8rem; border-left: 2px solid var(--line); font-size: 0.9rem; color: var(--muted); display: grid; gap: 0.2rem; }

@@ -11,6 +11,7 @@
 
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { BUZZ, buzz } from "../lib/device";
   import type { Roll } from "../lib/types";
 
   // `animate`: tumble before landing, for a round that's just been played. `delay`
@@ -43,6 +44,8 @@
           clearInterval(flickers[index]);
           shown[index] = face;
           landed[index] = true;
+          // A phone buzzes as the roll's last die lands, more for a natural 20.
+          if (index === faces.length - 1) buzz(sides === 20 && faces.includes(20) ? BUZZ.crit : BUZZ.landed);
         }, start + TUMBLE_MS + index * STAGGER_MS),
       );
     });

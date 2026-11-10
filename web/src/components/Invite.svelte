@@ -1,5 +1,6 @@
 <script lang="ts">
   // Ways to bring someone in: a link to send however you like, or an email.
+  import { canShare, share } from "../lib/device";
   import type { LiveGame } from "../lib/game.svelte";
 
   let { live, prominent = false }: { live: LiveGame; prominent?: boolean } = $props();
@@ -15,10 +16,15 @@
     error = null;
     try {
       url = await live.invite();
-      await copy();
+      // On a phone, straight to the share sheet (messages, chat apps); elsewhere, the clipboard.
+      if (!(canShare && (await shareLink()))) await copy();
     } catch (e) {
       error = (e as Error).message;
     }
+  }
+
+  function shareLink() {
+    return url ? share({ title: "Join my adventure", text: "Join my party in Dungeon Master:", url }) : Promise.resolve(false);
   }
 
   async function copy() {
@@ -48,9 +54,12 @@
   }
 </script>
 
-{#if !prominent && !open}
-  <button onclick={() => (open = true)}>Invite players</button>
-{:else}
+<!-- The button stays put while the panel is open, so nothing shifts under a finger
+     (End game sits next to it). -->
+{#if !prominent}
+  <button aria-expanded={open} onclick={() => (open = !open)}>Invite players</button>
+{/if}
+{#if prominent || open}
   <div class="invite" class:popover={!prominent}>
     {#if !prominent}
       <div class="head"><strong>Invite players</strong><button class="quiet" aria-label="Close" onclick={() => (open = false)}>✕</button></div>
@@ -60,6 +69,7 @@
       {#if url}
         <div class="line">
           <input readonly value={url} aria-label="Invite link" onfocus={(event) => event.currentTarget.select()} />
+          {#if canShare}<button onclick={shareLink}>Share</button>{/if}
           <button onclick={copy}>{copied ? "Copied" : "Copy"}</button>
         </div>
         <p class="hint">Good for 5 people, for a week.</p>
@@ -97,6 +107,12 @@
   .label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.35rem; }
   .line { display: flex; gap: 0.5rem; }
   .line input[readonly] { font-family: var(--mono); font-size: 0.8rem; }
+  /* At least 16px on touch screens, or iPhones zoom the page in on focus. */
+  @media (pointer: coarse) { .line input[readonly] { font-size: 16px; } }
+  /* On a phone, a sheet along the bottom of the screen instead of a popover. */
+  @media (max-width: 600px) {
+    .popover { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; z-index: 20; }
+  }
   .hint { font-size: 0.8rem; color: var(--faint); margin: 0.35rem 0 0; }
   .error { margin: 0; font-size: 0.9rem; }
 </style>

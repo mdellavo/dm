@@ -14,6 +14,9 @@
   let renderer: MapRenderer | null = null;
   let failed = $state(false);
   let hover = $state<{ x: number; y: number; left: number; top: number } | null>(null);
+  // On a touch screen there's no hovering: a tap marks a tile, and what's there is
+  // shown under the map until the same tile is tapped again.
+  let picked = $state<{ x: number; y: number } | null>(null);
   const observers: { disconnect(): void }[] = [];
 
   onMount(() => {
@@ -61,21 +64,34 @@
       .filter((label) => label.token || label.badge),
   );
 
-  const hovered = $derived.by(() => {
-    if (!hover) return null;
-    const here = world.entities.filter((entity) => entity.x === hover!.x && entity.y === hover!.y);
-    return { here, ground: tile(world.rows[hover.y]?.[hover.x] ?? " ").name };
-  });
+  /// What's on a tile, and its ground.
+  function at(spot: { x: number; y: number }) {
+    const here = world.entities.filter((entity) => entity.x === spot.x && entity.y === spot.y);
+    return { here, ground: tile(world.rows[spot.y]?.[spot.x] ?? " ").name };
+  }
+  const hovered = $derived(hover ? at(hover) : null);
+  const pickedHere = $derived(picked ? at(picked) : null);
 
-  function point(event: PointerEvent) {
+  /// The tile under the pointer, or null off the map.
+  function tileAt(event: PointerEvent) {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const x = Math.floor(((event.clientX - box.left) / box.width) * world.width);
     const y = Math.floor(((event.clientY - box.top) / box.height) * world.height);
-    if (x < 0 || y < 0 || x >= world.width || y >= world.height) {
-      hover = null;
+    if (x < 0 || y < 0 || x >= world.width || y >= world.height) return null;
+    return { x, y, left: event.clientX - box.left, top: event.clientY - box.top };
+  }
+
+  function point(event: PointerEvent) {
+    if (event.pointerType === "mouse") hover = tileAt(event);
+  }
+
+  function press(event: PointerEvent) {
+    if (event.pointerType === "mouse") {
+      hover = tileAt(event);
       return;
     }
-    hover = { x, y, left: event.clientX - box.left, top: event.clientY - box.top };
+    const spot = tileAt(event);
+    picked = spot && !(picked && picked.x === spot.x && picked.y === spot.y) ? { x: spot.x, y: spot.y } : null;
   }
 
   function describe(entity: Entity): string {
@@ -95,7 +111,7 @@
     role="img"
     aria-label="Map of the area"
     onpointermove={point}
-    onpointerdown={point}
+    onpointerdown={press}
     onpointerleave={() => (hover = null)}
   >
     <canvas bind:this={canvas}></canvas>
@@ -114,6 +130,15 @@
         {/if}
       </span>
     {/each}
+    {#if picked}
+      <span
+        class="picked"
+        style:left="{(picked.x / world.width) * 100}%"
+        style:top="{(picked.y / world.height) * 100}%"
+        style:width="{100 / world.width}%"
+        style:height="{100 / world.height}%"
+      ></span>
+    {/if}
     {#if hover && hovered && (hovered.here.length || hovered.ground)}
       <div class="tip" class:left={hover.left > 220} style:left="{hover.left}px" style:top="{hover.top}px">
         {#each hovered.here as entity (entity.id)}
@@ -123,6 +148,16 @@
       </div>
     {/if}
   </div>
+  {#if pickedHere}
+    <div class="inspect" aria-live="polite">
+      {#each pickedHere.here as entity (entity.id)}
+        <span class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</span>
+      {/each}
+      <span class="ground">{pickedHere.ground}</span>
+    </div>
+  {:else}
+    <p class="hint">Tap the map to see what's there.</p>
+  {/if}
 {/if}
 
 <style>
@@ -177,5 +212,12 @@
   .tip.left { transform: translate(calc(-100% - 12px), 12px); }
   .tip .you { color: var(--accent); }
   .tip .ground { color: var(--muted); font-size: 0.75rem; }
+  .picked { position: absolute; box-shadow: 0 0 0 2px var(--accent), 0 0 10px var(--accent); border-radius: 3px; pointer-events: none; }
+  .inspect { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-top: 0.5rem; font-size: 0.85rem; }
+  .inspect .you { color: var(--accent); }
+  .inspect .ground { color: var(--muted); }
+  /* The hint is only for touch screens, where there's no hovering. */
+  .hint { display: none; margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--faint); }
+  @media (pointer: coarse) { .hint { display: block; } }
   @media (prefers-reduced-motion: reduce) { .spot { transition: none; } }
 </style>

@@ -50,7 +50,7 @@ Milestones 9 to 14 are planned, roughly in order.
 | 11 | Cheaper and faster rounds | Planned | A running recap of older rounds in place of the last five in full, so later rounds cost less than today's 7–8¢. A model per game, chosen by the owner, with an estimated cost per round. Streaming narration over the existing event stream (deferred until now for simplicity). A game's spend against its budget shown to the owner, and a paused game saying why and what to do. |
 | 12 | Richer play | Planned | Initiative and turns during fights, checked by the engine through `Change`. Fog of war: players see only tiles their characters have seen. ~~Every roll Claude makes shown as a dice result in the story~~ (done: each die drawn in HTML, tumbling as a round arrives). Full character sheets, with items the DM gives and players use or drop. |
 | 13 | Sharing and replay | Planned | Exporting a finished game's story as a shareable page or Markdown. Read-only spectator links. Stepping through the rounds to watch the map and party change. Saving your own premises to a personal library, and sharing them. |
-| 14 | Polish and reach | Planned | A mobile layout, with touch zoom and pan on the map. Accessibility: keyboard play, screen-reader text for map changes, contrast, and reduced motion. Playwright smoke tests for sign-in, making a game, acting and chat. The API's TypeScript types generated from the Rust types (`ts-rs`); they're written by hand for now. |
+| 14 | Polish and reach | Planned | ~~A mobile layout~~ (done: see [On a phone](#on-a-phone)); still to do, pinch zoom and pan on the map. Accessibility: keyboard play, screen-reader text for map changes, contrast, and reduced motion. Playwright smoke tests for sign-in, making a game, acting and chat. The API's TypeScript types generated from the Rust types (`ts-rs`); they're written by hand for now. |
 
 ### Decisions made along the way
 
@@ -227,6 +227,30 @@ Then open <http://localhost:5173>.
 Everything about how each round was played is kept in the game log: the prompt, every
 request and response, and every tool call. The owner can download it from
 `/api/games/{slug}/log`.
+
+### On a phone
+
+Below 960px wide, the game screen shows one view at a time, picked from a bar at the
+bottom:
+- **Story:** opens at the newest round.
+- **Map:** tap a tile to see what's on it. Where the browser allows, **Full screen**
+  fills the screen with the map and turns it sideways.
+- **Chat**
+- **Party:** everyone's cards.
+
+The bar counts new rounds and messages. The action box stays docked above the bar on
+Story and Map, and the bar steps aside while the keyboard is up. The premise is cut
+to two lines until tapped.
+
+Where the phone supports it, the game also:
+- **Buzzes** when dice land, longer for a natural 20, and when it's the party's move
+  again. Android only: iPhones don't let web pages vibrate.
+- **Keeps the screen on** while a game is being played.
+- **Shares invite links** through the system share sheet.
+- **Counts in the tab title:** new rounds and messages that arrive while you're away
+  show in the title, and on the app's icon once installed.
+- **Installs:** "Add to Home Screen" opens it full screen, like an app, with its own
+  icon (`web/public/manifest.webmanifest`).
 
 ## Layout
 

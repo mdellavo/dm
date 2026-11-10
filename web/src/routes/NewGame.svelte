@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { get, post } from "../lib/api";
   import { router } from "../lib/router.svelte";
   import { DEFAULT_TILESET } from "../lib/tileset";
@@ -12,6 +12,7 @@
   let tileset = $state(DEFAULT_TILESET);
   let busy = $state(false);
   let error = $state<string | null>(null);
+  let details: HTMLElement | undefined = $state();
 
   onMount(async () => {
     try {
@@ -25,6 +26,8 @@
     picked = prompt;
     premise = prompt.premise;
     if (prompt.tileset) tileset = prompt.tileset;
+    // On a phone the library is one long column; go on to the rest of the form.
+    if (matchMedia("(max-width: 700px)").matches) tick().then(() => details?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   // Writing your own premise leaves the library behind.
@@ -66,7 +69,7 @@
       </section>
     {/if}
 
-    <section class="card stack">
+    <section class="card stack details" bind:this={details}>
       <div>
         <label for="premise">{picked ? "How it begins (change anything you like)" : "Or write how it begins"}</label>
         <textarea id="premise" rows="5" maxlength="1000" bind:value={premise} placeholder="Where are the characters, and what's going on?" required></textarea>
@@ -96,4 +99,5 @@
   .blurb { font-size: 0.9rem; line-height: 1.4; }
   .label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 0.35rem; }
   .hint { font-size: 0.85rem; margin: 0.35rem 0 0; }
+  .details { scroll-margin-top: 0.75rem; }
 </style>

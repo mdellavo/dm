@@ -44,6 +44,18 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     Effects live in the fragment shader.
   - HTML is laid over the map for text, and `MapGrid.svelte` is the fallback without
     WebGL2.
+  - **Phones:** below 960px, `Game.svelte` shows one view at a time (`view`: story,
+    map, chat, party), picked in a bar at the bottom.
+    - Story and chat stay mounted and are hidden with `hidden`, so switching doesn't
+      lose a round's dice animation or the chat's place.
+    - The action box is sticky within its column: its wrapper is `display: contents`.
+    - Phone features (haptics, the screen kept on, share, title counts) live in
+      `lib/device.ts`. Each does nothing where it isn't supported.
+    - Inputs on touch screens need a font of at least 16px, or iPhones zoom in on
+      focus.
+    - Check phone layouts at about 400px wide. `./dev.sh` and a narrow Chrome window
+      work. Touch-only behaviour (tapping the map) can be checked by dispatching a
+      `PointerEvent` with `pointerType: "touch"`.
 
 ## Rules that are easy to break
 

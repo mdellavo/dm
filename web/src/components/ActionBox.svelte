@@ -54,6 +54,7 @@
   <textarea
     id="action"
     rows="2"
+    enterkeyhint="send"
     maxlength={MAX}
     bind:value={text}
     onkeydown={keydown}
@@ -83,7 +84,7 @@
 </form>
 
 <style>
-  .box { padding: 0.9rem; position: sticky; bottom: 0.75rem; box-shadow: 0 8px 30px rgb(0 0 0 / 0.45); }
+  .box { padding: 0.9rem; position: sticky; bottom: var(--act-bottom, 0.75rem); box-shadow: 0 8px 30px rgb(0 0 0 / 0.45); }
   .pending { list-style: none; margin: 0 0 0.6rem; padding: 0; font-size: 0.88rem; color: var(--muted); display: grid; gap: 0.2rem; }
   .pending strong { color: var(--text); }
   textarea { min-height: 3.2em; font-family: var(--serif); font-size: 1.02rem; }
@@ -93,4 +94,12 @@
   .count:not(.near) { visibility: hidden; }
   .error { margin: 0.5rem 0 0; font-size: 0.9rem; }
   .status .error { margin: 0; }
+  /* On a phone the box is docked over the story, so it takes as little room as it can. */
+  @media (max-width: 959px) {
+    .box { padding: 0.6rem; }
+    textarea { min-height: 2.6em; }
+    .foot { margin-top: 0.4rem; gap: 0.4rem; }
+    .status { font-size: 0.78rem; min-width: 0; line-height: 1.3; }
+    .pending { font-size: 0.82rem; max-height: 4.5em; overflow-y: auto; }
+  }
 </style>

@@ -74,7 +74,7 @@
 </script>
 
 <div class="chat card">
-  <p class="note">Out of character. The DM never sees this.</p>
+  <p class="note">Out of character. The DM never sees this. Start with /me for an action.</p>
   <div class="list" bind:this={list} aria-live="polite">
     {#if live.olderChat && live.chat.length}
       <button class="quiet older" disabled={loadingOlder} onclick={older}>{loadingOlder ? "Loading…" : "Earlier messages"}</button>
@@ -100,7 +100,7 @@
   </div>
   <form class="say" onsubmit={send}>
     <label for="chat" class="sr-only">Message the party</label>
-    <textarea id="chat" rows="1" maxlength="1000" bind:value={text} onkeydown={keydown} placeholder="Message the party… (/me for actions)"></textarea>
+    <textarea id="chat" rows="1" maxlength="1000" bind:value={text} onkeydown={keydown} placeholder="Message the party…" enterkeyhint="send"></textarea>
     <button class="primary" disabled={sending || !text.trim()}>Send</button>
   </form>
   {#if error}<p class="error">{error}</p>{/if}
@@ -108,7 +108,7 @@
 </div>
 
 <style>
-  .chat { padding: 0; display: flex; flex-direction: column; height: min(70vh, 640px); min-height: 360px; }
+  .chat { padding: 0; display: flex; flex-direction: column; height: var(--chat-height, min(70vh, 640px)); min-height: 320px; }
   .note { margin: 0; padding: 0.6rem 1rem; font-size: 0.8rem; color: var(--muted); border-bottom: 1px solid var(--line); }
   .list { flex: 1; overflow-y: auto; padding: 0.75rem 1rem; display: flex; flex-direction: column; gap: 0.75rem; overscroll-behavior: contain; }
   .older { align-self: center; font-size: 0.85rem; }

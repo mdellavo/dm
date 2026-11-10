@@ -61,7 +61,7 @@
     justify-content: space-between;
     align-items: center;
     gap: 1rem;
-    padding: 0.75rem 16px;
+    padding: max(0.75rem, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0.75rem max(16px, env(safe-area-inset-left));
     border-bottom: 1px solid var(--line);
     background: var(--surface);
   }
