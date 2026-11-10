@@ -1,20 +1,23 @@
 <script lang="ts">
   // The game's less frequent actions, behind one button so the header stays quiet:
-  // inviting players, and for the owner, ending the game. Ending sits apart in red.
+  // inviting players, the spectator link, and for the owner, ending the game.
+  // Ending sits apart in red. Once a game is over, only the spectator link is left.
   import type { LiveGame } from "../lib/game.svelte";
   import type { GameView } from "../lib/types";
   import Invite from "./Invite.svelte";
+  import SpectatorLink from "./SpectatorLink.svelte";
 
   let { live, game, onend }: { live: LiveGame; game: GameView; onend: () => void } = $props();
   let open = $state(false);
-  let inviting = $state(false);
+  let sheet = $state<"invite" | "watch" | null>(null);
   let root: HTMLElement | undefined = $state();
 
   const owner = $derived(game.me.role === "owner");
+  const active = $derived(game.status === "active");
 
   // Closes on Escape, or a click or tap anywhere else.
   $effect(() => {
-    if (!open && !inviting) return;
+    if (!open && !sheet) return;
     const away = (event: PointerEvent) => {
       if (root && !root.contains(event.target as Node)) close();
     };
@@ -29,24 +32,35 @@
 
   function close() {
     open = false;
-    inviting = false;
+    sheet = null;
+  }
+
+  function show(which: "invite" | "watch") {
+    sheet = which;
+    open = false;
   }
 </script>
 
 <div class="menu" bind:this={root}>
-  <button class="quiet more" aria-label="Game menu" aria-haspopup="menu" aria-expanded={open} onclick={() => ((open = !open), (inviting = false))}>⋯</button>
+  <button class="quiet more" aria-label="Game menu" aria-haspopup="menu" aria-expanded={open} onclick={() => ((open = !open), (sheet = null))}>⋯</button>
   {#if open}
     <div class="list" role="menu">
-      <button role="menuitem" onclick={() => ((inviting = true), (open = false))}>Invite players</button>
-      {#if owner}
+      {#if active}<button role="menuitem" onclick={() => show("invite")}>Invite players</button>{/if}
+      <button role="menuitem" onclick={() => show("watch")}>Spectator link{#if game.watch_url}<span class="on">On</span>{/if}</button>
+      {#if owner && active}
         <button role="menuitem" class="danger" onclick={() => ((open = false), onend())}>End game…</button>
       {/if}
     </div>
   {/if}
-  {#if inviting}
-    <div class="sheet" role="dialog" aria-label="Invite players">
-      <div class="head"><strong>Invite players</strong><button class="quiet" aria-label="Close" onclick={close}>✕</button></div>
-      <Invite {live} prominent />
+  {#if sheet}
+    {@const title = sheet === "invite" ? "Invite players" : "Spectator link"}
+    <div class="sheet" role="dialog" aria-label={title}>
+      <div class="head"><strong>{title}</strong><button class="quiet" aria-label="Close" onclick={close}>✕</button></div>
+      {#if sheet === "invite"}
+        <Invite {live} prominent />
+      {:else}
+        <SpectatorLink {live} {game} />
+      {/if}
     </div>
   {/if}
 </div>
@@ -69,6 +83,7 @@
   }
   .list button { border: 0; background: none; text-align: left; padding: 0.55em 0.75em; border-radius: 6px; }
   .list button:hover:not(:disabled) { background: var(--surface-2); }
+  .list .on { float: right; margin-left: 1rem; font-size: 0.75rem; color: var(--good); }
   .list .danger { color: var(--danger); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 0.2rem; }
   .sheet {
     position: absolute;

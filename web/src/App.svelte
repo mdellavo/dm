@@ -35,6 +35,11 @@
     <div class="page narrow card"><p class="error">{failed}</p></div>
   {:else if !session.loaded}
     <div class="page narrow muted">Loading…</div>
+  {:else if route.name === "watch"}
+    <!-- Watching needs no account, so it comes before signing in. -->
+    {#key route.token}
+      <Game watch={route.token} />
+    {/key}
   {:else if route.name === "login"}
     <Verify token={route.token} error={route.error} />
   {:else if !session.user}

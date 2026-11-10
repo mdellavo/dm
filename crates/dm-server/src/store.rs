@@ -145,6 +145,29 @@ pub fn by_slug(db: &Database, slug: &str) -> Result<Option<GameRow>> {
         .transpose()
 }
 
+/// The game a spectator link is for, if the link is still on.
+pub fn by_watch_token(db: &Database, token: &str) -> Result<Option<GameRow>> {
+    db.with(|connection| connection.query_row(&format!("SELECT {GAME_COLUMNS} FROM games WHERE watch_token = ?1"), params![token], read_game).optional())?
+        .map(with_state)
+        .transpose()
+}
+
+/// The token in a game's spectator link, if it has one.
+///
+/// Unlike invites and sessions, it's kept as it is rather than hashed, so the party
+/// can copy the link again whenever they like. A copy of the database already holds
+/// everything the link shows, so the link gives nobody holding one anything more.
+pub fn watch_token(db: &Database, game_id: i64) -> Result<Option<String>> {
+    db.with(|connection| connection.query_row("SELECT watch_token FROM games WHERE id = ?1", params![game_id], |row| row.get(0)))
+}
+
+/// Gives a game a new spectator link, which stops the old one working, or with
+/// `None`, turns its link off.
+pub fn set_watch_token(db: &Database, game_id: i64, token: Option<&str>) -> Result<()> {
+    db.with(|connection| connection.execute("UPDATE games SET watch_token = ?2 WHERE id = ?1", params![game_id, token]))?;
+    Ok(())
+}
+
 pub fn active(db: &Database) -> Result<Vec<GameRow>> {
     let rows = db.with(|connection| {
         connection.prepare(&format!("SELECT {GAME_COLUMNS} FROM games WHERE status = ?1"))?.query_map(params![ACTIVE], read_game)?.collect::<rusqlite::Result<Vec<_>>>()

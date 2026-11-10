@@ -1,12 +1,20 @@
 // One game, kept live: loaded once, then changed by the events the server pushes.
 // Events come over an EventSource, which resumes from the last one it saw by
 // itself; if that keeps failing, long polling takes over.
+//
+// A spectator follows a game the same way, through its spectator link: the server
+// sends them less, and turning the link off ends it.
 
-import { get, post } from "./api";
-import type { ChatMessage, GameEvent, GameView, LobbyView } from "./types";
+import { ApiError, get, post } from "./api";
+import type { ChatMessage, GameEvent, GameView, LobbyView, WatchView } from "./types";
 
 /// Event kinds that change so much it's simplest to fetch the game again.
-const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "game_over", "join_requested", "request_decided"]);
+const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "game_over", "join_requested", "request_decided", "watch_changed"]);
+const LINK_OFF = "The party has stopped sharing this game. Ask them for a new link.";
+
+/// Which game to follow: by its address, as a member or someone with its link, or
+/// by its spectator link's token.
+export type Following = { slug: string } | { watch: string };
 const FAILURES_BEFORE_POLLING = 3;
 /// Chat comes a page at a time, as the server sends it.
 const CHAT_PAGE = 50;
@@ -26,13 +34,15 @@ function prefersPolling(): boolean {
 }
 
 export class LiveGame {
-  view = $state<GameView | LobbyView | null>(null);
+  view = $state<GameView | LobbyView | WatchView | null>(null);
   error = $state<string | null>(null);
   /// The round the DM is playing right now, if any.
   thinking = $state<number | null>(null);
   /// The last time a round couldn't be played, and why.
   notice = $state<string | null>(null);
   online = $state<number[]>([]);
+  /// How many spectators have the game open.
+  watching = $state(0);
   connection = $state<"connecting" | "live" | "polling" | "offline">("connecting");
   /// Party chat, oldest first: what the game came with, what's arrived since, and
   /// any older pages fetched.
@@ -40,6 +50,8 @@ export class LiveGame {
   olderChat = $state(true);
 
   #slug: string;
+  /// Where the game's API lives: `/games/{slug}`, or `/watch/{token}` for a spectator.
+  #base: string;
   #seq = 0;
   #source: EventSource | null = null;
   #closed = false;
@@ -47,32 +59,48 @@ export class LiveGame {
   #refetching: Promise<void> | null = null;
   #polling = false;
 
-  constructor(slug: string) {
-    this.#slug = slug;
+  constructor(following: Following) {
+    this.#slug = "slug" in following ? following.slug : "";
+    this.#base = "slug" in following ? `/games/${following.slug}` : `/watch/${following.watch}`;
   }
 
+  /// The game, if you're in it.
   get game(): GameView | null {
     return this.view?.member ? this.view : null;
   }
 
+  /// The game, if you're watching it through its spectator link.
+  get watched(): WatchView | null {
+    return this.view && "spectator" in this.view ? this.view : null;
+  }
+
   async load() {
     try {
-      const view = await get<GameView | LobbyView>(`/games/${this.#slug}`);
+      const view = await get<GameView | LobbyView | WatchView>(this.#base);
       this.#take(view);
       this.error = null;
     } catch (error) {
-      this.error = (error as Error).message;
+      this.#failed(error);
     }
   }
 
-  #take(view: GameView | LobbyView) {
+  #failed(error: unknown) {
+    const linkOff = this.#base.startsWith("/watch/") && error instanceof ApiError && error.status === 404;
+    this.error = linkOff ? LINK_OFF : (error as Error).message;
+    if (linkOff) this.close();
+  }
+
+  #take(view: GameView | LobbyView | WatchView) {
     this.view = view;
-    if (view.member) {
+    if (view.member || "spectator" in view) {
       this.#seq = Math.max(this.#seq, view.last_seq);
       this.thinking = view.playing;
       this.online = view.members.filter((member) => member.online).map((member) => member.user_id);
-      this.#mergeChat(view.chat);
-      if (view.chat.length < CHAT_PAGE) this.olderChat = false;
+      this.watching = view.watching;
+      if (view.member) {
+        this.#mergeChat(view.chat);
+        if (view.chat.length < CHAT_PAGE) this.olderChat = false;
+      }
       if (!this.#source && !this.#polling && !this.#closed) {
         if (prefersPolling()) this.#poll();
         else this.#connect();
@@ -81,7 +109,7 @@ export class LiveGame {
   }
 
   #connect() {
-    const source = new EventSource(`/api/games/${this.#slug}/events?after=${this.#seq}`);
+    const source = new EventSource(`/api${this.#base}/events?after=${this.#seq}`);
     this.#source = source;
     source.onopen = () => {
       this.connection = "live";
@@ -97,7 +125,7 @@ export class LiveGame {
       if (this.#failures >= FAILURES_BEFORE_POLLING || source.readyState === EventSource.CLOSED) {
         source.close();
         this.#source = null;
-        this.#poll();
+        if (!this.#closed) this.#poll();
       }
     };
   }
@@ -112,10 +140,17 @@ export class LiveGame {
     if (me !== undefined && !this.online.includes(me)) this.online = [...this.online, me];
     while (!this.#closed) {
       try {
-        const { events, online } = await get<{ events: GameEvent[]; online: number[] }>(`/games/${this.#slug}/poll?after=${this.#seq}`);
-        this.online = online;
-        for (const event of events) this.#apply(event);
-      } catch {
+        const polled = await get<{ events: GameEvent[]; online: number[]; watching: number; last_seq?: number | null }>(`${this.#base}/poll?after=${this.#seq}`);
+        this.online = polled.online;
+        this.watching = polled.watching;
+        for (const event of polled.events) this.#apply(event);
+        // A spectator isn't sent everything, so the server says how far it read.
+        if (polled.last_seq) this.#seq = Math.max(this.#seq, polled.last_seq);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          this.#failed(error);
+          return;
+        }
         this.connection = "offline";
         await new Promise((resolve) => setTimeout(resolve, 5000));
         this.connection = "polling";
@@ -126,13 +161,19 @@ export class LiveGame {
   #apply(event: GameEvent) {
     if (event.kind === "presence") {
       this.online = event.payload.online;
+      this.watching = event.payload.watching ?? 0;
+      return;
+    }
+    if (event.kind === "watch_closed") {
+      this.error = LINK_OFF;
+      this.close();
       return;
     }
     if (event.seq !== undefined) {
       if (event.seq <= this.#seq) return;
       this.#seq = event.seq;
     }
-    const game = this.game;
+    const game = this.game ?? this.watched;
     switch (event.kind) {
       case "chat":
         this.#mergeChat([event.payload.message]);
@@ -219,6 +260,13 @@ export class LiveGame {
     } finally {
       await this.load();
     }
+  }
+
+  /// Turns the spectator link on, as a new link, or off. Returns the link.
+  async setWatching(on: boolean): Promise<string | null> {
+    const { watch_url } = await post<{ watch_url: string | null }>(`/games/${this.#slug}/watch`, { on });
+    await this.load();
+    return watch_url;
   }
 
   async inviteEmail(email: string) {

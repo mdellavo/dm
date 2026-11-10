@@ -137,6 +137,29 @@ export interface GameView {
   requests: JoinRequest[];
   /// The latest chat messages, oldest first.
   chat: ChatMessage[];
+  /// The link for watching the game without joining, if the owner has made one.
+  watch_url: string | null;
+  /// How many spectators have the game open.
+  watching: number;
+}
+
+/// A game seen through its spectator link: the story, map and party, but not the
+/// party's chat, who's asking to join, or the game's own address.
+export interface WatchView {
+  premise: string;
+  status: Status;
+  round: number;
+  owner_id: number;
+  tileset: string;
+  member: false;
+  spectator: true;
+  members: MemberView[];
+  state: GameState;
+  pending: Pending[];
+  rounds: PlayedRound[];
+  last_seq: number;
+  playing: number | null;
+  watching: number;
 }
 
 export interface ChatMessage {

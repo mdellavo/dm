@@ -1,5 +1,5 @@
 //! The game API. Anyone signed in can see a game's lobby by its link; everything
-//! else about a game is for its members.
+//! else about a game is for its members, apart from what its spectator link shows.
 
 use std::convert::Infallible;
 use std::time::Duration;
@@ -126,19 +126,24 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
             "request": request.map(|request| json!({"status": request.status, "decided_by": request.decided_by, "created_at": request.created_at})),
         }));
     };
-    let members_view: Vec<Value> = members
-        .iter()
-        .map(|member| json!({"user_id": member.user_id, "name": member.name, "role": member.role, "entity_id": member.entity_id, "online": online.contains(&member.user_id)}))
-        .collect();
     let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| pending_view(action, &members)).collect();
     Ok(json!({
         "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
-        "member": true, "me": me, "members": members_view, "state": game.state, "pending": pending,
+        "member": true, "me": me, "members": members_view(&members, &online), "state": game.state, "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
         "playing": state.tables.is_playing(game.id).then_some(game.round),
         "requests": store::pending_requests(&state.db, game.id)?,
         "chat": store::chat(&state.db, game.id, None, CHAT_PAGE)?,
+        "watch_url": store::watch_token(&state.db, game.id)?.map(|token| watch_url(state, &token)), "watching": state.hub.watching(game.id),
     }))
+}
+
+/// The party as players and spectators see it, and who has the game open.
+fn members_view(members: &[Member], online: &[i64]) -> Vec<Value> {
+    members
+        .iter()
+        .map(|member| json!({"user_id": member.user_id, "name": member.name, "role": member.role, "entity_id": member.entity_id, "online": online.contains(&member.user_id)}))
+        .collect()
 }
 
 fn pending_view(action: &Action, members: &[Member]) -> Value {
@@ -455,26 +460,47 @@ pub async fn events(
     if state.hub.streams(game.id, me.user_id) >= MAX_STREAMS_PER_PLAYER {
         return Err(ApiError::TooMany("This game is open in a lot of tabs. Close some and reload.".to_string()));
     }
-    let resume_from = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
-    let mut last = resume_from.or(query.after).unwrap_or(0);
-    let mut signals = state.hub.subscribe(game.id);
-    let mut closing = state.hub.closing();
     let presence = state.hub.arrive(game.id, me.user_id);
-    let hub = state.hub.clone();
+    Ok(event_stream(&state, game.id, resume_from(&headers, &query), presence, None))
+}
+
+/// Where a stream picks up: after the last event the browser saw, if it's
+/// reconnecting, or after `?after=`.
+fn resume_from(headers: &HeaderMap, query: &After) -> i64 {
+    let last_event = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
+    last_event.or(query.after).unwrap_or(0)
+}
+
+/// A game's events as server-sent events, for as long as `here` (whatever counts
+/// the listener as present) is held. For a spectator, `watching` is the link's
+/// token: only `SPECTATOR_EVENTS` are sent, and the stream ends with `watch_closed`
+/// once the link is turned off.
+fn event_stream<Here: Send + 'static>(state: &AppState, game_id: i64, mut last: i64, here: Here, watching: Option<String>) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>> + use<Here>> {
+    let mut signals = state.hub.subscribe(game_id);
+    let mut closing = state.hub.closing();
+    let (hub, db) = (state.hub.clone(), state.db.clone());
 
     let stream = async_stream::stream! {
-        let _presence = presence;
-        yield Ok(SseEvent::default().data(presence_event(&hub.online(game.id)).to_string()));
+        let _here = here;
+        yield Ok(SseEvent::default().data(presence_event(&hub.online(game_id), hub.watching(game_id)).to_string()));
         loop {
             if *closing.borrow() {
                 return;
             }
-            match hub.after(game.id, last, EVENTS_PER_READ) {
+            if let Some(token) = &watching
+                && !matches!(store::watch_token(&db, game_id), Ok(Some(current)) if &current == token)
+            {
+                yield Ok(SseEvent::default().data(json!({"kind": "watch_closed"}).to_string()));
+                return;
+            }
+            match hub.after(game_id, last, EVENTS_PER_READ) {
                 Ok(events) => {
                     let full = events.len() == EVENTS_PER_READ;
                     for event in events {
                         last = event.seq;
-                        yield Ok(sse_event(&event));
+                        if watching.is_none() || for_spectators(&event) {
+                            yield Ok(sse_event(&event));
+                        }
                     }
                     if full {
                         continue;
@@ -493,13 +519,13 @@ pub async fn events(
                 };
                 match signal {
                     Ok(Signal::Stored) | Err(RecvError::Lagged(_)) => break,
-                    Ok(Signal::Presence(online)) => yield Ok(SseEvent::default().data(presence_event(&online).to_string())),
+                    Ok(Signal::Presence { online, watching }) => yield Ok(SseEvent::default().data(presence_event(&online, watching).to_string())),
                     Err(RecvError::Closed) => return,
                 }
             }
         }
     };
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20)))
 }
 
 fn sse_event(event: &Event) -> SseEvent {
@@ -510,31 +536,115 @@ fn sse_event(event: &Event) -> SseEvent {
 /// there's anything after `after`, or after 25 seconds with nothing.
 pub async fn poll(State(state): State<AppState>, user: User, Path(slug): Path<String>, Query(query): Query<After>) -> ApiResult<Json<Value>> {
     let (game, me, _) = as_member(&state, &slug, &user)?;
-    let after = query.after.unwrap_or(0);
-    let mut signals = state.hub.subscribe(game.id);
-    let mut closing = state.hub.closing();
     state.hub.touch(game.id, me.user_id);
-    let mut events = state.hub.after(game.id, after, EVENTS_PER_READ)?;
-    if events.is_empty() {
-        let waited = tokio::time::timeout(POLL_WAIT, async {
-            loop {
-                let signal = tokio::select! {
-                    signal = signals.recv() => signal,
-                    _ = closing.wait_for(|closing| *closing) => return false,
-                };
-                match signal {
-                    Ok(Signal::Stored) | Err(RecvError::Lagged(_)) => return true,
-                    Ok(Signal::Presence(_)) => {}
-                    Err(RecvError::Closed) => return false,
-                }
-            }
-        })
-        .await;
-        if waited == Ok(true) {
-            events = state.hub.after(game.id, after, EVENTS_PER_READ)?;
-        }
+    let events = wait_for_events(&state, game.id, query.after.unwrap_or(0)).await?;
+    Ok(Json(json!({"events": events, "online": state.hub.online(game.id), "watching": state.hub.watching(game.id)})))
+}
+
+/// Events after `after`, waiting up to 25 seconds for one if there are none yet.
+async fn wait_for_events(state: &AppState, game_id: i64, after: i64) -> ApiResult<Vec<Event>> {
+    let mut signals = state.hub.subscribe(game_id);
+    let mut closing = state.hub.closing();
+    let events = state.hub.after(game_id, after, EVENTS_PER_READ)?;
+    if !events.is_empty() {
+        return Ok(events);
     }
-    Ok(Json(json!({"events": events, "online": state.hub.online(game.id)})))
+    let waited = tokio::time::timeout(POLL_WAIT, async {
+        loop {
+            let signal = tokio::select! {
+                signal = signals.recv() => signal,
+                _ = closing.wait_for(|closing| *closing) => return false,
+            };
+            match signal {
+                Ok(Signal::Stored) | Err(RecvError::Lagged(_)) => return true,
+                Ok(Signal::Presence { .. }) => {}
+                Err(RecvError::Closed) => return false,
+            }
+        }
+    })
+    .await;
+    Ok(if waited == Ok(true) { state.hub.after(game_id, after, EVENTS_PER_READ)? } else { Vec::new() })
+}
+
+// Spectators: anyone with a game's spectator link can watch it, signed in or not.
+// They see the story, the map and the party, but never the party's chat, who's
+// asking to join, or anyone's email address, and they can't change anything.
+
+/// What spectators are sent, out of everything that happens in a game. Anything
+/// new stays out until it's added here.
+const SPECTATOR_EVENTS: &[&str] = &["game_started", "member_joined", "action", "round_started", "round_played", "round_failed", "paused", "game_over"];
+/// Spectators' event streams open on one game at once.
+const MAX_SPECTATORS: usize = 50;
+
+fn for_spectators(event: &Event) -> bool {
+    SPECTATOR_EVENTS.contains(&event.kind.as_str())
+}
+
+#[derive(Deserialize)]
+pub struct Watching {
+    on: bool,
+}
+
+/// Turns the game's spectator link on, as a new link that replaces any old one, or
+/// off. Only the owner can, since it shows the party's game to people outside it.
+pub async fn set_watching(State(state): State<AppState>, user: User, Path(slug): Path<String>, Json(request): Json<Watching>) -> ApiResult<Json<Value>> {
+    let (game, me, _) = as_member(&state, &slug, &user)?;
+    if me.role != store::OWNER {
+        return Err(ApiError::Forbidden("Only whoever made the game can share it with spectators.".to_string()));
+    }
+    let token = request.on.then(crate::secret::token);
+    store::set_watch_token(&state.db, game.id, token.as_deref())?;
+    state.tables.log(&game, "watch_link", json!({"on": request.on}));
+    // Wakes spectators' streams, which end if their link has gone.
+    state.hub.publish(game.id, "watch_changed", json!({"on": request.on}))?;
+    Ok(Json(json!({"watch_url": token.map(|token| watch_url(&state, &token))})))
+}
+
+fn watch_url(state: &AppState, token: &str) -> String {
+    format!("{}/watch/{token}", state.config.public_url)
+}
+
+/// The game behind a spectator link, or 404 if the link is off or never was.
+fn watched(state: &AppState, token: &str) -> ApiResult<GameRow> {
+    store::by_watch_token(&state.db, token)?.ok_or(ApiError::NotFound)
+}
+
+/// A game as spectators see it.
+pub async fn watch_game(State(state): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<Value>> {
+    let game = watched(&state, &token)?;
+    let members = store::members(&state.db, game.id)?;
+    let online = state.hub.online(game.id);
+    let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| pending_view(action, &members)).collect();
+    Ok(Json(json!({
+        "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
+        "member": false, "spectator": true, "members": members_view(&members, &online), "state": game.state, "pending": pending,
+        "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
+        "playing": state.tables.is_playing(game.id).then_some(game.round), "watching": state.hub.watching(game.id),
+    })))
+}
+
+/// A spectator's event stream: like a member's, without chat and join requests.
+pub async fn watch_events(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Query(query): Query<After>,
+    headers: HeaderMap,
+) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
+    let game = watched(&state, &token)?;
+    let watcher = state.hub.watch(game.id, MAX_SPECTATORS).ok_or_else(|| ApiError::TooMany("Lots of people are watching this game. Try again later.".to_string()))?;
+    Ok(event_stream(&state, game.id, resume_from(&headers, &query), watcher, Some(token)))
+}
+
+/// Long polling for spectators. Spectators who poll aren't counted as watching.
+pub async fn watch_poll(State(state): State<AppState>, Path(token): Path<String>, Query(query): Query<After>) -> ApiResult<Json<Value>> {
+    let game = watched(&state, &token)?;
+    let events: Vec<Event> = wait_for_events(&state, game.id, query.after.unwrap_or(0)).await?;
+    // The link may have been turned off while waiting.
+    watched(&state, &token)?;
+    // Filtered after the wait, so a poll that only saw chat still moves on past it.
+    let last = events.last().map(|event| event.seq);
+    let events: Vec<&Event> = events.iter().filter(|event| for_spectators(event)).collect();
+    Ok(Json(json!({"events": events, "last_seq": last, "online": state.hub.online(game.id), "watching": state.hub.watching(game.id)})))
 }
 
 // Notifications: a device's subscription, and which games a player wants to hear about.

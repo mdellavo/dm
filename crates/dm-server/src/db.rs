@@ -178,6 +178,10 @@ const MIGRATIONS: &[&str] = &["
     CREATE INDEX push_subscriptions_user ON push_subscriptions (user_id);
     -- ...and whether they want to hear about each game they're in.
     ALTER TABLE game_members ADD COLUMN notify INTEGER NOT NULL DEFAULT 0;
+", "
+    -- A link for watching the game without joining it, while the party wants one.
+    ALTER TABLE games ADD COLUMN watch_token TEXT;
+    CREATE UNIQUE INDEX games_watch_token ON games (watch_token);
 "];
 
 #[derive(Debug)]

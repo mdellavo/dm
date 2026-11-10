@@ -4,7 +4,8 @@
 //! broadcast channel per game wakes whoever is waiting. A client that reconnects
 //! asks for everything after the last number it saw, so it never misses a round,
 //! however long it was away. Presence (who has the game open) isn't stored: it's
-//! sent as it changes, and included whenever a game is fetched.
+//! sent as it changes, and included whenever a game is fetched. Spectators, who
+//! watch through a game's link without joining, are counted but not named.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -34,8 +35,9 @@ pub struct Event {
 pub enum Signal {
     /// An event was stored; read it from the database.
     Stored,
-    /// The members who have the game open changed.
-    Presence(Vec<i64>),
+    /// The members who have the game open, or how many spectators are watching,
+    /// changed.
+    Presence { online: Vec<i64>, watching: usize },
 }
 
 #[derive(Default)]
@@ -44,6 +46,8 @@ struct Here {
     streams: HashMap<i64, usize>,
     /// Long-polling users, by when they last asked.
     polled: HashMap<i64, Instant>,
+    /// Spectators' open event streams.
+    watching: usize,
 }
 
 pub struct Hub {
@@ -176,6 +180,27 @@ impl Hub {
         }
     }
 
+    /// Counts a spectator's event stream as watching for as long as the returned
+    /// guard lives, unless `limit` are watching already.
+    pub fn watch(self: &Arc<Self>, game_id: i64, limit: usize) -> Option<Watcher> {
+        {
+            let mut here = self.here.lock().expect("presence mutex poisoned");
+            let game = here.entry(game_id).or_default();
+            if game.watching >= limit {
+                return None;
+            }
+            game.watching += 1;
+        }
+        self.presence_changed(game_id);
+        Some(Watcher { hub: Arc::clone(self), game_id })
+    }
+
+    /// How many spectators have the game open.
+    pub fn watching(&self, game_id: i64) -> usize {
+        let here = self.here.lock().expect("presence mutex poisoned");
+        here.get(&game_id).map_or(0, |game| game.watching)
+    }
+
     /// Who has the game open, in ID order.
     pub fn online(&self, game_id: i64) -> Vec<i64> {
         let here = self.here.lock().expect("presence mutex poisoned");
@@ -192,7 +217,7 @@ impl Hub {
     }
 
     fn presence_changed(&self, game_id: i64) {
-        let _ = self.sender(game_id).send(Signal::Presence(self.online(game_id)));
+        let _ = self.sender(game_id).send(Signal::Presence { online: self.online(game_id), watching: self.watching(game_id) });
     }
 }
 
@@ -209,9 +234,27 @@ impl Drop for Presence {
     }
 }
 
+/// Keeps a spectator counted as watching until dropped.
+pub struct Watcher {
+    hub: Arc<Hub>,
+    game_id: i64,
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        {
+            let mut here = self.hub.here.lock().expect("presence mutex poisoned");
+            if let Some(game) = here.get_mut(&self.game_id) {
+                game.watching = game.watching.saturating_sub(1);
+            }
+        }
+        self.hub.presence_changed(self.game_id);
+    }
+}
+
 /// A presence update as clients receive it.
-pub fn presence_event(online: &[i64]) -> Value {
-    json!({"kind": "presence", "payload": {"online": online}})
+pub fn presence_event(online: &[i64], watching: usize) -> Value {
+    json!({"kind": "presence", "payload": {"online": online, "watching": watching}})
 }
 
 #[cfg(test)]
@@ -246,12 +289,25 @@ mod tests {
         let mut listener = hub.subscribe(1);
         let first = hub.arrive(1, 7);
         let second = hub.arrive(1, 7);
-        assert!(matches!(listener.recv().await.unwrap(), Signal::Presence(online) if online == [7]));
+        assert!(matches!(listener.recv().await.unwrap(), Signal::Presence { online, .. } if online == [7]));
         hub.touch(1, 3);
         assert_eq!(hub.online(1), [3, 7]);
         drop(first);
         assert_eq!(hub.online(1), [3, 7], "still one stream open");
         drop(second);
         assert_eq!(hub.online(1), [3]);
+    }
+
+    #[tokio::test]
+    async fn counts_spectators_up_to_a_limit() {
+        let hub = hub();
+        let first = hub.watch(1, 2).unwrap();
+        let _second = hub.watch(1, 2).unwrap();
+        assert!(hub.watch(1, 2).is_none(), "two is the limit");
+        assert_eq!(hub.watching(1), 2);
+        assert!(hub.online(1).is_empty(), "spectators aren't players");
+        drop(first);
+        assert_eq!(hub.watching(1), 1);
+        assert!(hub.watch(1, 2).is_some());
     }
 }

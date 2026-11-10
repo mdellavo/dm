@@ -1,11 +1,19 @@
 <script lang="ts">
-  // Who's in the party, and who has the game open right now.
+  // Who's in the party, and who has the game open right now, and how many people
+  // are watching through the spectator link.
   import { playerColour } from "../lib/look";
   import type { Tileset } from "../lib/tileset";
   import type { GameState, MemberView } from "../lib/types";
   import Sprite from "./Sprite.svelte";
 
-  let { members, online, state, tiles, me }: { members: MemberView[]; online: number[]; state: GameState; tiles: Tileset | null; me: number } = $props();
+  let {
+    members,
+    online,
+    state,
+    tiles,
+    me = null,
+    watching = 0,
+  }: { members: MemberView[]; online: number[]; state: GameState; tiles: Tileset | null; me?: number | null; watching?: number } = $props();
   const here = $derived(members.filter((member) => online.includes(member.user_id)).length);
 </script>
 
@@ -23,6 +31,9 @@
     </span>
   {/each}
   <span class="faint count">{here} here</span>
+  {#if watching}
+    <span class="faint count" title="{watching} watching through the spectator link"><span aria-hidden="true">👁</span> {watching}<span class="sr-only"> watching</span></span>
+  {/if}
 </div>
 
 <style>

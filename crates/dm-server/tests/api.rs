@@ -179,7 +179,7 @@ async fn sign_in(server: &Server, email: &str, name: Option<&str>, by_link: bool
 #[tokio::test]
 async fn serves_the_app_for_its_own_paths_and_json_for_the_api() {
     let server = serve().await;
-    for path in ["/", "/g/some-game", "/login?token=abc"] {
+    for path in ["/", "/g/some-game", "/login?token=abc", "/watch/abc"] {
         let response = reqwest::get(format!("{}{path}", server.base)).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         assert!(response.text().await.unwrap().contains("<title>app</title>"), "{path}");
@@ -487,6 +487,95 @@ async fn the_party_chats_and_the_dm_never_hears_it() {
         let sent = request.to_string();
         assert!(!sent.contains("betray the innkeeper") && !sent.contains("spam"), "chat reached the DM: {sent}");
     }
+}
+
+#[tokio::test]
+async fn spectators_watch_through_a_link_without_the_partys_chat() {
+    let server = serve().await;
+    let (alice, slug, seq) = started_game(&server).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let (_, invite) = alice.post(&format!("/api/games/{slug}/invites"), json!({})).await;
+    bob.post(&format!("/api/games/{slug}/join"), json!({"invite": invite["token"]})).await;
+    let anyone = reqwest::Client::new();
+    let watch = async |path: &str| {
+        let response = anyone.get(format!("{}/api/watch/{path}", server.base)).send().await.unwrap();
+        let status = response.status();
+        (status, response.json::<Value>().await.unwrap_or(Value::Null))
+    };
+
+    // Only the owner turns it on, and the whole party sees the link.
+    assert_eq!(bob.post(&format!("/api/games/{slug}/watch"), json!({"on": true})).await.0, StatusCode::FORBIDDEN);
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    assert!(game["watch_url"].is_null());
+    let (status, link) = alice.post(&format!("/api/games/{slug}/watch"), json!({"on": true})).await;
+    assert_eq!(status, StatusCode::OK);
+    let url = link["watch_url"].as_str().unwrap().to_string();
+    let token = url.rsplit('/').next().unwrap().to_string();
+    assert_eq!(url, format!("{}/watch/{token}", server.base));
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["watch_url"], url.as_str());
+
+    // Someone not signed in sees the story, map and party, and nothing private.
+    alice.post(&format!("/api/games/{slug}/chat"), json!({"text": "secret plan: betray the innkeeper"})).await;
+    let (status, view) = watch(&token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((view["spectator"].as_bool(), view["rounds"].as_array().unwrap().len(), view["members"].as_array().unwrap().len()), (Some(true), 1, 2));
+    let shown = view.to_string();
+    for private in ["betray", "@example.com", &slug, "\"chat\"", "\"requests\"", "\"me\"", "watch_url"] {
+        assert!(!shown.contains(private), "a spectator saw {private}: {shown}");
+    }
+    assert_eq!(watch("not-a-link").await.0, StatusCode::NOT_FOUND);
+
+    // As it's played, they get the actions and rounds, but not the chat.
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I wave"})).await;
+    alice.post(&format!("/api/games/{slug}/go"), json!({})).await;
+    alice.wait_for(&slug, "round_played", seq).await;
+    let (_, polled) = watch(&format!("{token}/poll?after={seq}")).await;
+    let kinds: Vec<&str> = polled["events"].as_array().unwrap().iter().map(|event| event["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["member_joined", "action", "round_started", "round_played"], "{polled}");
+    assert!(!polled.to_string().contains("betray"));
+    let (_, after_all) = watch(&format!("{token}/poll?after={}", polled["last_seq"])).await;
+    assert!(after_all["events"].as_array().unwrap().is_empty());
+
+    // Watching as a stream counts them, for the party to see.
+    let response = anyone.get(format!("{}/api/watch/{token}/events?after={}", server.base, polled["last_seq"])).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut stream = response.bytes_stream();
+    let mut received = String::new();
+    let mut next_data = async |received: &mut String| -> Value {
+        loop {
+            if let Some(end) = received.find("\n\n") {
+                let block: String = received.drain(..end + 2).collect();
+                if let Some(data) = block.lines().find_map(|line| line.strip_prefix("data: ")) {
+                    return serde_json::from_str(data).unwrap();
+                }
+                continue;
+            }
+            let chunk = tokio::time::timeout(Duration::from_secs(10), stream.next()).await.unwrap().unwrap().unwrap();
+            received.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    };
+    assert_eq!(next_data(&mut received).await["payload"]["watching"], 1);
+    let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["watching"], 1);
+    assert!(!game["members"].as_array().unwrap().iter().any(|member| member["online"] == true && member["name"] == "Bob"), "spectators aren't players");
+
+    // A new link stops the old one, and their stream ends.
+    let (_, fresh) = alice.post(&format!("/api/games/{slug}/watch"), json!({"on": true})).await;
+    assert_ne!(fresh["watch_url"], url.as_str());
+    loop {
+        let event = next_data(&mut received).await;
+        assert_ne!(event["kind"], "watch_changed", "spectators aren't told about the link");
+        if event["kind"] == "watch_closed" {
+            break;
+        }
+    }
+    assert_eq!(watch(&token).await.0, StatusCode::NOT_FOUND);
+    let fresh_token = fresh["watch_url"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+    assert_eq!(watch(&fresh_token).await.0, StatusCode::OK);
+    let (_, off) = alice.post(&format!("/api/games/{slug}/watch"), json!({"on": false})).await;
+    assert!(off["watch_url"].is_null());
+    assert_eq!(watch(&fresh_token).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

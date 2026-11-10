@@ -15,18 +15,22 @@
   import Chat from "../components/Chat.svelte";
   import Presence from "../components/Presence.svelte";
   import Notify from "../components/Notify.svelte";
+  import Spectating from "../components/Spectating.svelte";
   import { BUZZ, buzz, keepAwake, showUnread } from "../lib/device";
 
-  let { slug, invite }: { slug: string; invite: string | null } = $props();
-  // App keys this component by slug, so a new game is a new component.
-  const live = new LiveGame(untrack(() => slug));
+  // A game by its address, or, with `watch`, by its spectator link's token: then it's
+  // shown read-only, without the party's chat, and needs no account.
+  let { slug = null, invite = null, watch = null }: { slug?: string | null; invite?: string | null; watch?: string | null } = $props();
+  // App keys this component by slug or token, so a new game is a new component.
+  const live = new LiveGame(untrack(() => (watch ? { watch } : { slug: slug ?? "" })));
+  const game = $derived(live.game ?? live.watched);
   let joinError = $state<string | null>(null);
   let tiles = $state<Tileset | null>(null);
   let tilesFailed = $state(false);
   let joining = $state(false);
 
   // Each player can draw the map their own way; the game's choice is the default.
-  const choiceKey = `dm.tileset.${untrack(() => slug)}`;
+  const choiceKey = `dm.tileset.${untrack(() => slug ?? "watching")}`;
   let chosen = $state<string | null>(readChoice());
   let tilesetOptions = $state<TilesetInfo[]>([]);
   function readChoice(): string | null {
@@ -42,7 +46,7 @@
       localStorage.setItem(choiceKey, id);
     } catch {}
   }
-  const tilesetId = $derived(chosen ?? live.game?.tileset ?? null);
+  const tilesetId = $derived(chosen ?? game?.tileset ?? null);
   $effect(() => {
     const id = tilesetId;
     if (!id) return;
@@ -57,6 +61,7 @@
   onMount(async () => {
     tilesets().then((index) => (tilesetOptions = index.tilesets), () => {});
     await live.load();
+    if (!slug) return;
     if (invite && live.view && !live.view.member) await join();
     else if (invite) router.navigate(`/g/${slug}`, { replace: true });
   });
@@ -92,7 +97,7 @@
   // doesn't get the game's events.
   $effect(() => {
     const view = live.view;
-    if (!view || view.member || view.request?.status !== "pending") return;
+    if (!view || view.member || "spectator" in view || view.request?.status !== "pending") return;
     const timer = setInterval(() => live.load(), 5000);
     return () => clearInterval(timer);
   });
@@ -120,18 +125,18 @@
     if (panel === "chat" || chatSeen === Infinity) chatSeen = newest;
   });
   $effect(() => {
-    const rounds = live.game?.rounds.length ?? 0;
+    const rounds = game?.rounds.length ?? 0;
     if (panel === "story" || roundsSeen === Infinity) roundsSeen = rounds;
   });
   const unreadChat = $derived(live.chat.filter((message) => message.id > chatSeen && message.user_id !== live.game?.me.user_id).length);
-  const newRounds = $derived(Math.max(0, (live.game?.rounds.length ?? 0) - roundsSeen));
+  const newRounds = $derived(Math.max(0, (game?.rounds.length ?? 0) - roundsSeen));
 
   // While the page is out of sight, its title (and an installed app's icon) counts
   // new rounds and messages, so a glance at the tabs says it's your move.
   let away = $state<{ rounds: number; chat: number } | null>(null);
   $effect(() => {
     const changed = () => {
-      away = document.hidden ? { rounds: live.game?.rounds.length ?? 0, chat: live.chat[live.chat.length - 1]?.id ?? 0 } : null;
+      away = document.hidden ? { rounds: game?.rounds.length ?? 0, chat: live.chat[live.chat.length - 1]?.id ?? 0 } : null;
     };
     document.addEventListener("visibilitychange", changed);
     return () => {
@@ -142,7 +147,7 @@
   const TITLE = "Dungeon Master";
   $effect(() => {
     const missed = away
-      ? Math.max(0, (live.game?.rounds.length ?? 0) - away.rounds) +
+      ? Math.max(0, (game?.rounds.length ?? 0) - away.rounds) +
         live.chat.filter((message) => message.id > away!.chat && message.user_id !== live.game?.me.user_id).length
       : 0;
     showUnread(missed, TITLE);
@@ -152,13 +157,13 @@
   // dice buzzes as they land instead (see Dice).
   let roundsKnown = -1;
   $effect(() => {
-    const rounds = live.game?.rounds ?? [];
-    if (roundsKnown >= 0 && rounds.length > roundsKnown && live.game?.status === "active" && !rounds[rounds.length - 1]?.rolls.length) buzz(BUZZ.yourMove);
+    const rounds = game?.rounds ?? [];
+    if (roundsKnown >= 0 && rounds.length > roundsKnown && game?.status === "active" && !rounds[rounds.length - 1]?.rolls.length) buzz(BUZZ.yourMove);
     roundsKnown = rounds.length;
   });
 
   // On a phone, the screen stays on while the game is being played.
-  onMount(() => keepAwake(() => live.game?.status === "active"));
+  onMount(() => keepAwake(() => game?.status === "active"));
 
   // The premise can run long, so it's one line until it's clicked.
   let premiseOpen = $state(false);
@@ -185,7 +190,7 @@
     return () => removeEventListener("scroll", checkLatest);
   });
   $effect(() => {
-    void live.game?.rounds.length;
+    void game?.rounds.length;
     queueMicrotask(checkLatest);
   });
 
@@ -226,18 +231,18 @@
     if (window.confirm("End this game for everyone? It can't be restarted.")) await live.end();
   }
 
-  const game = $derived(live.game);
+  const DOCKED = $derived(DOCK.filter((item) => live.game || item.id !== "chat"));
 </script>
 
 {#if live.error}
   <div class="page narrow card">
-    <h2>Couldn't open this game</h2>
+    <h2>{watch ? "Can't watch this game" : "Couldn't open this game"}</h2>
     <p class="error">{live.error}</p>
-    <p><a href="/" onclick={link}>Back to your games</a></p>
+    <p><a href="/" onclick={link}>{watch ? "Play an adventure of your own" : "Back to your games"}</a></p>
   </div>
 {:else if !live.view}
   <div class="page narrow muted">Loading…</div>
-{:else if !live.view.member}
+{:else if !live.view.member && !("spectator" in live.view)}
   {@const lobby = live.view}
   <div class="page narrow card stack outsider">
     <p class="eyebrow">{lobby.status === "lobby" ? "Gathering a party" : lobby.status === "active" ? `An adventure in progress · round ${lobby.round}` : "A finished adventure"}</p>
@@ -262,8 +267,15 @@
     {/if}
     {#if joinError}<p class="error">{joinError}</p>{/if}
   </div>
+{:else if live.game && live.game.status === "lobby"}
+  <Lobby {live} game={live.game} />
 {:else if game && game.status === "lobby"}
-  <Lobby {live} {game} />
+  <div class="page narrow card stack outsider">
+    <p class="eyebrow">Gathering a party</p>
+    <h2>{game.premise}</h2>
+    <p class="muted">Party: {game.members.map((member) => member.name).join(", ")}</p>
+    <p>The adventure hasn't started yet. This page shows it as soon as it does.</p>
+  </div>
 {:else if game}
   <div class="page game" class:docked={narrow}>
     <header class="title">
@@ -274,11 +286,12 @@
         {#if game.state.quest && game.status === "active"}<p class="quest">🎯 {game.state.quest}</p>{/if}
       </div>
       <div class="row tools">
-        <Presence members={game.members} online={live.online} state={game.state} {tiles} me={game.me.user_id} />
+        {#if !live.game}<span class="watching-tag" title="You're watching through a spectator link">👁 Watching</span>{/if}
+        <Presence members={game.members} online={live.online} state={game.state} {tiles} me={live.game?.me.user_id} watching={live.watching} />
         {#if live.connection !== "live"}<span class="faint conn">{live.connection === "polling" ? "Polling" : live.connection === "offline" ? "Offline" : "Connecting…"}</span>{/if}
-        {#if game.status === "active"}
-          <Notify {game} compact />
-          <GameMenu {live} {game} onend={confirmEnd} />
+        {#if live.game}
+          {#if live.game.status === "active"}<Notify game={live.game} compact />{/if}
+          <GameMenu {live} game={live.game} onend={confirmEnd} />
         {/if}
       </div>
     </header>
@@ -287,10 +300,10 @@
         <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{game.state.width} / {game.state.height}">
           {#if tiles}
             {#key tiles}
-              <MapView state={game.state} me={game.me.entity_id} {tiles} />
+              <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} />
             {/key}
           {:else if tilesFailed}
-            <MapGrid state={game.state} me={game.me.entity_id} />
+            <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
           {:else}
             <div class="map-loading" style:aspect-ratio="{game.state.width} / {game.state.height}"></div>
           {/if}
@@ -314,8 +327,8 @@
         <PartyCards state={game.state} members={game.members} online={live.online} {tiles} />
       </section>
       <section class="play">
-        <Requests {live} requests={game.requests} />
-        {#if !narrow}
+        {#if live.game}<Requests {live} requests={live.game.requests} />{/if}
+        {#if !narrow && live.game}
           <div class="tabs" role="tablist">
             <button role="tab" aria-selected={panel === "story"} class:active={panel === "story"} onclick={() => (view = "story")}>
               Story
@@ -334,12 +347,18 @@
             <button class="latest" onclick={toLatest}>Latest <span aria-hidden="true">↓</span></button>
           {/if}
         </div>
-        <div class="chat-panel" hidden={panel !== "chat"}>
-          <Chat {live} me={game.me.user_id} members={game.members} />
-        </div>
+        {#if live.game}
+          <div class="chat-panel" hidden={panel !== "chat"}>
+            <Chat {live} me={live.game.me.user_id} members={game.members} />
+          </div>
+        {/if}
         {#if game.status === "active"}
           <div class="act" hidden={!(panel === "story" || (narrow && panel === "map"))}>
-            <ActionBox {live} {game} />
+            {#if live.game}
+              <ActionBox {live} game={live.game} />
+            {:else if live.watched}
+              <Spectating {live} game={live.watched} />
+            {/if}
           </div>
         {:else}
           <div class="card over" hidden={panel !== "story"}><strong>The end.</strong> <a href="/new" onclick={link}>Start another adventure</a></div>
@@ -348,7 +367,7 @@
     </div>
     {#if narrow}
       <nav class="dock" aria-label="Game">
-        {#each DOCK as item (item.id)}
+        {#each DOCKED as item (item.id)}
           <button aria-current={view === item.id ? "page" : undefined} class:active={view === item.id} onclick={() => show(item.id)}>
             <span class="icon" aria-hidden="true">{item.icon}</span>
             <span class="label">{item.label}</span>
@@ -401,6 +420,7 @@
   @keyframes pulse { 50% { opacity: 0.3; } }
   @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
   .conn { font-size: 0.85rem; }
+  .watching-tag { font-size: 0.78rem; color: var(--accent); border: 1px solid var(--line); border-radius: 99px; padding: 0.1em 0.6em; white-space: nowrap; margin-right: 0.25rem; }
   /* On a phone: the map, then the story and the action box, then the party. */
   .layout { display: flex; flex-direction: column; gap: 1rem; }
   .world { display: contents; }

@@ -180,6 +180,20 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     `/login?error=...` with a message for players.
   - Tests fake Google's token endpoint (`fake_google` in `tests/api.rs`). Each code
     is the claims the ID token should carry.
+- **Spectator links** (`/watch/{token}`) show a game to anyone, signed in or not.
+  - The owner turns the link on (always as a new link, which stops the old one) or
+    off through `POST /games/{slug}/watch`. Members see it as `watch_url`.
+  - The token is kept unhashed in `games.watch_token`, so the party can copy it
+    again. It reveals nothing a copy of the database doesn't already hold.
+  - Spectators get only `SPECTATOR_EVENTS` (`api.rs`), a list of allowed kinds:
+    never chat, join requests, email addresses or the game's slug. A new event
+    kind stays hidden from them until it's added there.
+  - Their streams are counted (`Hub::watch`, at most `MAX_SPECTATORS` a game) and
+    shown to the party as "watching". They aren't players, so they never count
+    towards `online`. When the link changes, their stream sends `watch_closed`
+    and ends.
+  - In the web app, `Game.svelte` takes `watch` instead of `slug`, and
+    `LiveGame.watched` holds the view. Member-only parts check `live.game`.
 - **Notifications** (`push.rs`, `web/public/sw.js`) are Web Push, done by hand with
   RustCrypto crates.
   - The `web-push` crate needs OpenSSL, which the static musl build can't have.
