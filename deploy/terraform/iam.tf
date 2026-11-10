@@ -55,7 +55,7 @@ data "aws_iam_policy_document" "server" {
   statement {
     sid       = "ReadSecrets"
     actions   = ["ssm:GetParameter", "ssm:GetParameters"]
-    resources = [aws_ssm_parameter.anthropic_api_key.arn, aws_ssm_parameter.google_client_secret.arn]
+    resources = [aws_ssm_parameter.anthropic_api_key.arn, aws_ssm_parameter.google_client_secret.arn, aws_ssm_parameter.vapid_private_key.arn]
   }
 }
 

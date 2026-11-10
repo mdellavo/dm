@@ -1,4 +1,5 @@
-//! Games, their members, waiting actions, played rounds, invites, and the game log.
+//! Games, their members, waiting actions, played rounds, invites, the game log, and
+//! the devices players get notifications on.
 
 use anyhow::{Context, Result};
 use dm_engine::game::{self, Action, Player, Round};
@@ -9,6 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::db::{Database, now_ms};
+use crate::push::{Keys, Subscription};
 use crate::secret;
 
 pub const LOBBY: &str = "lobby";
@@ -48,6 +50,8 @@ pub struct Member {
     pub name: String,
     pub entity_id: String,
     pub joined_at: i64,
+    /// Whether they get a notification on their devices when a round is played.
+    pub notify: bool,
 }
 
 impl Member {
@@ -178,8 +182,10 @@ pub fn members(db: &Database, game_id: i64) -> Result<Vec<Member>> {
 
 fn members_in(connection: &Connection, game_id: i64) -> rusqlite::Result<Vec<Member>> {
     connection
-        .prepare("SELECT user_id, role, name, entity_id, joined_at FROM game_members WHERE game_id = ?1 ORDER BY joined_at, user_id")?
-        .query_map(params![game_id], |row| Ok(Member { user_id: row.get(0)?, role: row.get(1)?, name: row.get(2)?, entity_id: row.get(3)?, joined_at: row.get(4)? }))?
+        .prepare("SELECT user_id, role, name, entity_id, joined_at, notify FROM game_members WHERE game_id = ?1 ORDER BY joined_at, user_id")?
+        .query_map(params![game_id], |row| {
+            Ok(Member { user_id: row.get(0)?, role: row.get(1)?, name: row.get(2)?, entity_id: row.get(3)?, joined_at: row.get(4)?, notify: row.get(5)? })
+        })?
         .collect()
 }
 
@@ -215,7 +221,7 @@ pub fn add_member(db: &Database, game: &GameRow, user_id: i64, name: &str) -> Re
             let note = format!("{name} joins the party. Their character, \"{}\", is on the map; bring them into the story.", player.entity_id);
             insert_action(transaction, game.id, &Action::new(SYSTEM, &note, now))?;
         }
-        Ok(Member { user_id, role: PLAYER.to_string(), name: name.to_string(), entity_id: player.entity_id, joined_at: now })
+        Ok(Member { user_id, role: PLAYER.to_string(), name: name.to_string(), entity_id: player.entity_id, joined_at: now, notify: false })
     })
 }
 
@@ -315,6 +321,59 @@ pub fn rounds(db: &Database, game_id: i64) -> Result<Vec<PlayedRound>> {
             Ok(PlayedRound { round, actions: serde_json::from_str(&actions)?, narration, summary, rolls: read_rolls(&rolls)? })
         })
         .collect()
+}
+
+/// Devices one player can have notifications on: past this, the oldest is dropped.
+const MAX_DEVICES: i64 = 10;
+
+/// Remembers a device for a player's notifications. An endpoint already known (the
+/// same browser) is updated, and moves to whoever signed in on it last.
+pub fn save_subscription(db: &Database, user_id: i64, subscription: &Subscription) -> Result<()> {
+    db.with(|connection| {
+        connection.execute(
+            "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?1, ?2, ?3, ?4, ?5) \
+             ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth",
+            params![user_id, subscription.endpoint, subscription.keys.p256dh, subscription.keys.auth, now_ms()],
+        )?;
+        connection.execute(
+            "DELETE FROM push_subscriptions WHERE user_id = ?1 AND id NOT IN \
+             (SELECT id FROM push_subscriptions WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)",
+            params![user_id, MAX_DEVICES],
+        )?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Forgets a device: `user_id` for a player turning it off, or None when the push
+/// service says it's gone.
+pub fn delete_subscription(db: &Database, endpoint: &str, user_id: Option<i64>) -> Result<()> {
+    db.with(|connection| match user_id {
+        Some(user_id) => connection.execute("DELETE FROM push_subscriptions WHERE endpoint = ?1 AND user_id = ?2", params![endpoint, user_id]),
+        None => connection.execute("DELETE FROM push_subscriptions WHERE endpoint = ?1", params![endpoint]),
+    })?;
+    Ok(())
+}
+
+pub fn set_notify(db: &Database, game_id: i64, user_id: i64, on: bool) -> Result<()> {
+    db.with(|connection| connection.execute("UPDATE game_members SET notify = ?3 WHERE game_id = ?1 AND user_id = ?2", params![game_id, user_id, on]))?;
+    Ok(())
+}
+
+/// Every device of every member who wants to hear about a game.
+pub fn push_targets(db: &Database, game_id: i64) -> Result<Vec<(i64, Subscription)>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT push_subscriptions.user_id, endpoint, p256dh, auth FROM push_subscriptions \
+                 JOIN game_members ON game_members.user_id = push_subscriptions.user_id \
+                 WHERE game_members.game_id = ?1 AND game_members.notify = 1",
+            )?
+            .query_map(params![game_id], |row| {
+                Ok((row.get(0)?, Subscription { endpoint: row.get(1)?, keys: Keys { p256dh: row.get(2)?, auth: row.get(3)? } }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
 }
 
 /// A round's rolls: objects now, or one-line text for rounds played before each

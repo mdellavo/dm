@@ -228,6 +228,30 @@ Everything about how each round was played is kept in the game log: the prompt, 
 request and response, and every tool call. The owner can download it from
 `/api/games/{slug}/log`.
 
+### Notifications
+
+**🔔 Notify me** in a game's header gets you a notification on that device whenever
+a round is played and you don't have the game open. Tapping it opens the game.
+- It's per game and per player. Turning it on asks the browser's permission the
+  first time.
+- One notification is kept per game: a new round replaces the last.
+- Where it works:
+  - desktop Chrome, Edge, Firefox and Safari, while the browser is running
+  - Android, even with the browser closed
+  - iPhone and iPad (iOS 16.4 or later), but only once the game is on the Home
+    Screen and opened from there. The button explains this.
+
+It's Web Push (`crates/dm-server/src/push.rs`, `web/public/sw.js`):
+- **Each device:** subscribes with its browser's push service.
+- **Each notification:** encrypted for that one device (RFC 8291), and signed with
+  the server's key (VAPID, RFC 8292).
+- **Allowed endpoints:** only Google's, Mozilla's, Apple's and Microsoft's push
+  services.
+
+Make the server's key with `dm-server vapid-key` (or
+`cargo run -p dm-server -- vapid-key`), and set it as `DM_VAPID_PRIVATE_KEY`.
+`./dev.sh` makes one of its own.
+
 ### On a phone
 
 Below 960px wide, the game screen shows one view at a time, picked from a bar at the
@@ -277,6 +301,7 @@ crates/
   dm-server/    the backend
     auth.rs       email sign-in and sessions
     google.rs     signing in with Google (OpenID Connect, run on the server)
+    push.rs       notifications: Web Push encryption, VAPID, and sending
     api.rs        game routes
     store.rs      SQL for games, members, actions, rounds, invites, requests, chat
     play.rs       the round scheduler (Tables)
@@ -358,6 +383,8 @@ The server reads its settings from the environment.
 | `DM_MAIL` | `log` | Where email goes: `log` writes it to the log, and `ses` sends it through Amazon SES, using the environment's AWS credentials and `AWS_REGION`. |
 | `DM_MAIL_FROM` | none | Who email is from, like `Dungeon Master <noreply@example.com>`. Needed with `DM_MAIL=ses`. |
 | `DM_GOOGLE_CLIENT_ID`, `DM_GOOGLE_CLIENT_SECRET` | none | Turn on signing in with Google. Both are needed; see [Signing in with Google](#signing-in-with-google). |
+| `DM_VAPID_PRIVATE_KEY` | none | The server's key for notifications, from `dm-server vapid-key`. Without it, there are none. See [Notifications](#notifications). |
+| `DM_VAPID_SUBJECT` | the public URL, if https | Who push services can contact about this server: an `https:` URL or a `mailto:`. |
 
 `RUST_LOG` controls log verbosity. The default is `info,tower_http=warn`.
 
@@ -397,6 +424,15 @@ sent with an `Origin` other than `DM_PUBLIC_URL` are refused.
 | `GET /auth/methods` | `{email, google}`: which ways of signing in are on. |
 | `GET /auth/google?next=/path` | Not JSON: the browser goes here, and is sent to Google. Google sends it back to `GET /auth/google/callback`, which sets the session cookie and goes on to `next`, or to `/login?error=...` if it failed. |
 | `GET /me`, `PATCH /me {display_name}` | A display name is needed before making or joining a game. |
+
+**Notifications**
+
+| | |
+| --- | --- |
+| `GET /push/key` | `{public_key}`, the server's key for subscribing. 404 if the server sends no notifications. |
+| `POST /push/subscriptions` | A device's subscription, as the browser's `PushSubscription.toJSON()` gives it. Only push services' endpoints are accepted. |
+| `POST /push/unsubscribe {endpoint}` | Forgets one of your devices. |
+| `POST /games/{slug}/notify {on}` | Notifications for this game, on or off. `me.notify` in the game says which. |
 
 **Games**
 

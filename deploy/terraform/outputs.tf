@@ -39,3 +39,8 @@ output "google_secret_parameter" {
   description = "For signing in with Google: put the OAuth client's secret here (see secrets.tf)."
   value       = aws_ssm_parameter.google_client_secret.name
 }
+
+output "vapid_key_parameter" {
+  description = "For notifications: put the server's push key here (see secrets.tf)."
+  value       = aws_ssm_parameter.vapid_private_key.name
+}

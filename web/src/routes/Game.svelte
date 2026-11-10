@@ -14,6 +14,7 @@
   import Requests from "../components/Requests.svelte";
   import Chat from "../components/Chat.svelte";
   import Presence from "../components/Presence.svelte";
+  import Notify from "../components/Notify.svelte";
   import { BUZZ, buzz, keepAwake, showUnread } from "../lib/device";
 
   let { slug, invite }: { slug: string; invite: string | null } = $props();
@@ -250,6 +251,7 @@
       <div class="row tools">
         <Presence members={game.members} online={live.online} state={game.state} {tiles} me={game.me.user_id} />
         {#if live.connection !== "live"}<span class="faint conn">{live.connection === "polling" ? "Polling" : live.connection === "offline" ? "Offline" : "Connecting…"}</span>{/if}
+        {#if game.status === "active"}<Notify {game} />{/if}
         {#if game.status === "active"}<Invite {live} />{/if}
         {#if game.status === "active" && game.me.role === "owner"}
           <button class="quiet danger" onclick={() => confirmEnd()}>End game</button>

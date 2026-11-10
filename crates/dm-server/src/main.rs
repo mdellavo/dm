@@ -12,6 +12,12 @@ use tracing::{info, warn};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // `dm-server vapid-key` makes a key pair for notifications, and does nothing else.
+    if std::env::args().nth(1).as_deref() == Some("vapid-key") {
+        let (private, public) = dm_server::push::generate_key();
+        println!("DM_VAPID_PRIVATE_KEY={private}\n\nKeep that one secret. The public key, which browsers are given, is:\n{public}");
+        return Ok(());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,tower_http=warn".into()))
         .init();
@@ -31,6 +37,9 @@ async fn main() -> Result<()> {
     };
     if config.google.is_some() {
         info!("signing in with Google is on");
+    }
+    if config.vapid_private_key.is_some() {
+        info!("notifications are on");
     }
     let db = Database::open(&config.database)?;
     let listen = config.listen;

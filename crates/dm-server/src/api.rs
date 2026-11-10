@@ -536,3 +536,45 @@ pub async fn poll(State(state): State<AppState>, user: User, Path(slug): Path<St
     }
     Ok(Json(json!({"events": events, "online": state.hub.online(game.id)})))
 }
+
+// Notifications: a device's subscription, and which games a player wants to hear about.
+
+/// The server's public key, which a browser subscribes with. 404 if there are no
+/// notifications on this server.
+pub async fn push_key(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let push = state.push.as_ref().ok_or(ApiError::NotFound)?;
+    Ok(Json(json!({"public_key": push.public_key()})))
+}
+
+/// Remembers this device for the player's notifications. The body is what the
+/// browser's `PushSubscription.toJSON()` gives.
+pub async fn subscribe(State(state): State<AppState>, user: User, Json(subscription): Json<crate::push::Subscription>) -> ApiResult<StatusCode> {
+    let push = state.push.as_ref().ok_or(ApiError::NotFound)?;
+    state.limiter.check(limits::PUSH_DEVICES_PER_USER, &user.id.to_string())?;
+    push.check(&subscription).map_err(|_| ApiError::BadRequest("This browser's notifications can't be used here.".to_string()))?;
+    store::save_subscription(&state.db, user.id, &subscription)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Unsubscribe {
+    endpoint: String,
+}
+
+/// Forgets one of the player's devices.
+pub async fn unsubscribe(State(state): State<AppState>, user: User, Json(request): Json<Unsubscribe>) -> ApiResult<StatusCode> {
+    store::delete_subscription(&state.db, &request.endpoint, Some(user.id))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Notify {
+    on: bool,
+}
+
+/// Turns notifications for this game on or off for the caller.
+pub async fn set_notify(State(state): State<AppState>, user: User, Path(slug): Path<String>, Json(request): Json<Notify>) -> ApiResult<StatusCode> {
+    let (game, _, _) = as_member(&state, &slug, &user)?;
+    store::set_notify(&state.db, game.id, user.id, request.on)?;
+    Ok(StatusCode::NO_CONTENT)
+}

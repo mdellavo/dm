@@ -164,6 +164,20 @@ const MIGRATIONS: &[&str] = &["
     );
     CREATE INDEX spend_game ON spend (game_id);
     CREATE INDEX spend_owner ON spend (owner_id, created_at);
+", "
+    -- Web Push: each device a player has turned notifications on for, as its
+    -- browser described it...
+    CREATE TABLE push_subscriptions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX push_subscriptions_user ON push_subscriptions (user_id);
+    -- ...and whether they want to hear about each game they're in.
+    ALTER TABLE game_members ADD COLUMN notify INTEGER NOT NULL DEFAULT 0;
 "];
 
 #[derive(Debug)]

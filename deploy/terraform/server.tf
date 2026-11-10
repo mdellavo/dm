@@ -50,6 +50,7 @@ resource "aws_instance" "server" {
     api_key_parameter   = aws_ssm_parameter.anthropic_api_key.name
     google_client_id    = var.google_client_id
     google_secret_param = aws_ssm_parameter.google_client_secret.name
+    vapid_key_param     = aws_ssm_parameter.vapid_private_key.name
     mail_from           = "${var.mail_from_name} <${local.mail_from_address}>"
     model               = var.model
     cost_limit_usd      = var.cost_limit_usd

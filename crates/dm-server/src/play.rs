@@ -20,6 +20,8 @@ use tracing::{info, warn};
 
 use crate::db::Database;
 use crate::hub::Hub;
+use crate::push::{Push, Sent};
+use crate::secret;
 use crate::store::{self, GameRow, Member, PlayedRound};
 
 /// As in the Matrix bot: a game ends after this many rounds.
@@ -53,10 +55,22 @@ pub struct Tables {
     /// Plays under way, from taking a round's actions to recording it, for shutdown
     /// to wait on.
     in_flight: AtomicUsize,
+    /// Notifications on players' devices, if the server has a push key.
+    push: Option<Arc<Push>>,
 }
 
 impl Tables {
-    pub fn new(db: Arc<Database>, hub: Arc<Hub>, anthropic: Option<Client>, usage: UsageTracker, model: String, round_timeout: Duration, budgets: Budgets) -> Arc<Self> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        db: Arc<Database>,
+        hub: Arc<Hub>,
+        anthropic: Option<Client>,
+        usage: UsageTracker,
+        model: String,
+        round_timeout: Duration,
+        budgets: Budgets,
+        push: Option<Arc<Push>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             db,
             hub,
@@ -71,6 +85,7 @@ impl Tables {
             budgets,
             closing: AtomicBool::new(false),
             in_flight: AtomicUsize::new(0),
+            push,
         })
     }
 
@@ -285,8 +300,38 @@ impl Tables {
         let event = json!({"round": round, "state": state, "game_over": ending.game_over});
         store::finish_round(&self.db, &game, &round, &state, ending.game_over, &event)?;
         self.hub.notify(game.id);
+        self.tell_devices(&game, &round, ending.game_over);
         info!(game = game.id, round = game.round + 1, over = ending.game_over, "played a round");
         Ok(())
+    }
+
+    /// Tells the members who asked, on their devices, that a round has been played:
+    /// everyone but those with the game open right now, who've seen it already. Sent
+    /// in the background; a device whose subscription has gone is forgotten.
+    fn tell_devices(&self, game: &GameRow, round: &PlayedRound, over: bool) {
+        let Some(push) = &self.push else { return };
+        let targets = match store::push_targets(&self.db, game.id) {
+            Ok(targets) => targets,
+            Err(err) => return warn!(err = format!("{err:#}"), game = game.id, "couldn't look up who to notify"),
+        };
+        let online = self.hub.online(game.id);
+        let message = round_message(game, round, over);
+        // Same topic for the whole game: a newer round replaces one not yet delivered.
+        let topic = secret::hash(&game.slug)[..32].to_string();
+        for (user_id, subscription) in targets.into_iter().filter(|(user_id, _)| !online.contains(user_id)) {
+            let (push, db, message, topic, game_id) = (Arc::clone(push), Arc::clone(&self.db), message.clone(), topic.clone(), game.id);
+            tokio::spawn(async move {
+                match push.send(&subscription, message.as_bytes(), &topic).await {
+                    Ok(Sent::Delivered) => {}
+                    Ok(Sent::Gone) => {
+                        if let Err(err) = store::delete_subscription(&db, &subscription.endpoint, None) {
+                            warn!(err = format!("{err:#}"), "couldn't forget a device");
+                        }
+                    }
+                    Err(err) => warn!(err = format!("{err:#}"), game = game_id, user = user_id, "couldn't send a notification"),
+                }
+            });
+        }
     }
 
     pub fn log(&self, game: &GameRow, kind: &str, data: serde_json::Value) {
@@ -301,4 +346,34 @@ impl Tables {
             warn!(err = format!("{err:#}"), game = game.id, "failed to write to the game log");
         }
     }
+}
+
+/// What a notification says: the game (by its premise), what happened, and the
+/// round's first sentence, with where a tap goes.
+fn round_message(game: &GameRow, round: &PlayedRound, over: bool) -> String {
+    let what = if over {
+        "The story has ended.".to_string()
+    } else if round.round == 0 {
+        "The adventure has begun. Your move.".to_string()
+    } else {
+        format!("Round {} is in. Your move.", round.round + 1)
+    };
+    let body = format!("{what}\n{}", first_sentence(&round.narration, 140));
+    json!({"title": clip(&game.premise, 60), "body": body.trim_end(), "url": format!("/g/{}", game.slug), "tag": game.slug}).to_string()
+}
+
+/// The narration's first sentence, without its Markdown, at most `chars` long.
+fn first_sentence(narration: &str, chars: usize) -> String {
+    let plain = narration.replace("**", "").replace('_', "");
+    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let end = plain.char_indices().find(|&(at, c)| matches!(c, '.' | '!' | '?') && plain[at + c.len_utf8()..].starts_with(' ')).map(|(at, c)| at + c.len_utf8());
+    clip(&plain[..end.unwrap_or(plain.len())], chars)
+}
+
+fn clip(text: &str, chars: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= chars {
+        return text.to_string();
+    }
+    format!("{}…", text.chars().take(chars - 1).collect::<String>().trim_end())
 }

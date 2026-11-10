@@ -39,6 +39,14 @@ pub struct Config {
     pub trust_proxy: bool,
     /// Signing in with Google, if it's set up.
     pub google: Option<GoogleConfig>,
+    /// The server's Web Push key (base64url, from `dm-server vapid-key`). Without
+    /// one, there are no notifications.
+    pub vapid_private_key: Option<String>,
+    /// Who push services can contact about this server: an https URL or a mailto.
+    /// Without one, the public URL if it's https.
+    pub vapid_subject: Option<String>,
+    /// Tests only: send notifications to any endpoint, like a local fake push service.
+    pub push_any_endpoint: bool,
 }
 
 /// An OAuth client from Google Cloud Console ("Web application"), with
@@ -69,8 +77,8 @@ impl Config {
     /// `DM_COST_LIMIT_USD`, `DM_GAME_COST_LIMIT_USD`, `DM_USER_DAILY_COST_USD`,
     /// `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`, `DM_MAX_GAMES_PER_USER`,
     /// `DM_WEB_DIR`, `DM_PROMPTS_DIR`, `DM_MAIL`, `DM_MAIL_FROM`, `DM_TRUST_PROXY`,
-    /// `DM_GOOGLE_CLIENT_ID` and `DM_GOOGLE_CLIENT_SECRET`, each with a default fit for
-    /// development.
+    /// `DM_GOOGLE_CLIENT_ID`, `DM_GOOGLE_CLIENT_SECRET`, `DM_VAPID_PRIVATE_KEY` and
+    /// `DM_VAPID_SUBJECT`, each with a default fit for development.
     pub fn from_env() -> Result<Self> {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
         let listen: SocketAddr = var("DM_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".to_string()).parse().context("DM_LISTEN isn't an address like 127.0.0.1:8080")?;
@@ -109,7 +117,16 @@ impl Config {
             mail_from: var("DM_MAIL_FROM"),
             trust_proxy: matches!(var("DM_TRUST_PROXY").as_deref(), Some("1" | "true" | "yes")),
             google,
+            vapid_private_key: var("DM_VAPID_PRIVATE_KEY"),
+            vapid_subject: var("DM_VAPID_SUBJECT"),
+            push_any_endpoint: false,
         })
+    }
+
+    /// Who push services can contact: DM_VAPID_SUBJECT, the public URL if it's https,
+    /// or a placeholder in development.
+    pub fn push_subject(&self) -> String {
+        self.vapid_subject.clone().unwrap_or_else(|| if self.https() { self.public_url.clone() } else { "mailto:dm@localhost".to_string() })
     }
 
     /// Whether cookies should be marked Secure.

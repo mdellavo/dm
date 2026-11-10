@@ -20,11 +20,11 @@ What Terraform (`deploy/terraform`) makes:
 | | |
 | --- | --- |
 | **EC2** | One instance with an Elastic IP, encrypted gp3 disk, IMDSv2 only, and standard CPU credits, so a busy spell slows it down rather than billing extra. Only ports 80 and 443 are open. |
-| **IAM** | An instance role that can: read releases from the bucket; read and write backups; send email from `noreply@<domain>` only; read the API key and Google client secret parameters; and use SSM, for a shell and for deploys. No access keys anywhere. |
+| **IAM** | An instance role that can: read releases from the bucket; read and write backups; send email from `noreply@<domain>` only; read the API key, Google client secret and push key parameters; and use SSM, for a shell and for deploys. No access keys anywhere. |
 | **S3** | One private, encrypted, versioned bucket. `releases/` expires after 90 days, and old backup versions after 30. |
 | **SES** | The domain as a sending identity with DKIM, a `mail.<domain>` MAIL FROM with SPF, and a DMARC record. |
 | **Route 53** | The `A` record for the domain, and the email records. It can create the hosted zone or use one you have. |
-| **SSM Parameter Store** | `/dm/anthropic-api-key` and `/dm/google-client-secret`, SecureStrings you fill in yourself, so secrets never pass through Terraform. |
+| **SSM Parameter Store** | `/dm/anthropic-api-key`, `/dm/google-client-secret` and `/dm/vapid-private-key`, SecureStrings you fill in yourself, so secrets never pass through Terraform. |
 
 On first boot, the instance:
 - installs Caddy and Litestream (pinned versions, checked against their published
@@ -161,6 +161,41 @@ aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" \
 **Game logs** are a different thing: they record how Claude played each round (the
 prompt, every tool call and the cost). A game's owner can read them in the browser at
 `https://<domain>/api/games/<slug>/log`.
+
+## Notifications
+
+Players can turn on a notification for when a round is played (Web Push). It needs a
+key for the server, which you make once and keep: browsers subscribe to it, so a new
+key means everyone turning notifications on again.
+
+1. **Make the key,** from the repository:
+   ```sh
+   cargo run -p dm-server -- vapid-key
+   ```
+   It prints the private key, to keep secret, and the public key browsers get.
+2. **Put the private key in Parameter Store**, after `terraform apply`:
+   ```sh
+   aws ssm put-parameter --overwrite --type SecureString \
+     --name "$(terraform output -raw vapid_key_parameter)" --value '<the DM_VAPID_PRIVATE_KEY value>'
+   ```
+3. **Deploy** a release that has notifications (`deploy/deploy.sh`), and restart.
+
+A server made before notifications existed doesn't fetch the key yet, because the
+first-boot script only runs once. Either replace it (`terraform apply
+-replace=aws_instance.server`), or run this in a shell on it, after step 2:
+
+```sh
+sudo tee -a /usr/local/bin/dm-secrets >/dev/null <<'SCRIPT'
+vapid=$(/snap/bin/aws ssm get-parameter --region us-east-1 --name /dm/vapid-private-key --with-decryption --query Parameter.Value --output text 2>/dev/null || true)
+if [ -n "$vapid" ] && [ "$vapid" != unset ]; then printf 'DM_VAPID_PRIVATE_KEY=%s\n' "$vapid" >> /run/dm/secrets.env; fi
+SCRIPT
+sudo systemctl restart dm
+sudo journalctl -u dm -n 20 | grep -i notifications   # should say "notifications are on"
+```
+
+Notifications go out from the server to the push services (Google, Mozilla, Apple,
+Microsoft) over HTTPS. The security group already allows all outbound traffic, so
+nothing else needs opening.
 
 ## Signing in with Google
 

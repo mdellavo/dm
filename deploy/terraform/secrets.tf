@@ -33,3 +33,23 @@ resource "aws_ssm_parameter" "google_client_secret" {
     ignore_changes = [value]
   }
 }
+
+# The server's private key for notifications (Web Push), set the same way. Make one
+# with the server itself, and put the DM_VAPID_PRIVATE_KEY part in:
+#
+#   dm-server vapid-key        (or: cargo run -p dm-server -- vapid-key)
+#   aws ssm put-parameter --overwrite --type SecureString \
+#     --name /dm/vapid-private-key --value '...'
+#
+# Keep it: browsers subscribe to this key, and a new one means every player turning
+# notifications on again.
+resource "aws_ssm_parameter" "vapid_private_key" {
+  name        = "/${var.name}/vapid-private-key"
+  description = "The private key dm-server signs and sends notifications with"
+  type        = "SecureString"
+  value       = "unset"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}

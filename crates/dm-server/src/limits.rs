@@ -38,6 +38,8 @@ pub const JOIN_REQUESTS_PER_USER: Limit =
     Limit { name: "join-requests", count: 20, per: DAY, message: "You've asked to join a lot of games today. Try again tomorrow." };
 pub const EMAIL_INVITES_PER_USER: Limit =
     Limit { name: "email-invites", count: 30, per: DAY, message: "You've sent a lot of email invites today. Try again tomorrow." };
+pub const PUSH_DEVICES_PER_USER: Limit =
+    Limit { name: "push-devices", count: 30, per: DAY, message: "That's a lot of devices turned on for notifications today. Try again tomorrow." };
 pub const INVITE_LINKS_PER_USER: Limit = Limit { name: "invite-links", count: 50, per: DAY, message: "You've made a lot of invite links today. Try again tomorrow." };
 
 /// Which limit, and whose count: a user ID or an IP.

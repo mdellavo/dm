@@ -164,6 +164,18 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     `/login?error=...` with a message for players.
   - Tests fake Google's token endpoint (`fake_google` in `tests/api.rs`). Each code
     is the claims the ID token should carry.
+- **Notifications** (`push.rs`, `web/public/sw.js`) are Web Push, done by hand with
+  RustCrypto crates.
+  - The `web-push` crate needs OpenSSL, which the static musl build can't have.
+  - `matches_the_rfc_example` checks the encryption against RFC 8291's worked
+    example, byte for byte. Keep it passing.
+  - Endpoints come from browsers, so `Push::check` accepts only the push
+    services' hosts. That stops the server being used to POST anywhere (SSRF).
+    Don't loosen it. Tests use `push_any_endpoint` for a local fake service.
+  - They're sent from `Tables::tell_devices` after a round is recorded, in the
+    background, to members with `notify` on who aren't online.
+  - `sw.js` caches nothing. It's served `no-cache` like the page, so a new version
+    reaches browsers on the next load.
 - **Content Security Policy** (`lib.rs`): scripts, styles, images and connections only
   from this site, plus inline styles and `data:` images. A frontend change that loads
   anything from elsewhere will be blocked. Check the browser console after UI changes.

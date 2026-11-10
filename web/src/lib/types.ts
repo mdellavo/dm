@@ -61,6 +61,8 @@ export interface Member {
   name: string;
   entity_id: string;
   joined_at: number;
+  /// Whether they get a notification on their devices when a round is played.
+  notify: boolean;
 }
 
 export interface MemberView {

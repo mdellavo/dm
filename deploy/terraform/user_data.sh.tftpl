@@ -51,8 +51,8 @@ AWS_REGION=${region}
 RUST_LOG=info,tower_http=warn
 ENV
 
-# Fetches the Claude API key and Google's client secret from Parameter Store before
-# each start of dm-server, so rotating either only needs a restart. It runs as root (the AWS CLI is a snap,
+# Fetches the Claude API key, the push key and Google's client secret from Parameter
+# Store before each start of dm-server, so rotating any of them only needs a restart. It runs as root (the AWS CLI is a snap,
 # which the locked-down dm service can't run) and writes the key to /run, which is
 # in memory: it never touches the disk.
 cat > /usr/local/bin/dm-secrets <<'SECRETS'
@@ -72,6 +72,12 @@ if [ -n "$key" ]; then
   printf 'DM_ANTHROPIC_API_KEY=%s\n' "$key" >> /run/dm/secrets.env
 else
   echo "No Claude API key in ${api_key_parameter} yet, so rounds can't be played." >&2
+fi
+vapid=$(secret "${vapid_key_param}")
+if [ -n "$vapid" ]; then
+  printf 'DM_VAPID_PRIVATE_KEY=%s\n' "$vapid" >> /run/dm/secrets.env
+else
+  echo "No push key in ${vapid_key_param} yet, so there are no notifications." >&2
 fi
 %{ if google_client_id != "" ~}
 google=$(secret "${google_secret_param}")

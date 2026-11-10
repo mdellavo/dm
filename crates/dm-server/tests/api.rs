@@ -89,6 +89,9 @@ async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
         mail_from: None,
         trust_proxy: false,
         google: None,
+        vapid_private_key: None,
+        vapid_subject: None,
+        push_any_endpoint: false,
     };
     adjust(&mut config);
     std::fs::create_dir_all(&web_dir).unwrap();
@@ -752,4 +755,119 @@ async fn offers_google_only_when_its_set_up() {
     assert_eq!((status, methods), (StatusCode::OK, json!({"email": true, "google": false})));
     let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
     assert_eq!(http.get(format!("{}/api/auth/google", server.base)).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+}
+
+// Notifications, against a fake push service that keeps what it's sent. A path
+// ending in "gone" answers 410, as a push service does for an expired subscription.
+
+type Pushed = Arc<Mutex<Vec<(String, axum::http::HeaderMap, Vec<u8>)>>>;
+
+async fn fake_push_service() -> (String, Pushed) {
+    async fn receive(
+        State(seen): State<Pushed>,
+        axum::extract::Path(device): axum::extract::Path<String>,
+        headers: axum::http::HeaderMap,
+        body: axum::body::Bytes,
+    ) -> StatusCode {
+        let gone = device.ends_with("gone");
+        seen.lock().unwrap().push((device, headers, body.to_vec()));
+        if gone { StatusCode::GONE } else { StatusCode::CREATED }
+    }
+    let seen: Pushed = Arc::default();
+    let app = Router::new().route("/push/{device}", post(receive)).with_state(Arc::clone(&seen));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (base, seen)
+}
+
+/// A device's keys and the subscription its browser would send.
+fn device(endpoint: String) -> (p256::SecretKey, Vec<u8>, Value) {
+    use base64::Engine;
+    use p256::elliptic_curve::sec1::ToEncodedPoint;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let secret = p256::SecretKey::from_slice(&rand::random::<[u8; 32]>()).unwrap();
+    let auth: [u8; 16] = rand::random();
+    let subscription = json!({
+        "endpoint": endpoint, "expirationTime": null,
+        "keys": {"p256dh": b64.encode(secret.public_key().to_encoded_point(false).as_bytes()), "auth": b64.encode(auth)},
+    });
+    (secret, auth.to_vec(), subscription)
+}
+
+#[tokio::test]
+async fn notifies_players_away_from_the_game_on_their_devices() {
+    let (service, pushed) = fake_push_service().await;
+    let (private, public) = dm_server::push::generate_key();
+    let server = serve_with(|config| {
+        config.vapid_private_key = Some(private);
+        config.vapid_subject = Some("mailto:dm@example.com".to_string());
+        config.push_any_endpoint = true;
+    })
+    .await;
+    let (alice, slug, seq) = started_game(&server).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let (_, invite) = alice.post(&format!("/api/games/{slug}/invites"), json!({})).await;
+    bob.post(&format!("/api/games/{slug}/join"), json!({"invite": invite["token"]})).await;
+
+    let (status, key) = bob.get("/api/push/key").await;
+    assert_eq!((status, key["public_key"].as_str()), (StatusCode::OK, Some(public.as_str())));
+    let (bob_device, bob_auth, bob_subscription) = device(format!("{service}/push/bob-phone"));
+    let (_, _, bob_old_device) = device(format!("{service}/push/bob-old-gone"));
+    let (_, _, alice_subscription) = device(format!("{service}/push/alice-laptop"));
+    for (player, subscription) in [(&bob, &bob_subscription), (&bob, &bob_old_device), (&alice, &alice_subscription)] {
+        assert_eq!(player.post("/api/push/subscriptions", subscription.clone()).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(player.post(&format!("/api/games/{slug}/notify"), json!({"on": true})).await.0, StatusCode::NO_CONTENT);
+    }
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["me"]["notify"], true);
+    let broken = json!({"endpoint": format!("{service}/push/x"), "keys": {"p256dh": "AAAA", "auth": "AAAA"}});
+    assert_eq!(bob.post("/api/push/subscriptions", broken).await.0, StatusCode::BAD_REQUEST);
+
+    // Alice has the game open (she's polling); Bob doesn't. A round is played.
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I walk on"})).await;
+    alice.wait_for(&slug, "round_played", seq).await;
+    for _ in 0..50 {
+        if pushed.lock().unwrap().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let sent = pushed.lock().unwrap().clone();
+    let mut devices: Vec<&str> = sent.iter().map(|(device, _, _)| device.as_str()).collect();
+    devices.sort_unstable();
+    assert_eq!(devices, ["bob-old-gone", "bob-phone"], "only Bob's devices: Alice is looking at the game");
+
+    let (_, headers, body) = sent.iter().find(|(device, _, _)| device == "bob-phone").unwrap();
+    assert_eq!(headers["content-encoding"], "aes128gcm");
+    assert_eq!(headers["ttl"], "43200");
+    assert!(headers["authorization"].to_str().unwrap().starts_with("vapid t="));
+    assert!(headers["authorization"].to_str().unwrap().ends_with(&format!(", k={public}")));
+    assert_eq!(headers["topic"].to_str().unwrap().len(), 32);
+    let message: Value = serde_json::from_slice(&dm_server::push::decrypt(&bob_device, &bob_auth, body).unwrap()).unwrap();
+    assert_eq!(message["title"], "a quiet road");
+    assert_eq!(message["url"], format!("/g/{slug}"));
+    assert!(message["body"].as_str().unwrap().starts_with("Round 2 is in. Your move.\nThe cave glows."), "{message}");
+
+    // The expired device is forgotten; Bob's phone isn't.
+    let left = dm_server::store::push_targets(&server.state.db, dm_server::store::by_slug(&server.state.db, &slug).unwrap().unwrap().id).unwrap();
+    let mut endpoints: Vec<String> = left.into_iter().map(|(_, subscription)| subscription.endpoint).collect();
+    endpoints.sort_unstable();
+    assert_eq!(endpoints, [format!("{service}/push/alice-laptop"), format!("{service}/push/bob-phone")]);
+
+    // Turned off, Bob hears nothing more.
+    bob.post(&format!("/api/games/{slug}/notify"), json!({"on": false})).await;
+    let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["me"]["notify"], false);
+    assert_eq!(bob.post("/api/push/unsubscribe", json!({"endpoint": format!("{service}/push/bob-phone")})).await.0, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn has_no_notifications_without_a_key() {
+    let server = serve().await;
+    let player = sign_in(&server, "dana@example.com", None, false).await;
+    assert_eq!(player.get("/api/push/key").await.0, StatusCode::NOT_FOUND);
+    let (_, _, subscription) = device("https://fcm.googleapis.com/fcm/send/abc".to_string());
+    assert_eq!(player.post("/api/push/subscriptions", subscription).await.0, StatusCode::NOT_FOUND);
 }

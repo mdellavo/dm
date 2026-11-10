@@ -93,7 +93,14 @@ env_args=(
   -e "DM_COST_LIMIT_USD=${DM_COST_LIMIT_USD:-2}"
   -e "RUST_LOG=${RUST_LOG:-info,tower_http=warn}"
 )
-for name in DM_ANTHROPIC_API_KEY DM_ANTHROPIC_BASE_URL DM_MODEL DM_ROUND_TIMEOUT_SECS; do
+# A push key of its own for development, made once, so notifications work locally.
+vapid_key="$ROOT/data/dev-vapid.key"
+if [[ ! -s "$vapid_key" ]]; then
+  mkdir -p "$ROOT/data"
+  (cd "$ROOT" && cargo run -q -p dm-server -- vapid-key) | sed -n 's/^DM_VAPID_PRIVATE_KEY=//p' >"$vapid_key"
+fi
+env_args+=(-e "DM_VAPID_PRIVATE_KEY=$(cat "$vapid_key")")
+for name in DM_ANTHROPIC_API_KEY DM_ANTHROPIC_BASE_URL DM_MODEL DM_ROUND_TIMEOUT_SECS DM_GOOGLE_CLIENT_ID DM_GOOGLE_CLIENT_SECRET; do
   if [[ -n "${!name:-}" ]]; then
     env_args+=(-e "$name=${!name}")
   fi

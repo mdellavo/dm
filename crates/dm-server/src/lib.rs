@@ -1,6 +1,6 @@
 //! The web app's backend: signing in by email (`auth`) or Google (`google`), games and their rounds (`api`,
 //! `store`, `play`), pushing what happens to players (`hub`), and keeping abuse and
-//! spend down (`limits`, and the budgets in `play`).
+//! spend down (`limits`, and the budgets in `play`), and notifications (`push`).
 
 pub mod api;
 pub mod auth;
@@ -13,6 +13,7 @@ pub mod limits;
 pub mod mail;
 pub mod play;
 pub mod prompts;
+pub mod push;
 pub mod secret;
 pub mod store;
 pub mod web;
@@ -48,6 +49,8 @@ pub struct AppState {
     pub tables: Arc<Tables>,
     pub prompts: Arc<Vec<prompts::Prompt>>,
     pub limiter: Arc<RateLimiter>,
+    /// Web Push, if the server has a key.
+    pub push: Option<Arc<push::Push>>,
 }
 
 impl AppState {
@@ -57,9 +60,16 @@ impl AppState {
         let hub = Arc::new(Hub::new(Arc::clone(&db)));
         let usage = UsageTracker::resume(store::load_usage(&db)?.unwrap_or_default(), config.cost_limit_usd);
         let budgets = Budgets { game_usd: config.game_cost_limit_usd, owner_daily_usd: config.user_daily_cost_usd };
-        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.round_timeout, budgets);
+        let push = match &config.vapid_private_key {
+            Some(key) => {
+                let push = push::Push::new(key, config.push_subject())?;
+                Some(Arc::new(if config.push_any_endpoint { push.allowing_any_endpoint() } else { push }))
+            }
+            None => None,
+        };
+        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.round_timeout, budgets, push.clone());
         let prompts = Arc::new(web::prompts(config.prompts_dir.as_deref())?);
-        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default() })
+        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default(), push })
     }
 }
 
@@ -89,6 +99,10 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{slug}/chat", get(api::chat_history).post(api::send_chat))
         .route("/games/{slug}/events", get(api::events))
         .route("/games/{slug}/poll", get(api::poll))
+        .route("/games/{slug}/notify", post(api::set_notify))
+        .route("/push/key", get(api::push_key))
+        .route("/push/subscriptions", post(api::subscribe))
+        .route("/push/unsubscribe", post(api::unsubscribe))
         .fallback(|| async { ApiError::NotFound });
     let app = Router::new().nest("/api", api).route("/health", get(|| async { Json(json!({"ok": true})) }));
     web::serve(app, state.config.web_dir.as_deref())
