@@ -113,6 +113,7 @@ running, Node, and a domain.
 | --- | --- |
 | Deploy a new version | `deploy/deploy.sh` |
 | Build without deploying | `deploy/deploy.sh --build` (output in `deploy/out/`) |
+| Stop a deploy | Ctrl-C. It stops the build container too. Only one deploy runs at a time: a second one refuses to start while the first is running, and a lock left by a deploy that was killed is cleared automatically. |
 | A shell on the server | `aws ssm start-session --target $(terraform -chdir=deploy/terraform output -raw instance_id)` (needs the Session Manager plugin) |
 | Logs | See [Logs](#logs) |
 | Change a setting | Edit `/etc/dm/dm.env` on the server, then `systemctl restart dm` |
