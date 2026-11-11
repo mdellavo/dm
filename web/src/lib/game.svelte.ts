@@ -6,7 +6,7 @@
 // sends them less, and turning the link off ends it.
 
 import { ApiError, get, post } from "./api";
-import type { ChatMessage, GameEvent, GameView, LobbyView, WatchView } from "./types";
+import type { ChatMessage, Draft, GameEvent, GameView, LobbyView, Pending, WatchView } from "./types";
 
 /// Event kinds that change so much it's simplest to fetch the game again.
 const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "game_over", "join_requested", "request_decided", "watch_changed"]);
@@ -38,6 +38,12 @@ export class LiveGame {
   error = $state<string | null>(null);
   /// The round the DM is playing right now, if any.
   thinking = $state<number | null>(null);
+  /// The round being played as it's written, over an event stream. Long polling
+  /// only gets rounds once they're done.
+  draft = $state<Draft | null>(null);
+  /// What the party said for the round being played. The DM took these when the
+  /// round started; anything said since waits in `pending` for the next.
+  playing = $state<Pending[]>([]);
   /// The last time a round couldn't be played, and why.
   notice = $state<string | null>(null);
   online = $state<number[]>([]);
@@ -95,6 +101,7 @@ export class LiveGame {
     if (view.member || "spectator" in view) {
       this.#seq = Math.max(this.#seq, view.last_seq);
       this.thinking = view.playing;
+      if (view.playing === null) this.draft = null;
       this.online = view.members.filter((member) => member.online).map((member) => member.user_id);
       this.watching = view.watching;
       if (view.member) {
@@ -164,6 +171,10 @@ export class LiveGame {
       this.watching = event.payload.watching ?? 0;
       return;
     }
+    if (event.kind === "narrating") {
+      if (this.thinking === null || event.payload.round === this.thinking) this.draft = event.payload;
+      return;
+    }
     if (event.kind === "watch_closed") {
       this.error = LINK_OFF;
       this.close();
@@ -184,13 +195,22 @@ export class LiveGame {
       case "round_started":
         this.thinking = event.payload.round;
         this.notice = null;
+        if (game) {
+          this.playing = game.pending;
+          game.pending = [];
+        }
         break;
       case "round_played":
         this.thinking = null;
+        this.draft = null;
+        this.playing = [];
         break;
       case "round_failed":
       case "paused":
+        // A failed round's actions go back to waiting, and come with the refetch.
         this.thinking = null;
+        this.draft = null;
+        this.playing = [];
         this.notice = event.payload.reason;
         break;
     }

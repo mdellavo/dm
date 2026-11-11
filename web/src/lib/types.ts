@@ -164,6 +164,14 @@ export interface WatchView {
   watching: number;
 }
 
+/// The round being played, as the DM writes it: the dice so far and the narration
+/// so far. Not stored; the round itself replaces it when it's done.
+export interface Draft {
+  round: number;
+  rolls: Roll[];
+  text: string;
+}
+
 export interface ChatMessage {
   id: number;
   user_id: number;

@@ -155,10 +155,16 @@
 
   // A buzz when a round comes back and it's the party's move again. A round with
   // dice buzzes as they land instead (see Dice).
+  // A round shown as it was written had its dice land then, so it buzzes when done.
   let roundsKnown = -1;
+  let rolledLive = -1;
+  $effect(() => {
+    if (live.draft?.rolls.length) rolledLive = live.draft.round;
+  });
   $effect(() => {
     const rounds = game?.rounds ?? [];
-    if (roundsKnown >= 0 && rounds.length > roundsKnown && game?.status === "active" && !rounds[rounds.length - 1]?.rolls.length) buzz(BUZZ.yourMove);
+    const latest = rounds[rounds.length - 1];
+    if (roundsKnown >= 0 && rounds.length > roundsKnown && game?.status === "active" && (!latest?.rolls.length || latest.round === rolledLive)) buzz(BUZZ.yourMove);
     roundsKnown = rounds.length;
   });
 
@@ -342,7 +348,7 @@
         {/if}
         <!-- Both stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
         <div class="story-panel" hidden={panel !== "story"} bind:this={storyPanel} onscroll={checkLatest}>
-          <Story rounds={game.rounds} members={game.members} thinking={live.thinking} over={game.status === "over"} />
+          <Story rounds={game.rounds} members={game.members} thinking={live.thinking} draft={live.draft} acting={live.playing} over={game.status === "over"} />
           {#if awayFromLatest}
             <button class="latest" onclick={toLatest}>Latest <span aria-hidden="true">↓</span></button>
           {/if}

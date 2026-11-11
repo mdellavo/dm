@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use anyhow::Result;
 use dm_engine::game::{Action, Game, Player, Round, first_sentence, round_prompt};
 use dm_engine::state::GameState;
-use dm_engine::tools::{Ending, RoundTools};
+use dm_engine::tools::{END_ROUND, Ending, ROLL_DICE, Roll, RoundTools, narration_so_far};
 use serde_json::{Value, json};
 use threatflux_anthropic_sdk::Client as Anthropic;
 
@@ -64,38 +64,96 @@ impl Played {
     }
 }
 
+/// A round as it's played, for showing it as it happens: the dice rolled so far,
+/// and the narration so far, once the DM has started writing it.
+#[derive(Debug, Clone, Copy)]
+pub struct Progress<'a> {
+    pub rolls: &'a [Roll],
+    pub narration: &'a str,
+}
+
+/// Told about a round as it's played.
+pub type OnProgress<'a> = &'a (dyn Fn(Progress<'_>) + Sync);
+
 /// The round's tools, as the Messages API loop runs them.
-struct Tools<'a>(&'a RoundTools);
+struct Tools<'a> {
+    tools: &'a RoundTools,
+    live: Option<Live<'a>>,
+}
+
+/// What showing a round as it's played needs.
+#[derive(Clone, Copy)]
+struct Live<'a> {
+    on_progress: OnProgress<'a>,
+    narration: &'a Mutex<String>,
+}
+
+impl Live<'_> {
+    fn tell(&self, tools: &RoundTools) {
+        let rolls = tools.rolls.lock().expect("rolls mutex poisoned").clone();
+        let narration = self.narration.lock().expect("narration mutex poisoned").clone();
+        (self.on_progress)(Progress { rolls: &rolls, narration: &narration });
+    }
+}
 
 impl LocalTools for Tools<'_> {
     fn definitions(&self) -> Vec<Value> {
-        self.0.definitions()
+        self.tools.definitions()
     }
 
     fn run<'a>(&'a self, name: &'a str, input: &'a Value) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
-        Box::pin(std::future::ready(self.0.run(name, input)))
+        let result = self.tools.run(name, input);
+        if name == ROLL_DICE
+            && result.is_ok()
+            && let Some(live) = self.live
+        {
+            live.tell(self.tools);
+        }
+        Box::pin(std::future::ready(result))
     }
 
     fn finished(&self) -> bool {
-        self.0.ending.lock().expect("ending mutex poisoned").is_some()
+        self.tools.ending.lock().expect("ending mutex poisoned").is_some()
     }
 }
 
 impl Dm<'_> {
     /// Plays the game's next round with this round's actions. Round 0 is the opening.
     pub async fn play(&self, game: &Game, players: &[Player], rounds: &[Round], actions: &[Action]) -> Played {
+        self.play_round(game, players, rounds, actions, None).await
+    }
+
+    /// Plays a round as `play` does, streamed, telling `on_progress` as dice are
+    /// rolled and as the narration is written. What it's told is a draft: a round
+    /// can still fail, or be told again after a refused change.
+    pub async fn play_live(&self, game: &Game, players: &[Player], rounds: &[Round], actions: &[Action], on_progress: OnProgress<'_>) -> Played {
+        self.play_round(game, players, rounds, actions, Some(on_progress)).await
+    }
+
+    async fn play_round(&self, game: &Game, players: &[Player], rounds: &[Round], actions: &[Action], on_progress: Option<OnProgress<'_>>) -> Played {
         let prompt = round_prompt(game, players, rounds, actions);
         let tools = RoundTools::new(game.state.clone());
         let exchanges = Mutex::new(Vec::new());
+        let narration = Mutex::new(String::new());
+        let live = on_progress.map(|on_progress| Live { on_progress, narration: &narration });
+        let on_tool_input = |name: &str, partial: &str| {
+            if name != END_ROUND {
+                return;
+            }
+            let (Some(live), Some(text)) = (live, narration_so_far(partial)) else { return };
+            *live.narration.lock().expect("narration mutex poisoned") = text;
+            live.tell(&tools);
+        };
         let request = CompletionRequest {
             model: self.model,
             system: dm_engine::PROMPT,
             user: &prompt,
             cache: true,
             max_tokens: MAX_TOKENS,
-            local_tools: Some(&Tools(&tools)),
+            local_tools: Some(&Tools { tools: &tools, live }),
             label: LABEL,
             exchanges: Some(&exchanges),
+            on_tool_input: live.is_some().then_some(&on_tool_input as llm::OnToolInput<'_>),
             ..Default::default()
         };
         let answered = llm::complete(self.anthropic, &request, self.usage, self.rate_limit).await;
@@ -162,11 +220,25 @@ mod tests {
     type Seen = Arc<Mutex<Vec<Value>>>;
 
     /// Answers each request with the next canned response, recording what it got.
+    /// Streamed requests get it as events.
     async fn serve(responses: Vec<Value>) -> (Anthropic, Seen) {
-        async fn handler(State((seen, responses)): State<(Seen, Arc<Vec<Value>>)>, Json(body): Json<Value>) -> Json<Value> {
+        async fn handler(State((seen, responses)): State<(Seen, Arc<Vec<Value>>)>, Json(body): Json<Value>) -> axum::response::Response {
+            use axum::response::IntoResponse;
+            let streamed = body["stream"] == true;
             let mut seen = seen.lock().unwrap();
             seen.push(body);
-            Json(responses[seen.len() - 1].clone())
+            let response = responses[seen.len() - 1].clone();
+            if response.get("broken_stream").is_some() {
+                let mut events = crate::stream::as_events(&response["broken_stream"], 4);
+                events.truncate(events.len() / 2);
+                events.push(format!("event: error\ndata: {}\n\n", json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})));
+                return ([("content-type", "text/event-stream")], events.concat()).into_response();
+            }
+            if streamed {
+                ([("content-type", "text/event-stream")], crate::stream::as_events(&response, 4).concat()).into_response()
+            } else {
+                Json(response).into_response()
+            }
         }
         let seen: Seen = Arc::default();
         let app = Router::new().route("/v1/messages", post(handler)).with_state((Arc::clone(&seen), Arc::new(responses)));
@@ -256,6 +328,46 @@ mod tests {
         assert!(log[1].1["request"].get("system").is_some() && log[1].1["request"].get("tools").is_some());
         assert!(log[2].1["request"].get("system").is_none() && log[2].1["request"].get("tools").is_none());
         assert_eq!(log[2].1["response"]["stop_reason"], "tool_use");
+    }
+
+    #[tokio::test]
+    async fn a_live_round_tells_its_dice_and_narration_as_they_come() {
+        let (anthropic, seen) = serve(vec![
+            response(json!([tool("t1", ROLL_DICE, json!({"dice": "1d20", "reason": "Alice attacks"}))]), "tool_use"),
+            response(json!([tool("t2", END_ROUND, json!({"narration": "The **wolf** yelps and flees.", "summary": "s"}))]), "tool_use"),
+        ])
+        .await;
+        let usage = UsageTracker::new(None);
+        let throttle = Throttle::new(Duration::from_secs(60));
+        let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &throttle, model: MODEL };
+        let told = Mutex::new(Vec::<(usize, String)>::new());
+        let on_progress = |progress: Progress<'_>| told.lock().unwrap().push((progress.rolls.len(), progress.narration.to_string()));
+        let played = dm.play_live(&game(), &party(), &[], &[Action::new("u1", "attack the wolf", 0)], &on_progress).await;
+        assert_eq!(played.outcome.unwrap().ending.narration, "The **wolf** yelps and flees.");
+        assert!(seen.lock().unwrap().iter().all(|request| request["stream"] == true));
+        assert!(usage.snapshot().by_label.contains_key(LABEL), "streamed usage is still counted");
+
+        let told = told.into_inner().unwrap();
+        assert_eq!(told[0], (1, String::new()), "the roll first, before any narration");
+        assert!(told.len() > 3, "the narration a few characters at a time: {told:?}");
+        assert!(told.windows(2).all(|pair| pair[1].1.starts_with(pair[0].1.as_str())), "{told:?}");
+        assert_eq!(told.last().unwrap(), &(1, "The **wolf** yelps and flees.".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_breaks_off_is_asked_for_again() {
+        let ending = response(json!([tool("t", END_ROUND, json!({"narration": "The wolf flees into the dark.", "summary": "s"}))]), "tool_use");
+        let (anthropic, seen) = serve(vec![json!({"broken_stream": ending.clone()}), ending]).await;
+        let usage = UsageTracker::new(None);
+        let throttle = Throttle::new(Duration::from_secs(60));
+        let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &throttle, model: MODEL };
+        let narrations = Mutex::new(Vec::<String>::new());
+        let on_progress = |progress: Progress<'_>| narrations.lock().unwrap().push(progress.narration.to_string());
+        let played = dm.play_live(&game(), &party(), &[], &[], &on_progress).await;
+        assert_eq!(played.outcome.unwrap().ending.narration, "The wolf flees into the dark.");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!(played.exchanges.len(), 1, "the broken reply isn't one");
+        assert_eq!(narrations.into_inner().unwrap().last().unwrap(), "The wolf flees into the dark.");
     }
 
     #[tokio::test]

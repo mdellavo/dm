@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use dm_claude::Client;
-use dm_claude::round::{Dm, Outcome};
+use dm_claude::round::{Dm, Outcome, Progress};
 use dm_claude::throttle::Throttle;
 use dm_claude::usage::UsageTracker;
 use dm_engine::game::Action;
@@ -28,6 +28,8 @@ use crate::store::{self, GameRow, Member, PlayedRound};
 pub const MAX_ROUNDS: u32 = 150;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// How often a round's narration goes out as it's written.
+const DRAFT_EVERY: Duration = Duration::from_millis(150);
 
 /// How much Claude a game, and the games one person owns, may use. `None` is no limit.
 #[derive(Debug, Clone, Copy, Default)]
@@ -267,7 +269,19 @@ impl Tables {
         let players: Vec<_> = members.iter().map(Member::player).collect();
         let rounds = store::engine_rounds(&store::rounds(&self.db, game.id)?);
         let dm = Dm { anthropic, usage: &self.usage, rate_limit: &self.rate_limit, model: &self.model };
-        let played = dm.play(&game.engine(), &players, &rounds, &actions).await;
+        // The round is shown as it's written: each roll as it's made, and the
+        // narration a few times a second.
+        let last_told = Mutex::new((None::<Instant>, 0usize));
+        let on_progress = |progress: Progress<'_>| {
+            let mut last = last_told.lock().expect("draft mutex poisoned");
+            let tell = progress.rolls.len() != last.1 || last.0.is_none_or(|at| at.elapsed() >= DRAFT_EVERY);
+            if tell {
+                *last = (Some(Instant::now()), progress.rolls.len());
+            }
+            self.hub.set_draft(game.id, game.round, json!(progress.rolls), progress.narration, tell);
+        };
+        let played = dm.play_live(&game.engine(), &players, &rounds, &actions, &on_progress).await;
+        self.hub.clear_draft(game.id);
         for (kind, data) in played.log_entries(&self.model) {
             self.log(&game, kind, data);
         }

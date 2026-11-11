@@ -79,6 +79,103 @@ pub struct Ending {
     pub suggestions: Vec<String>,
 }
 
+/// The narration so far from `end_round`'s input while it's still being written:
+/// the start of a JSON object, cut off anywhere. `None` until the narration's value
+/// has begun. Escapes are decoded; one cut off partway is left for the next call.
+pub fn narration_so_far(partial: &str) -> Option<String> {
+    let mut chars = partial.chars().peekable();
+    let skip_space = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>| {
+        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+    };
+    skip_space(&mut chars);
+    if chars.next()? != '{' {
+        return None;
+    }
+    loop {
+        skip_space(&mut chars);
+        match chars.next()? {
+            ',' => continue,
+            '"' => {}
+            _ => return None,
+        }
+        let (key, closed) = read_string(&mut chars);
+        if !closed {
+            return None;
+        }
+        skip_space(&mut chars);
+        if chars.next()? != ':' {
+            return None;
+        }
+        skip_space(&mut chars);
+        if key == "narration" {
+            return if chars.next()? == '"' { Some(read_string(&mut chars).0) } else { None };
+        }
+        skip_value(&mut chars)?;
+    }
+}
+
+/// A JSON string's contents after its opening quote, and whether it was closed.
+fn read_string(chars: &mut impl Iterator<Item = char>) -> (String, bool) {
+    let mut text = String::new();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return (text, true),
+            '\\' => {
+                let Some(escaped) = chars.next() else { break };
+                match escaped {
+                    'n' => text.push('\n'),
+                    't' => text.push('\t'),
+                    'r' => text.push('\r'),
+                    'b' | 'f' => {}
+                    'u' => {
+                        let hex: String = chars.take(4).collect();
+                        if hex.len() < 4 {
+                            break;
+                        }
+                        // A surrogate pair's halves arrive as two escapes; a lone half is dropped.
+                        if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                            text.push(c);
+                        }
+                    }
+                    other => text.push(other),
+                }
+            }
+            c => text.push(c),
+        }
+    }
+    (text, false)
+}
+
+/// Skips one JSON value that isn't the narration. `None` if it's cut off.
+fn skip_value(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<()> {
+    let mut depth = 0usize;
+    loop {
+        match chars.peek()? {
+            '"' => {
+                chars.next();
+                if !read_string(chars).1 {
+                    return None;
+                }
+            }
+            '{' | '[' => {
+                chars.next();
+                depth += 1;
+            }
+            '}' | ']' if depth > 0 => {
+                chars.next();
+                depth -= 1;
+            }
+            ',' | '}' | ']' if depth == 0 => return Some(()),
+            _ => {
+                chars.next();
+            }
+        }
+        if depth == 0 && matches!(chars.peek(), Some(',' | '}')) {
+            return Some(());
+        }
+    }
+}
+
 /// One round's tools, holding the world as Claude changes it.
 pub struct RoundTools {
     pub state: Mutex<GameState>,
@@ -285,6 +382,24 @@ mod tests {
         let bare = Roll::from_line("2d6 → 9").unwrap();
         assert_eq!((bare.reason.as_str(), bare.sides, bare.total), ("", 6, 9));
         assert_eq!(Roll::from_line("nonsense"), None);
+    }
+
+    #[test]
+    fn reads_the_narration_while_it_is_written() {
+        let whole = json!({"summary": "s, with {braces} and \"quotes\"", "suggestions": ["a", "b"], "narration": "The **wolf** howls.\n\nIt's \"near\" — très près."}).to_string();
+        let mut seen = Vec::new();
+        for end in 0..=whole.len() {
+            if whole.is_char_boundary(end) {
+                seen.push(narration_so_far(&whole[..end]));
+            }
+        }
+        assert_eq!(seen.last().unwrap().as_deref(), Some("The **wolf** howls.\n\nIt's \"near\" — très près."));
+        let texts: Vec<String> = seen.into_iter().flatten().collect();
+        assert!(texts.first().unwrap().is_empty(), "it starts empty, once the value has begun");
+        assert!(texts.windows(2).all(|pair| pair[1].starts_with(pair[0].as_str())), "it only ever grows");
+        assert_eq!(narration_so_far(r#"{"narration": "caf\u00e"#).as_deref(), Some("caf"), "a cut-off escape waits");
+        assert_eq!(narration_so_far(r#"{"summary": "the narr"#), None);
+        assert_eq!(narration_so_far(""), None);
     }
 
     #[test]

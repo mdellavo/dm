@@ -22,8 +22,10 @@ type Seen = Arc<Mutex<Vec<Value>>>;
 /// Plays every round in one response: a roll, a change, and the ending. The
 /// opening also draws the map.
 async fn fake_claude() -> (Anthropic, Seen) {
-    async fn messages(State(seen): State<Seen>, Json(body): Json<Value>) -> Json<Value> {
+    async fn messages(State(seen): State<Seen>, Json(body): Json<Value>) -> axum::response::Response {
+        use axum::response::IntoResponse;
         let user = body["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+        let streamed = body["stream"] == true;
         seen.lock().unwrap().push(body);
         let changes = if user.contains("This is the opening") {
             json!([
@@ -37,7 +39,7 @@ async fn fake_claude() -> (Anthropic, Seen) {
         } else {
             json!([{"op": "set_quest", "quest": "Go deeper"}])
         };
-        Json(json!({
+        let message = json!({
             "id": "msg", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "stop_reason": "tool_use", "stop_sequence": null,
             "usage": {"input_tokens": 100, "output_tokens": 100},
             "content": [
@@ -45,7 +47,21 @@ async fn fake_claude() -> (Anthropic, Seen) {
                 {"type": "tool_use", "id": "b", "name": "update_state", "input": {"changes": changes}},
                 {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around", "suggestions": ["Follow the glow", "  "]}},
             ],
-        }))
+        });
+        if !streamed {
+            return Json(message).into_response();
+        }
+        // Streamed a few characters at a time. A round played for "I look closer"
+        // is streamed slowly, so drafts of it go out while it's written.
+        let events = dm_claude::stream::as_events(&message, 6);
+        let pause = Duration::from_millis(if user.contains("I look closer") { 15 } else { 0 });
+        let body = async_stream::stream! {
+            for event in events {
+                tokio::time::sleep(pause).await;
+                yield Ok::<_, std::convert::Infallible>(event);
+            }
+        };
+        ([("content-type", "text/event-stream")], axum::body::Body::from_stream(body)).into_response()
     }
     let seen: Seen = Arc::default();
     let app = Router::new().route("/v1/messages", post(messages)).with_state(Arc::clone(&seen));
@@ -356,14 +372,55 @@ async fn a_lone_action_plays_after_the_timeout_and_streams_as_events() {
     let mut kinds = Vec::new();
     while !kinds.contains(&"round_played".to_string()) {
         let event = next_data(&mut received).await;
-        if event["kind"] != "presence" {
-            assert!(event["seq"].as_i64().unwrap() > seq, "nothing from before the stream's start");
+        // Presence and drafts of the round aren't stored, so they aren't numbered.
+        if event["kind"] == "presence" || event["kind"] == "narrating" {
+            continue;
         }
-        if event["kind"] != "presence" {
+        assert!(event["seq"].as_i64().unwrap() > seq, "nothing from before the stream's start");
+        {
             kinds.push(event["kind"].as_str().unwrap().to_string());
         }
     }
     assert_eq!(kinds, ["action", "round_started", "round_played"]);
+}
+
+#[tokio::test]
+async fn a_round_is_shown_as_it_is_written() {
+    let server = serve().await;
+    let (alice, slug, seq) = started_game(&server).await;
+    let response = alice.http.get(format!("{}/api/games/{slug}/events?after={seq}", server.base)).header("cookie", &alice.cookie).send().await.unwrap();
+    let mut stream = response.bytes_stream();
+    let mut received = String::new();
+    let mut next_data = async |received: &mut String| -> Value {
+        loop {
+            if let Some(end) = received.find("\n\n") {
+                let block: String = received.drain(..end + 2).collect();
+                if let Some(data) = block.lines().find_map(|line| line.strip_prefix("data: ")) {
+                    return serde_json::from_str(data).unwrap();
+                }
+                continue;
+            }
+            let chunk = tokio::time::timeout(Duration::from_secs(10), stream.next()).await.unwrap().unwrap().unwrap();
+            received.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    };
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I look closer"})).await;
+    alice.post(&format!("/api/games/{slug}/go"), json!({})).await;
+    let mut drafts = Vec::new();
+    let played = loop {
+        let event = next_data(&mut received).await;
+        match event["kind"].as_str() {
+            Some("narrating") => drafts.push(event["payload"].clone()),
+            Some("round_played") => break event,
+            _ => {}
+        }
+    };
+    assert!(!drafts.is_empty(), "no drafts before the round");
+    assert!(drafts.iter().all(|draft| draft["round"] == 1 && draft.get("seq").is_none()));
+    let narration = played["payload"]["round"]["narration"].as_str().unwrap();
+    assert!(drafts.iter().all(|draft| narration.starts_with(draft["text"].as_str().unwrap())), "{drafts:?}");
+    assert!(drafts.iter().any(|draft| !draft["text"].as_str().unwrap().is_empty()), "some narration before the end: {drafts:?}");
+    assert!(server.state.hub.draft(1).is_none(), "the draft is gone once the round is played");
 }
 
 #[tokio::test]

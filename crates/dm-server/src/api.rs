@@ -483,6 +483,10 @@ fn event_stream<Here: Send + 'static>(state: &AppState, game_id: i64, mut last: 
     let stream = async_stream::stream! {
         let _here = here;
         yield Ok(SseEvent::default().data(presence_event(&hub.online(game_id), hub.watching(game_id)).to_string()));
+        // A round being written as they arrive is picked up from where it's got to.
+        if let Some(draft) = hub.draft(game_id) {
+            yield Ok(SseEvent::default().data(draft.to_string()));
+        }
         loop {
             if *closing.borrow() {
                 return;
@@ -520,6 +524,11 @@ fn event_stream<Here: Send + 'static>(state: &AppState, game_id: i64, mut last: 
                 match signal {
                     Ok(Signal::Stored) | Err(RecvError::Lagged(_)) => break,
                     Ok(Signal::Presence { online, watching }) => yield Ok(SseEvent::default().data(presence_event(&online, watching).to_string())),
+                    Ok(Signal::Draft) => {
+                        if let Some(draft) = hub.draft(game_id) {
+                            yield Ok(SseEvent::default().data(draft.to_string()));
+                        }
+                    }
                     Err(RecvError::Closed) => return,
                 }
             }
@@ -557,7 +566,8 @@ async fn wait_for_events(state: &AppState, game_id: i64, after: i64) -> ApiResul
             };
             match signal {
                 Ok(Signal::Stored) | Err(RecvError::Lagged(_)) => return true,
-                Ok(Signal::Presence { .. }) => {}
+                // Long polling shows rounds when they're done, not as they're written.
+                Ok(Signal::Presence { .. } | Signal::Draft) => {}
                 Err(RecvError::Closed) => return false,
             }
         }

@@ -20,6 +20,15 @@ export function narration(text: string): string {
     .join("");
 }
 
+/// Narration still being written: as `narration`, with emphasis cut off partway
+/// closed for now, so it doesn't show as asterisks until the rest arrives.
+export function draftNarration(text: string): string {
+  let closed = text.replace(/\*+$/, "");
+  if ((closed.match(/\*\*/g)?.length ?? 0) % 2) closed += "**";
+  if ((closed.replace(/\*\*/g, "").match(/\*/g)?.length ?? 0) % 2) closed += "*";
+  return narration(closed);
+}
+
 export function relativeTime(ms: number): string {
   const seconds = Math.round((Date.now() - ms) / 1000);
   if (seconds < 60) return "just now";

@@ -6,6 +6,10 @@
 //! however long it was away. Presence (who has the game open) isn't stored: it's
 //! sent as it changes, and included whenever a game is fetched. Spectators, who
 //! watch through a game's link without joining, are counted but not named.
+//!
+//! A round being played is shown as it's written: its draft (the dice so far and
+//! the narration so far) is kept here in memory, not stored, and listeners are
+//! woken to read it. The round's stored event replaces it when it's done.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -38,6 +42,8 @@ pub enum Signal {
     /// The members who have the game open, or how many spectators are watching,
     /// changed.
     Presence { online: Vec<i64>, watching: usize },
+    /// The draft of the round being played changed; read it with `Hub::draft`.
+    Draft,
 }
 
 #[derive(Default)]
@@ -54,6 +60,8 @@ pub struct Hub {
     db: Arc<Database>,
     channels: Mutex<HashMap<i64, broadcast::Sender<Signal>>>,
     here: Mutex<HashMap<i64, Here>>,
+    /// Each game's round in progress, as clients receive it.
+    drafts: Mutex<HashMap<i64, Value>>,
     /// Turns true when the server is shutting down, so open event streams and long
     /// polls end instead of holding shutdown up.
     closing: watch::Sender<bool>,
@@ -72,7 +80,7 @@ pub fn insert_event(connection: &Connection, game_id: i64, kind: &str, payload: 
 
 impl Hub {
     pub fn new(db: Arc<Database>) -> Self {
-        Self { db, channels: Mutex::default(), here: Mutex::default(), closing: watch::channel(false).0 }
+        Self { db, channels: Mutex::default(), here: Mutex::default(), drafts: Mutex::default(), closing: watch::channel(false).0 }
     }
 
     /// Ends every event stream and long poll, for shutting down. Clients reconnect to
@@ -112,6 +120,26 @@ impl Hub {
     pub fn notify(&self, game_id: i64) {
         // No listeners is fine: there's nobody to tell.
         let _ = self.sender(game_id).send(Signal::Stored);
+    }
+
+    /// Keeps the draft of the round being played, and with `tell`, wakes listeners
+    /// to read it. A draft not told about goes out with the next one that is.
+    pub fn set_draft(&self, game_id: i64, round: u32, rolls: Value, text: &str, tell: bool) {
+        let draft = json!({"kind": "narrating", "payload": {"round": round, "rolls": rolls, "text": text}});
+        self.drafts.lock().expect("drafts mutex poisoned").insert(game_id, draft);
+        if tell {
+            let _ = self.sender(game_id).send(Signal::Draft);
+        }
+    }
+
+    /// The round being played as clients receive it, if one is being written.
+    pub fn draft(&self, game_id: i64) -> Option<Value> {
+        self.drafts.lock().expect("drafts mutex poisoned").get(&game_id).cloned()
+    }
+
+    /// Forgets the draft once the round is played, or has failed.
+    pub fn clear_draft(&self, game_id: i64) {
+        self.drafts.lock().expect("drafts mutex poisoned").remove(&game_id);
     }
 
     /// Up to `limit` events after `seq`, oldest first.

@@ -1,10 +1,18 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { narration } from "../lib/format";
-  import type { MemberView, PlayedRound, Roll } from "../lib/types";
+  import { draftNarration, narration } from "../lib/format";
+  import type { Draft, MemberView, Pending, PlayedRound, Roll } from "../lib/types";
   import Dice, { landsAfter } from "./Dice.svelte";
 
-  let { rounds, members, thinking, over }: { rounds: PlayedRound[]; members: MemberView[]; thinking: number | null; over: boolean } = $props();
+  // `draft`: the round being played as the DM writes it, when it's streamed.
+  let {
+    rounds,
+    members,
+    thinking,
+    over,
+    draft = null,
+    acting = [],
+  }: { rounds: PlayedRound[]; members: MemberView[]; thinking: number | null; over: boolean; draft?: Draft | null; acting?: Pending[] } = $props();
   let end: HTMLElement | undefined = $state();
 
   const nameOf = (userId: string) => members.find((member) => String(member.user_id) === userId)?.name;
@@ -16,6 +24,31 @@
   $effect(() => {
     if (thinking !== null) awaited = thinking;
   });
+  // A round that was shown as it was written has had its dice tumble and its
+  // narration arrive already, so when it's done it just stays put.
+  let streamed = $state<number | null>(null);
+  $effect(() => {
+    if (draft && (draft.rolls.length || draft.text)) streamed = draft.round;
+  });
+  const drafting = $derived(draft && thinking !== null && draft.round === thinking ? draft : null);
+
+  // While the narration is written, the story follows it down, unless the
+  // reader has scrolled away to read something else.
+  let following = false;
+  $effect.pre(() => {
+    void drafting?.text;
+    void drafting?.rolls.length;
+    following = nearEnd();
+    tick().then(() => {
+      if (following && drafting) end?.scrollIntoView({ block: "nearest" });
+    });
+  });
+  function nearEnd(): boolean {
+    if (!end) return false;
+    const panel = story?.parentElement?.getBoundingClientRect();
+    const visibleBottom = Math.min(innerHeight, panel?.bottom ?? innerHeight);
+    return end.getBoundingClientRect().top <= visibleBottom + 240;
+  }
 
   // Only the latest few rounds are told in full; earlier ones fold down to their
   // one-line summary, so the latest is never far. Any can be opened again, or all.
@@ -74,7 +107,7 @@
     </button>
   {/if}
   {#each rounds as round, index (round.round)}
-    {@const live = round.round === awaited}
+    {@const live = round.round === awaited && round.round !== streamed}
     {@const times = timing(round.rolls.slice(0, FIRST_ROLLS))}
     {#if folded(index, round)}
       <section class="round recap">
@@ -112,9 +145,30 @@
     {#if thinking === null}<p class="muted">The story hasn't begun.</p>{/if}
   {/each}
   {#if thinking !== null}
-    <section class="round thinking" aria-live="polite">
+    <section class="round thinking" aria-live="polite" aria-busy="true">
       <h2>{thinking === 0 ? "The story begins" : `Round ${thinking + 1}`}</h2>
-      <p class="muted"><span class="quill">✒︎</span> The DM is thinking…</p>
+      {#if acting.length}
+        <ul class="actions">
+          {#each acting as action, index (index)}
+            <li><strong>{action.name ?? "Someone"}</strong> {action.text}</li>
+          {/each}
+        </ul>
+      {/if}
+      {#if drafting?.rolls.length}
+        <div class="rolls">
+          <!-- Each roll tumbles as the DM makes it. -->
+          {#each drafting.rolls.slice(0, FIRST_ROLLS) as roll, index (index)}
+            <Dice {roll} animate />
+          {/each}
+          {#if drafting.rolls.length > FIRST_ROLLS}<span class="faint more">and {drafting.rolls.length - FIRST_ROLLS} more</span>{/if}
+        </div>
+      {/if}
+      {#if drafting?.text}
+        <!-- Screen readers hear the round once it's done, not every few words. -->
+        <div class="narration writing" aria-hidden="true">{@html draftNarration(drafting.text)}</div>
+      {:else}
+        <p class="muted"><span class="quill">✒︎</span> The DM is {drafting?.rolls.length ? "rolling the dice" : "thinking"}…</p>
+      {/if}
     </section>
   {/if}
   {#if over}<p class="end">The end.</p>{/if}
@@ -144,8 +198,11 @@
   .more { grid-column: 1 / -1; justify-self: start; font-size: 0.85rem; padding-left: 0; }
   .after-dice { animation: appear 0.5s ease-out both; animation-delay: var(--after); }
   @keyframes appear { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  /* A caret at the end of the narration while it's being written. */
+  .writing :global(p:last-child)::after { content: "▍"; color: var(--accent); margin-left: 0.1em; animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
   .thinking .quill { display: inline-block; animation: write 1.2s ease-in-out infinite; }
   @keyframes write { 0%, 100% { transform: translateX(0) rotate(0); } 50% { transform: translateX(4px) rotate(-8deg); } }
-  @media (prefers-reduced-motion: reduce) { .thinking .quill, .after-dice { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .thinking .quill, .after-dice, .writing :global(p:last-child)::after { animation: none; } }
   .end { font-family: var(--serif); font-size: 1.3rem; text-align: center; margin: 1.5rem 0 0; }
 </style>

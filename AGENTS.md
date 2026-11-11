@@ -29,6 +29,12 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **`dm-claude`** talks to the Messages API with raw JSON (`llm.rs`), so it can send
   `pause_turn` content back byte for byte and use newer request fields.
   - `Dm::play` runs one round, and returns its outcome along with game-log entries.
+    `Dm::play_live` streams it, reporting each roll and the narration so far.
+  - **Streaming** (`stream.rs`) rebuilds a streamed response into the same JSON a
+    whole one would be, so `pause_turn`, tools, the log and pricing don't change.
+    The narration is read from `end_round`'s unfinished input
+    (`dm_engine::tools::narration_so_far`). A stream that breaks off is asked for
+    again. Test doubles stream with `stream::as_events`.
   - `LocalTools::finished` stops the loop once the round is ended, unless something in
     the same batch failed.
 - **`dm-server`** has three main parts:
@@ -37,6 +43,11 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     per-game lock. A timer is tied to the round it was set for.
   - `hub.rs` numbers events per game in the `events` table and wakes listeners through
     a broadcast channel. Presence lives only in memory.
+  - The round being played lives only in memory too: `Hub::set_draft` keeps its
+    dice and narration so far, sent as unnumbered `narrating` events at most every
+    150 ms (and at once for a new roll). Event streams get it; long polling
+    doesn't. It's cleared when the round is done or fails, and the stored
+    `round_played` replaces it.
 - **`web`** keeps one `LiveGame` per open game (`lib/game.svelte.ts`). It loads the
   game, applies small events in place (actions, chat, presence) and refetches on big
   ones (rounds, joins, requests).

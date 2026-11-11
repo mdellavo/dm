@@ -1,9 +1,11 @@
 //! Plays a round with Claude (`round`), through the one place that talks to the
 //! Messages API (`llm`), counting what it costs (`usage`) and backing off when rate
-//! limited (`throttle`).
+//! limited (`throttle`). Rounds can be streamed (`stream`), to show the story as
+//! it's written.
 
 pub mod llm;
 pub mod round;
+pub mod stream;
 pub mod throttle;
 pub mod usage;
 

@@ -18,6 +18,7 @@ use threatflux_anthropic_sdk::Client as Anthropic;
 use threatflux_anthropic_sdk::models::Usage;
 use threatflux_anthropic_sdk::types::{HttpMethod, RequestOptions};
 
+use crate::stream;
 use crate::throttle::{Throttle, is_rate_limited};
 use crate::usage::UsageTracker;
 
@@ -50,6 +51,9 @@ pub trait LocalTools: Sync {
     }
 }
 
+/// Told a tool call's name and its input so far, as unfinished JSON.
+pub type OnToolInput<'a> = &'a (dyn Fn(&str, &str) + Sync);
+
 #[derive(Default)]
 pub struct CompletionRequest<'a> {
     pub model: &'a str,
@@ -72,6 +76,9 @@ pub struct CompletionRequest<'a> {
     /// Collects every request sent and what came back, for callers that keep a
     /// record of their calls, like the game log.
     pub exchanges: Option<&'a Mutex<Vec<Exchange>>>,
+    /// Streams the response, and is told each local tool call's input as it's
+    /// written: the tool's name and its input so far, as unfinished JSON.
+    pub on_tool_input: Option<OnToolInput<'a>>,
 }
 
 /// One request to the Messages API and its response, or the error in its place.
@@ -115,6 +122,101 @@ pub async fn send(
     Ok(response)
 }
 
+/// HTTP statuses worth trying again: rate limits, overload, and passing trouble.
+const RETRY_STATUSES: [u16; 6] = [429, 500, 502, 503, 504, 529];
+/// Attempts at a streamed request before giving up.
+const STREAM_ATTEMPTS: u32 = 3;
+
+/// Like `send`, but streamed: `on_tool_input` is told each tool call's input as it
+/// arrives, and the response is put back together as `send` would have returned
+/// it. Requests refused before anything streams are tried again a couple of times,
+/// as `send`'s client does.
+pub async fn send_streaming(
+    client: &Anthropic,
+    mut body: Value,
+    beta: Option<&str>,
+    label: &str,
+    usage_tracker: &UsageTracker,
+    rate_limit: &Throttle,
+    on_tool_input: OnToolInput<'_>,
+) -> Result<Value> {
+    body["stream"] = json!(true);
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let retry = attempt < STREAM_ATTEMPTS;
+        let mut headers = HashMap::new();
+        if let Some(beta) = beta {
+            headers.insert("anthropic-beta".to_string(), beta.to_string());
+        }
+        let options = RequestOptions { headers, timeout: Some(REQUEST_TIMEOUT), ..Default::default() };
+        let response = match client.request_stream(HttpMethod::Post, "/messages", Some(body.clone()), Some(options)).await {
+            Ok(response) => response,
+            Err(err) => {
+                usage_tracker.record_failure(&err.to_string());
+                return Err(anyhow::Error::new(err).context("request to Claude failed"));
+            }
+        };
+        let status = response.status().as_u16();
+        if !response.status().is_success() {
+            if status == 429 {
+                rate_limit.note_rate_limited();
+            }
+            let text = response.text().await.unwrap_or_default();
+            let message = serde_json::from_str::<Value>(&text).ok().and_then(|error| error["error"]["message"].as_str().map(str::to_string)).unwrap_or(text);
+            if RETRY_STATUSES.contains(&status) && retry {
+                tracing::warn!(status, attempt, "Claude refused a streamed request; trying again");
+                tokio::time::sleep(Duration::from_secs(u64::from(attempt) * 2)).await;
+                continue;
+            }
+            let error = format!("Claude answered {status}: {message}");
+            usage_tracker.record_failure(&error);
+            anyhow::bail!(error);
+        }
+
+        let streamed = response.headers().get("content-type").and_then(|value| value.to_str().ok()).is_some_and(|value| value.starts_with("text/event-stream"));
+        let message = if streamed {
+            // Read to the end, telling `on_tool_input` as tool calls are written.
+            let mut response = response;
+            let mut events = stream::Events::default();
+            let mut message = stream::Message::default();
+            let mut read = async || -> Result<Value> {
+                while let Some(chunk) = response.chunk().await.context("Claude's answer was cut off")? {
+                    for data in events.push(&chunk) {
+                        let event: Value = serde_json::from_str(&data).context("an event from Claude wasn't JSON")?;
+                        if let Some(stream::Progress::ToolInput { name, partial }) = message.apply(&event)? {
+                            on_tool_input(name, partial);
+                        }
+                    }
+                }
+                std::mem::take(&mut message).finish()
+            };
+            read().await
+        } else {
+            response.json::<Value>().await.context("Claude's answer wasn't JSON")
+        };
+        let message = match message {
+            Ok(message) => message,
+            // A stream can break partway, as when Claude is overloaded. The reply
+            // is asked for again from the start; what streamed is shown again.
+            // The tokens the broken one used aren't known, so they aren't counted.
+            Err(err) if retry => {
+                tracing::warn!(err = format!("{err:#}"), attempt, "a streamed reply broke off; trying again");
+                tokio::time::sleep(Duration::from_secs(u64::from(attempt) * 2)).await;
+                continue;
+            }
+            Err(err) => {
+                usage_tracker.record_failure(&format!("{err:#}"));
+                return Err(err);
+            }
+        };
+        let model = message["model"].as_str().or(body["model"].as_str()).unwrap_or_default();
+        let usage: Usage = serde_json::from_value(message["usage"].clone()).context("failed to parse usage")?;
+        usage_tracker.record(label, model, &usage);
+        return Ok(message);
+    }
+}
+
 /// Runs a completion through to a finished reply: resumes
 /// `pause_turn`, and turns refusals and token cutoffs into text instead of
 /// silently posting nothing or half a sentence. Local tool calls are run and
@@ -129,7 +231,10 @@ pub async fn complete(
     let beta = supports_fallback(request.model).then_some(FALLBACK_BETA);
 
     for attempt in 0..=MAX_CONTINUATIONS {
-        let sent = send(client, body.clone(), beta, request.label, usage_tracker, rate_limit).await;
+        let sent = match request.on_tool_input {
+            Some(on_tool_input) => send_streaming(client, body.clone(), beta, request.label, usage_tracker, rate_limit, on_tool_input).await,
+            None => send(client, body.clone(), beta, request.label, usage_tracker, rate_limit).await,
+        };
         if let Some(exchanges) = request.exchanges {
             let response = sent.as_ref().map(Clone::clone).map_err(|err| format!("{err:#}"));
             exchanges.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(Exchange { request: body.clone(), response });
