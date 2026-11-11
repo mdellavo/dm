@@ -29,7 +29,9 @@ async fn fake_claude() -> (Anthropic, Seen) {
         seen.lock().unwrap().push(body);
         let changes = if user.contains("This is the opening") {
             json!([
-                {"op": "set_map", "rows": ["TTTTTT", "T....c", "T.,,..", "~~...."]},
+                {"op": "set_map", "rows": ["TTTTTTTT", "T....c#.", "T.,,..#.", "~~....#."]},
+                // Behind a wall, so out of the party's sight.
+                {"op": "add", "id": "bat", "kind": "monster", "name": "Bat", "x": 7, "y": 2, "hp": 2},
                 {"op": "move", "id": "alice", "x": 1, "y": 1},
                 {"op": "move", "id": "bob", "x": 2, "y": 1},
                 {"op": "set_quest", "quest": "Find the glow"},
@@ -268,6 +270,10 @@ async fn a_party_gathers_and_plays() {
     let (opening, seq) = bob.wait_for(&slug, "round_played", 0).await;
     assert_eq!(opening["payload"]["round"]["narration"], "The cave **glows**.");
     assert_eq!(opening["payload"]["state"]["quest"], "Find the glow");
+    // Fog of war: the bat behind the wall isn't sent to the party, nor the ground past it.
+    let seen: Vec<&str> = opening["payload"]["state"]["entities"].as_array().unwrap().iter().map(|entity| entity["id"].as_str().unwrap()).collect();
+    assert!(!seen.contains(&"bat"), "{seen:?}");
+    assert_eq!(opening["payload"]["state"]["rows"][2], "T.,,..# ");
     // Descriptions reach the party with the world, for pointing at things.
     let alice_on_map = opening["payload"]["state"]["entities"].as_array().unwrap().iter().find(|entity| entity["id"] == "alice").unwrap().clone();
     assert_eq!(alice_on_map["description"], "A tall ranger with a patched cloak.");

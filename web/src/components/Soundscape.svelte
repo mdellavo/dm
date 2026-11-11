@@ -4,6 +4,7 @@
   // after each round. Dice sound in `Dice` as they tumble. Nothing is drawn here.
   import { onDestroy, untrack } from "svelte";
   import type { LiveGame } from "../lib/game.svelte";
+  import { exploredCount } from "../lib/fog";
   import { sound, type Effect } from "../lib/sound.svelte";
   import type { Entity, GameState, GameView, WatchView } from "../lib/types";
 
@@ -72,7 +73,12 @@
   /// What changed in a round worth a sound, most important first.
   function changes(was: GameState, now: GameState): Effect[] {
     const heard: Effect[] = [];
-    const sameMap = was.width === now.width && was.height === now.height && was.rows.filter((row, y) => row !== now.rows[y]).length <= now.height / 3;
+    // A new map: a new size, or (with fog) the explored ground starting over. Without
+    // fog, most of the rows changing.
+    const sameMap =
+      was.width === now.width &&
+      was.height === now.height &&
+      (now.explored?.length ? exploredCount(now) >= exploredCount(was) : was.rows.filter((row, y) => row !== now.rows[y]).length <= now.height / 3);
     if (!sameMap) heard.push("door");
     const known = new Set(was.entities.map((entity) => entity.id));
     if (now.entities.some((entity) => entity.kind === "monster" && !known.has(entity.id))) heard.push("foe");

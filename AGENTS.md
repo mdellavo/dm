@@ -198,6 +198,21 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     from the state: things near your character, your items, hurt allies.
   - Picking one only fills the action box. Nothing is sent without pressing Act,
     and the text still reaches Claude as a player's action like any other.
+- **Fog of war** (`dm-engine/src/fog.rs`): the party sees about `SIGHT` (6) squares
+  from each character, along straight lines that walls, rock, trees and doors
+  (`blocks_sight`) stop.
+  - `GameState.explored` and `visible` hold a bit per square in each row's `u32`.
+    `apply` and `add_player` call `look` to update them; `set_map` starts them over;
+    the DM's `reveal` op marks ground explored without anyone seeing it.
+  - A world saved before fog (no `explored`) is shown whole, and starts with
+    everything explored the first time it changes.
+  - **Players only ever get `party_view()`**: unexplored ground as darkness, and
+    only their own characters, what's in sight, and features and items on ground
+    they've explored. That's the game view, the spectator view and the
+    `round_played` event. Anything new that sends the world to players must send
+    `party_view()` too. Claude, the CLI and the owner's game log see it whole.
+  - The web app only shades remembered squares (`lib/fog.ts`); it never decides
+    what's hidden.
 - **Character sheets** (`dm-engine/src/sheet.rs`) hang off `Entity.sheet`: class,
   level, XP, armour class, ability scores, conditions, talents and equipped items.
   - Every player's character starts with a blank one (level 1). Worlds saved before

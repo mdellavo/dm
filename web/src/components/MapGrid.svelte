@@ -1,5 +1,6 @@
 <script lang="ts">
   // A stand-in map drawn with CSS, until the WebGL one replaces it.
+  import { remembered } from "../lib/fog";
   import { colour, markers, tile } from "../lib/look";
   import type { Entity, GameState } from "../lib/types";
 
@@ -12,14 +13,14 @@
       const key = `${entity.x},${entity.y}`;
       at.set(key, [...(at.get(key) ?? []), entity]);
     }
-    const rows: { char: string; top: Entity | undefined; count: number }[][] = [];
+    const rows: { char: string; top: Entity | undefined; count: number; dim: boolean }[][] = [];
     for (let y = 0; y < state.height; y++) {
       const row = [];
       for (let x = 0; x < state.width; x++) {
         const here = at.get(`${x},${y}`) ?? [];
         // Living creatures show over items, places, and the fallen.
         const ranked = [...here].sort((a, b) => rank(b) - rank(a));
-        row.push({ char: state.rows[y]?.[x] ?? " ", top: ranked[0], count: here.length });
+        row.push({ char: state.rows[y]?.[x] ?? " ", top: ranked[0], count: here.length, dim: remembered(state, x, y) });
       }
       rows.push(row);
     }
@@ -39,7 +40,7 @@
 <div class="map" style:--cols={state.width} role="img" aria-label="Map of the area">
   {#each cells as row, y (y)}
     {#each row as cell, x (x)}
-      <div class="cell" style:background={tile(cell.char).colour} title={title(cell.top, cell.char)}>
+      <div class="cell" class:dim={cell.dim} style:background={tile(cell.char).colour} title={title(cell.top, cell.char)}>
         {#if cell.top}
           <span
             class="token {cell.top.kind}"
@@ -57,6 +58,8 @@
 </div>
 
 <style>
+  /* Remembered, but out of sight now. */
+  .cell.dim { filter: brightness(0.45) saturate(0.6); }
   .map {
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));

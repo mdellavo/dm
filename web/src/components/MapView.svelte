@@ -3,6 +3,7 @@
   // labels on creatures, and a tooltip for whatever the pointer is over. It zooms:
   // pinch or double-tap on a phone, a trackpad pinch or double-click on a computer,
   // or the + and − buttons, and a zoomed map drags around.
+  import { shadePath } from "../lib/fog";
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
   import { MapRenderer, TWEEN_MS } from "../lib/map/renderer";
@@ -80,6 +81,7 @@
 
   /// Labels for everything that isn't a place: a letter on a token, or a badge on a
   /// creature's sprite so it matches the key.
+  const shade = $derived(shadePath(world));
   const labels = $derived(
     world.entities
       .filter((entity) => entity.kind !== "feature")
@@ -238,6 +240,10 @@
     <canvas bind:this={canvas}></canvas>
     <!-- Zoomed and moved with the map, so labels stay on their squares. -->
     <div class="layer" style:transform="scale({view.zoom}) translate({(-view.x / world.width) * 100}%, {(-view.y / world.height) * 100}%)">
+      {#if shade}
+        <!-- Ground the party remembers but can't see now. -->
+        <svg class="fog" viewBox="0 0 {world.width} {world.height}" preserveAspectRatio="none" aria-hidden="true"><path d={shade} /></svg>
+      {/if}
       {#each labels as { entity, token } (entity.id)}
         <span
           class="spot"
@@ -313,6 +319,8 @@
   .map.zoomed { touch-action: none; cursor: grab; }
   .map.zoomed:active { cursor: grabbing; }
   .layer { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
+  .fog { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .fog path { fill: rgb(6 6 12 / 0.55); shape-rendering: crispEdges; }
   .zoom { position: absolute; top: 6px; right: 6px; z-index: 3; display: flex; flex-direction: column; gap: 4px; }
   .zoom button {
     width: 30px;

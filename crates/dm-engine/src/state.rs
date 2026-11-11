@@ -94,6 +94,13 @@ pub struct GameState {
     /// many carry it. Kept only while someone carries it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub item_descriptions: BTreeMap<String, String>,
+    /// Squares the party has seen on this map, a bit per square in each row's
+    /// number. Empty in worlds saved before fog of war (see `fog`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explored: Vec<u32>,
+    /// Squares in the party's sight now, the same way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visible: Vec<u32>,
 }
 
 /// One change Claude asks for through `update_state`.
@@ -131,6 +138,15 @@ pub enum Change {
     },
     Take { id: String, item: String },
     SetQuest { quest: String },
+    /// Shows the party the whole map, or a circle of it, as a map or a light would.
+    Reveal {
+        #[serde(default)]
+        x: Option<usize>,
+        #[serde(default)]
+        y: Option<usize>,
+        #[serde(default)]
+        radius: Option<usize>,
+    },
     /// Describes something on the map (`id`), players' characters included, or an item
     /// someone carries (`item`).
     Describe {
@@ -196,7 +212,19 @@ impl GameState {
                 sheet: Some(Sheet::default()),
             })
             .collect();
-        Self { width, height, rows: vec![".".repeat(width); height], entities, quest: String::new(), item_descriptions: BTreeMap::new() }
+        let mut state = Self {
+            width,
+            height,
+            rows: vec![".".repeat(width); height],
+            entities,
+            quest: String::new(),
+            item_descriptions: BTreeMap::new(),
+            explored: Vec::new(),
+            visible: Vec::new(),
+        };
+        state.forget_map();
+        state.look();
+        state
     }
 
     /// Adds a player who joined after the game began, on open ground as close to the
@@ -222,6 +250,7 @@ impl GameState {
             description: None,
             sheet: Some(Sheet::default()),
         });
+        self.look();
         true
     }
 
@@ -253,6 +282,7 @@ impl GameState {
         next.check_positions()?;
         next.prune_item_descriptions();
         next.prune_equipped();
+        next.look();
         *self = next;
         Ok(())
     }
@@ -271,6 +301,7 @@ impl GameState {
                     return Err(format!("row {row} isn't {width} characters long like the first"));
                 }
                 (self.width, self.height, self.rows) = (width, height, rows.clone());
+                self.forget_map();
             }
             Change::SetTile { x, y, tile } => {
                 let mut chars = tile.chars();
@@ -400,6 +431,14 @@ impl GameState {
                     _ => return Err("describe takes an id (something on the map) or an item (something carried), not both".to_string()),
                 }
             }
+            Change::Reveal { x, y, radius } => match (x, y, radius) {
+                (None, None, None) => self.reveal(None),
+                (Some(x), Some(y), radius) => {
+                    self.in_bounds(*x, *y)?;
+                    self.reveal(Some((*x, *y, radius.unwrap_or(crate::fog::SIGHT as usize))));
+                }
+                _ => return Err("reveal takes x and y (and a radius), or nothing for the whole map".to_string()),
+            },
             Change::SetSheet { id, class, level, xp, ac, max_hp, abilities } => {
                 let changes = SheetChanges { class: class.clone(), level: *level, xp: *xp, ac: *ac, abilities: abilities.clone() };
                 if changes.is_empty() && max_hp.is_none() {

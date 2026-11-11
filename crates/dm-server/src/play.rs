@@ -311,7 +311,8 @@ impl Tables {
             self.log(&game, "end", json!({"reason": "story ended", "rounds": game.round + 1}));
         }
         let round = PlayedRound { round: game.round, actions, narration: ending.narration, summary: ending.summary, rolls, suggestions: ending.suggestions };
-        let event = json!({"round": round, "state": state, "game_over": ending.game_over});
+        // The party is told only what it can see; the log above keeps the whole world.
+        let event = json!({"round": round, "state": state.party_view(), "game_over": ending.game_over});
         store::finish_round(&self.db, &game, &round, &state, ending.game_over, &event)?;
         self.hub.notify(game.id);
         self.tell_devices(&game, &round, ending.game_over);

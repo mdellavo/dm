@@ -58,6 +58,10 @@ export interface GameState {
   quest: string;
   /// What each carried item is, by its name in lower case.
   item_descriptions?: Record<string, string>;
+  /// Fog of war: the squares the party has seen on this map, and those in sight now,
+  /// a bit per square in each row's number. Missing in worlds from before fog.
+  explored?: number[];
+  visible?: number[];
 }
 
 export interface Action {
