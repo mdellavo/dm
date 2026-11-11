@@ -168,6 +168,16 @@ pub fn party(state: &GameState, players: &[Player]) -> String {
     for player in players {
         let Some(entity) = state.entity(&player.entity_id) else { continue };
         let mut line = format!("{} {}", paint(&format!("{BOLD}{CYAN}"), &player.name), hp_bar(entity));
+        if let Some(sheet) = &entity.sheet {
+            let class = sheet.class.as_deref().map(|class| format!("{class}, ")).unwrap_or_default();
+            line.push_str(&muted(&format!("  {class}level {}", sheet.level)));
+            if let Some(ac) = sheet.ac {
+                line.push_str(&format!("  AC {ac}"));
+            }
+            if !sheet.conditions.is_empty() {
+                line.push_str(&paint(YELLOW, &format!("  {}", sheet.conditions.join(", "))));
+            }
+        }
         for (stat, value) in &entity.stats {
             line.push_str(&format!("  {stat} {value}"));
         }

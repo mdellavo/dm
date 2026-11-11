@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::sheet::{AbilityChanges, Sheet, SheetChanges};
+
 pub const MIN_SIZE: usize = 4;
 pub const MAX_WIDTH: usize = 24;
 pub const MAX_HEIGHT: usize = 16;
@@ -73,6 +75,10 @@ pub struct Entity {
     /// a player points at it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Class, level, abilities and the rest: every player's character has one, and
+    /// anything else the DM gives one to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<Sheet>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +140,36 @@ pub enum Change {
         item: Option<String>,
         description: String,
     },
+    /// The sheet's class, level, XP, armour class, ability scores, or maximum hp:
+    /// any of them, the rest left as they are.
+    SetSheet {
+        id: String,
+        #[serde(default)]
+        class: Option<String>,
+        #[serde(default)]
+        level: Option<u32>,
+        #[serde(default)]
+        xp: Option<u32>,
+        #[serde(default)]
+        ac: Option<i32>,
+        #[serde(default)]
+        max_hp: Option<i32>,
+        #[serde(default)]
+        abilities: Option<AbilityChanges>,
+    },
+    AddCondition { id: String, condition: String },
+    RemoveCondition { id: String, condition: String },
+    /// A skill, spell or gift, or a new description of one already there.
+    AddTalent {
+        id: String,
+        talent: String,
+        #[serde(default)]
+        description: Option<String>,
+    },
+    RemoveTalent { id: String, talent: String },
+    /// Something carried, now in hand or worn.
+    Equip { id: String, item: String },
+    Unequip { id: String, item: String },
 }
 
 impl GameState {
@@ -157,6 +193,7 @@ impl GameState {
                 look: None,
                 stats: BTreeMap::new(),
                 description: None,
+                sheet: Some(Sheet::default()),
             })
             .collect();
         Self { width, height, rows: vec![".".repeat(width); height], entities, quest: String::new(), item_descriptions: BTreeMap::new() }
@@ -183,6 +220,7 @@ impl GameState {
             look: None,
             stats: BTreeMap::new(),
             description: None,
+            sheet: Some(Sheet::default()),
         });
         true
     }
@@ -214,6 +252,7 @@ impl GameState {
         }
         next.check_positions()?;
         next.prune_item_descriptions();
+        next.prune_equipped();
         *self = next;
         Ok(())
     }
@@ -274,6 +313,7 @@ impl GameState {
                     look: look.clone(),
                     stats: BTreeMap::new(),
                     description,
+                    sheet: None,
                 });
             }
             Change::SetStat { id, stat, value } => {
@@ -283,6 +323,9 @@ impl GameState {
                 }
                 if stat.eq_ignore_ascii_case("hp") || stat.eq_ignore_ascii_case("max_hp") {
                     return Err("hp has its own op, set_hp".to_string());
+                }
+                if crate::sheet::is_sheet_stat(stat) {
+                    return Err(format!("{stat} goes on the character's sheet, with set_sheet"));
                 }
                 let entity = self.entity_mut(id)?;
                 match value {
@@ -357,6 +400,39 @@ impl GameState {
                     _ => return Err("describe takes an id (something on the map) or an item (something carried), not both".to_string()),
                 }
             }
+            Change::SetSheet { id, class, level, xp, ac, max_hp, abilities } => {
+                let changes = SheetChanges { class: class.clone(), level: *level, xp: *xp, ac: *ac, abilities: abilities.clone() };
+                if changes.is_empty() && max_hp.is_none() {
+                    return Err("set_sheet needs something to change: class, level, xp, ac, max_hp, or abilities".to_string());
+                }
+                let max_hp = max_hp.map(check_hp).transpose()?;
+                if max_hp == Some(0) {
+                    return Err("max_hp is at least 1".to_string());
+                }
+                let entity = self.entity_mut(id)?;
+                entity.sheet.get_or_insert_with(Sheet::default).change(&changes)?;
+                if let Some(max) = max_hp {
+                    entity.max_hp = Some(max);
+                    entity.hp = Some(entity.hp.map_or(max, |hp| hp.min(max)));
+                }
+                // Counts kept as stats before there was a sheet move onto it.
+                entity.stats.retain(|stat, _| !crate::sheet::is_sheet_stat(stat));
+            }
+            Change::AddCondition { id, condition } => self.sheet_mut(id)?.add_condition(condition)?,
+            Change::RemoveCondition { id, condition } => self.sheet_mut(id)?.remove_condition(condition)?,
+            Change::AddTalent { id, talent, description } => {
+                let description = description.as_deref().map(check_description).transpose()?;
+                self.sheet_mut(id)?.add_talent(talent, description)?;
+            }
+            Change::RemoveTalent { id, talent } => self.sheet_mut(id)?.remove_talent(talent)?,
+            Change::Equip { id, item } => {
+                let entity = self.entity_mut(id)?;
+                let Some(held) = entity.items.iter().find(|held| held.eq_ignore_ascii_case(item.trim())).cloned() else {
+                    return Err(format!("{id} isn't carrying {item}; give it first"));
+                };
+                entity.sheet.get_or_insert_with(Sheet::default).equip(&held);
+            }
+            Change::Unequip { id, item } => self.sheet_mut(id)?.unequip(item)?,
         }
         Ok(())
     }
@@ -364,6 +440,15 @@ impl GameState {
     /// The description of a carried item, if it has one.
     pub fn item_description(&self, item: &str) -> Option<&str> {
         self.item_descriptions.get(&item.trim().to_lowercase()).map(String::as_str)
+    }
+
+    /// Forgets that items were equipped once they're no longer carried.
+    fn prune_equipped(&mut self) {
+        for entity in &mut self.entities {
+            if let Some(sheet) = &mut entity.sheet {
+                sheet.keep_equipped(&entity.items);
+            }
+        }
     }
 
     /// Forgets the descriptions of items nobody carries any more.
@@ -382,6 +467,11 @@ impl GameState {
 
     fn entity_mut(&mut self, id: &str) -> Result<&mut Entity, String> {
         self.entities.iter_mut().find(|entity| entity.id == id).ok_or_else(|| format!("nothing on the map is called {id}"))
+    }
+
+    /// Its sheet, given a blank one if it has none.
+    fn sheet_mut(&mut self, id: &str) -> Result<&mut Sheet, String> {
+        Ok(self.entity_mut(id)?.sheet.get_or_insert_with(Sheet::default))
     }
 
     /// After a new map, everything must still be on it.
@@ -493,14 +583,87 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_character_sheet() {
+        let mut state = state();
+        assert_eq!(state.entity("alice").unwrap().sheet, Some(Sheet::default()), "every player starts with one");
+        state.apply(&changes(r#"[{"op": "set_stat", "id": "alice", "stat": "Gold", "value": 5}]"#)).unwrap();
+        state.entities[0].stats.insert("XP".to_string(), 40);
+        state
+            .apply(&changes(
+                r#"[
+                {"op": "set_sheet", "id": "alice", "class": "  Elf   ranger ", "ac": 14, "xp": 40, "abilities": {"dex": 16, "wis": 13}},
+                {"op": "give", "id": "alice", "item": "Short Bow"},
+                {"op": "give", "id": "alice", "item": "Torch"},
+                {"op": "equip", "id": "alice", "item": "short bow"},
+                {"op": "add_talent", "id": "alice", "talent": "Hunter's Mark", "description": "Marks a quarry; your arrows find it."},
+                {"op": "add_condition", "id": "alice", "condition": "Poisoned"},
+                {"op": "add_condition", "id": "alice", "condition": "poisoned"}
+            ]"#,
+            ))
+            .unwrap();
+        let alice = state.entity("alice").unwrap();
+        let sheet = alice.sheet.as_ref().unwrap();
+        assert_eq!((sheet.class.as_deref(), sheet.level, sheet.xp, sheet.ac), (Some("Elf ranger"), 1, 40, Some(14)));
+        let abilities = sheet.abilities.unwrap();
+        assert_eq!((abilities.str, abilities.dex, abilities.wis), (10, 16, 13), "scores not given are ordinary");
+        assert_eq!(sheet.equipped, ["Short Bow"], "by its name as carried");
+        assert_eq!(sheet.conditions, ["poisoned"], "once");
+        assert_eq!(sheet.talents[0].description.as_deref(), Some("Marks a quarry; your arrows find it."));
+        assert_eq!(alice.stats.keys().collect::<Vec<_>>(), ["Gold"], "the old XP stat moved onto the sheet");
+
+        // Levelling up raises the maximum, and a lower one brings hp down with it.
+        state.apply(&changes(r#"[{"op": "set_sheet", "id": "alice", "level": 2, "max_hp": 20}, {"op": "set_hp", "id": "alice", "hp": 18}]"#)).unwrap();
+        assert_eq!((state.entity("alice").unwrap().hp, state.entity("alice").unwrap().max_hp), (Some(18), Some(20)));
+        state.apply(&changes(r#"[{"op": "set_sheet", "id": "alice", "max_hp": 15}]"#)).unwrap();
+        assert_eq!(state.entity("alice").unwrap().hp, Some(15));
+
+        // Dropping what's equipped unequips it.
+        state
+            .apply(&changes(r#"[{"op": "take", "id": "alice", "item": "Short Bow"}, {"op": "remove_condition", "id": "alice", "condition": "POISONED"}, {"op": "remove_talent", "id": "alice", "talent": "hunter's mark"}]"#))
+            .unwrap();
+        let sheet = state.entity("alice").unwrap().sheet.clone().unwrap();
+        assert!(sheet.equipped.is_empty() && sheet.conditions.is_empty() && sheet.talents.is_empty(), "{sheet:?}");
+
+        // Monsters get one when they need one.
+        state.apply(&changes(r#"[{"op": "add", "id": "wolf", "kind": "monster", "name": "Wolf", "x": 1, "y": 1, "hp": 5}, {"op": "add_condition", "id": "wolf", "condition": "frightened"}]"#)).unwrap();
+        assert_eq!(state.entity("wolf").unwrap().sheet.as_ref().unwrap().conditions, ["frightened"]);
+
+        let original = state.clone();
+        for (json, error) in [
+            (r#"[{"op": "set_sheet", "id": "alice"}]"#, "needs something to change"),
+            (r#"[{"op": "set_sheet", "id": "alice", "level": 21}]"#, "levels run from 1 to 20"),
+            (r#"[{"op": "set_sheet", "id": "alice", "ac": 99}]"#, "ac runs from"),
+            (r#"[{"op": "set_sheet", "id": "alice", "max_hp": 0}]"#, "at least 1"),
+            (r#"[{"op": "set_sheet", "id": "alice", "abilities": {"str": 40}}]"#, "ability scores run from"),
+            (r#"[{"op": "set_sheet", "id": "alice", "class": " "}]"#, "a class is"),
+            (r#"[{"op": "set_stat", "id": "alice", "stat": "Level", "value": 3}]"#, "with set_sheet"),
+            (r#"[{"op": "equip", "id": "alice", "item": "Sword"}]"#, "isn't carrying Sword"),
+            (r#"[{"op": "unequip", "id": "alice", "item": "Torch"}]"#, "isn't equipped"),
+            (r#"[{"op": "remove_condition", "id": "alice", "condition": "prone"}]"#, "no condition"),
+            (r#"[{"op": "remove_talent", "id": "alice", "talent": "Flight"}]"#, "no talent"),
+            (r#"[{"op": "add_condition", "id": "ghost", "condition": "prone"}]"#, "nothing on the map is called ghost"),
+        ] {
+            let mut state = original.clone();
+            let refused = state.apply(&changes(json)).unwrap_err();
+            assert!(refused.contains(error), "{json}: {refused}");
+            assert_eq!(state, original, "{json}");
+        }
+        let mut full = original.clone();
+        let many: Vec<String> = (0..7).map(|n| format!(r#"{{"op": "add_condition", "id": "alice", "condition": "c{n}"}}"#)).collect();
+        assert!(full.apply(&changes(&format!("[{}]", many.join(",")))).unwrap_err().contains("at most 6 conditions"));
+    }
+
+    #[test]
     fn reads_a_world_saved_before_descriptions() {
         let old = r#"{"width": 4, "height": 4, "rows": ["....", "....", "....", "...."], "quest": "",
             "entities": [{"id": "alice", "kind": "player", "name": "Alice", "x": 0, "y": 0, "items": ["torch"]}]}"#;
         let state: GameState = serde_json::from_str(old).unwrap();
         assert_eq!(state.entity("alice").unwrap().description, None);
+        assert_eq!(state.entity("alice").unwrap().sheet, None, "the DM fills one in");
         assert_eq!(state.item_description("torch"), None);
         // And nothing new is written for worlds without descriptions.
-        assert!(!serde_json::to_string(&state).unwrap().contains("description"));
+        let written = serde_json::to_string(&state).unwrap();
+        assert!(!written.contains("description") && !written.contains("sheet"), "{written}");
     }
 
     #[test]
@@ -526,8 +689,8 @@ mod tests {
         assert_eq!(state.entity("wolf-1").unwrap().look.as_deref(), Some("wolf"));
         assert_eq!(state.entity("alice").unwrap().look.as_deref(), Some("ranger"));
 
-        state.apply(&changes(r#"[{"op": "set_stat", "id": "alice", "stat": "Gold", "value": 12}, {"op": "set_stat", "id": "alice", "stat": "XP", "value": 40}]"#)).unwrap();
-        state.apply(&changes(r#"[{"op": "set_stat", "id": "alice", "stat": "XP", "value": null}]"#)).unwrap();
+        state.apply(&changes(r#"[{"op": "set_stat", "id": "alice", "stat": "Gold", "value": 12}, {"op": "set_stat", "id": "alice", "stat": "Renown", "value": 40}]"#)).unwrap();
+        state.apply(&changes(r#"[{"op": "set_stat", "id": "alice", "stat": "Renown", "value": null}]"#)).unwrap();
         assert_eq!(state.entity("alice").unwrap().stats.iter().collect::<Vec<_>>(), [(&"Gold".to_string(), &12)]);
         assert_eq!(state.entity("alice").unwrap().items, ["torch"]);
 

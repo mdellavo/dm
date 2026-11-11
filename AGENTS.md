@@ -198,6 +198,21 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     from the state: things near your character, your items, hurt allies.
   - Picking one only fills the action box. Nothing is sent without pressing Act,
     and the text still reaches Claude as a player's action like any other.
+- **Character sheets** (`dm-engine/src/sheet.rs`) hang off `Entity.sheet`: class,
+  level, XP, armour class, ability scores, conditions, talents and equipped items.
+  - Every player's character starts with a blank one (level 1). Worlds saved before
+    sheets have none, and the DM fills one in. Anything else gets one when the DM
+    first gives it a condition, talent or the like.
+  - The DM changes them only through `Change`s: `set_sheet` (which also sets
+    `max_hp`), `add_condition`/`remove_condition`, `add_talent`/`remove_talent`,
+    `equip`/`unequip`. `set_stat` refuses level, XP and AC, which belong on the
+    sheet, and `set_sheet` moves any such old stats off the entity.
+  - Equipped items are names as carried, and are forgotten once no longer carried.
+  - `LEVEL_XP` is in both `sheet.rs` and `web/src/lib/sheet.ts`, and in the prompt's
+    words. Change all three together.
+  - In the web app, `CharacterSheet.svelte` opens from a party card. On your own
+    sheet, items and talents offer actions that only fill the action box
+    (`ActionBox`'s exported `add`), like the command palette.
 - **Spectator links** (`/watch/{token}`) show a game to anyone, signed in or not.
   - The owner turns the link on (always as a new link, which stops the old one) or
     off through `POST /games/{slug}/watch`. Members see it as `watch_url`.

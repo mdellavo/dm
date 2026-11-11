@@ -237,6 +237,14 @@
     if (window.confirm("End this game for everyone? It can't be restarted.")) await live.end();
   }
 
+  // An action picked on your character sheet goes in the action box, which on a
+  // phone means going back to the story, where the box is.
+  let actionBox: ActionBox | undefined = $state();
+  function fromSheet(text: string) {
+    if (narrow && view !== "story" && view !== "map") show("story");
+    actionBox?.add(text);
+  }
+
   const DOCKED = $derived(DOCK.filter((item) => live.game || item.id !== "chat"));
 </script>
 
@@ -330,7 +338,14 @@
             {/if}
           </div>
         </div>
-        <PartyCards state={game.state} members={game.members} online={live.online} {tiles} />
+        <PartyCards
+          state={game.state}
+          members={game.members}
+          online={live.online}
+          {tiles}
+          me={live.game?.me.user_id ?? null}
+          onact={live.game && game.status === "active" ? fromSheet : null}
+        />
       </section>
       <section class="play">
         {#if live.game}<Requests {live} requests={live.game.requests} />{/if}
@@ -361,7 +376,7 @@
         {#if game.status === "active"}
           <div class="act" hidden={!(panel === "story" || (narrow && panel === "map"))}>
             {#if live.game}
-              <ActionBox {live} game={live.game} />
+              <ActionBox {live} game={live.game} bind:this={actionBox} />
             {:else if live.watched}
               <Spectating {live} game={live.watched} />
             {/if}

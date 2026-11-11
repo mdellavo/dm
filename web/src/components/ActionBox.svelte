@@ -12,9 +12,10 @@
   let error = $state<string | null>(null);
   let box: HTMLTextAreaElement | undefined = $state();
 
-  /// A command from the palette, added to what's written. On a phone the keyboard
-  /// stays away, so Act is one more tap; elsewhere, the cursor waits at the end.
-  function add(command: string) {
+  /// A command from the palette or a character sheet, added to what's written. On a
+  /// phone the keyboard stays away, so Act is one more tap; elsewhere, the cursor
+  /// waits at the end.
+  export function add(command: string) {
     text = addTo(text, command).slice(0, MAX);
     if (touch) return;
     queueMicrotask(() => {

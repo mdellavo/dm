@@ -1,11 +1,22 @@
 <script lang="ts">
   import { health, itemDescription, playerColour } from "../lib/look";
   import { itemLook, type Tileset } from "../lib/tileset";
+  import { isEquipped } from "../lib/sheet";
   import type { GameState, MemberView } from "../lib/types";
+  import CharacterSheet from "./CharacterSheet.svelte";
   import Sprite from "./Sprite.svelte";
   import Tip from "./Tip.svelte";
 
-  let { state, members, online, tiles }: { state: GameState; members: MemberView[]; online: number[]; tiles: Tileset | null } = $props();
+  // `me` and `onact`: whose card is yours, and how an action from your sheet reaches
+  // the action box, while the game is played.
+  let {
+    state: world,
+    members,
+    online,
+    tiles,
+    me = null,
+    onact = null,
+  }: { state: GameState; members: MemberView[]; online: number[]; tiles: Tileset | null; me?: number | null; onact?: ((text: string) => void) | null } = $props();
 
   function itemTile(item: string) {
     const look = itemLook(item);
@@ -14,16 +25,20 @@
 
   const cards = $derived(
     members
-      .map((member) => ({ member, entity: state.entities.find((entity) => entity.id === member.entity_id) }))
+      .map((member) => ({ member, entity: world.entities.find((entity) => entity.id === member.entity_id) }))
       .filter((card) => card.entity),
   );
+
+  /// Whose sheet is open, by user ID.
+  let open = $state<number | null>(null);
+  const opened = $derived(cards.find((card) => card.member.user_id === open));
 </script>
 
 <div class="party">
   {#each cards as { member, entity } (member.user_id)}
     {@const life = health(entity!)}
-    {@const look = tiles?.lookOf(state, entity!)}
-    <article class="card player" class:down={life.tone === "down"} style:--colour={playerColour(state, entity!.id)}>
+    {@const look = tiles?.lookOf(world, entity!)}
+    <article class="card player" class:down={life.tone === "down"} style:--colour={playerColour(world, entity!.id)}>
       <header>
         <div class="portrait" class:drawn={!!look} aria-hidden="true">
           {#if tiles && look}
@@ -34,18 +49,26 @@
         </div>
         <div class="who">
           <h3><Tip text={entity!.description}>{entity!.name}</Tip></h3>
+          {#if entity!.sheet?.class}<p class="class">{entity!.sheet.class} · Level {entity!.sheet.level}</p>{/if}
           <p class="faint">
             <span class="dot" class:on={online.includes(member.user_id)}></span>
             {member.name !== entity!.name ? member.name : online.includes(member.user_id) ? "here" : "away"}{entity!.look ? ` · ${entity!.look.replace(/-/g, " ")}` : ""}
           </p>
         </div>
+        <button type="button" class="quiet open" aria-haspopup="dialog" aria-label="{entity!.name}'s character sheet" onclick={() => (open = member.user_id)}>Sheet</button>
       </header>
       <div class="hp">
         <div class="bar {life.tone}" role="meter" aria-valuemin="0" aria-valuemax={entity!.max_hp} aria-valuenow={entity!.hp} aria-label="Health">
           <span style:width="{life.ratio * 100}%"></span>
         </div>
         <span class="numbers">{life.tone === "down" ? "Fallen" : `${entity!.hp} / ${entity!.max_hp} hp`}</span>
+        {#if entity!.sheet?.ac !== undefined}<span class="ac" title="Armour class">🛡 {entity!.sheet.ac}</span>{/if}
       </div>
+      {#if entity!.sheet?.conditions?.length}
+        <ul class="conditions" aria-label="Conditions">
+          {#each entity!.sheet.conditions as condition (condition)}<li>{condition}</li>{/each}
+        </ul>
+      {/if}
       {#if entity!.stats && Object.keys(entity!.stats).length}
         <dl class="stats">
           {#each Object.entries(entity!.stats) as [stat, value] (stat)}
@@ -57,8 +80,8 @@
         <ul class="items">
           {#each entity!.items as item, index (index)}
             {@const icon = itemTile(item)}
-            <li>
-              <Tip text={itemDescription(state, item)}>{#if tiles && icon}<Sprite {tiles} tile={icon} scale={1} />{/if}{item}</Tip>
+            <li class:equipped={isEquipped(entity!.sheet, item)} title={isEquipped(entity!.sheet, item) ? "Equipped" : undefined}>
+              <Tip text={itemDescription(world, item)}>{#if tiles && icon}<Sprite {tiles} tile={icon} scale={1} />{/if}{item}</Tip>
             </li>
           {/each}
         </ul>
@@ -68,6 +91,16 @@
     </article>
   {/each}
 </div>
+{#if opened?.entity}
+  <CharacterSheet
+    state={world}
+    entity={opened.entity}
+    member={opened.member}
+    {tiles}
+    onact={opened.member.user_id === me ? onact : null}
+    onclose={() => (open = null)}
+  />
+{/if}
 
 <style>
   .party { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
@@ -80,7 +113,13 @@
     background: var(--colour); color: #111;
   }
   .portrait.drawn { background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--colour) 45%, var(--surface-2)), var(--surface-2) 70%); box-shadow: inset 0 0 0 2px var(--colour); }
-  .who { min-width: 0; }
+  .who { min-width: 0; flex: 1; }
+  .who .class { color: var(--accent); font-size: 0.8rem; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .open { align-self: flex-start; flex: none; min-height: 0; padding: 0.15rem 0.3rem; font-size: 0.78rem; }
+  .ac { font-size: 0.8rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .conditions { list-style: none; margin: 0.6rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .conditions li { font-size: 0.75rem; padding: 0.05em 0.55em; border-radius: 99px; background: color-mix(in srgb, var(--hurt) 22%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--hurt) 50%, var(--line)); }
+  .items li.equipped { border-color: var(--accent); }
   .who h3 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .who p { margin: 0; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }

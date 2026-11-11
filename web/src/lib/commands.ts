@@ -2,14 +2,14 @@
 // so a player can pick one (and change it) instead of typing it all out.
 //
 // They come from what the DM suggested at the end of the last round, what's near
-// your character on the map, what you carry, and who in the party is hurt, with a
-// few that fit anywhere. Picking one only fills the action box; nothing is sent
-// until the player acts.
+// your character on the map, your talents, what you carry, and who in the party is
+// hurt, with a few that fit anywhere. Picking one only fills the action box;
+// nothing is sent until the player acts.
 
 import { itemDescription } from "./look";
 import type { Entity, GameView } from "./types";
 
-export type Group = "dm" | "near" | "pack" | "party" | "any";
+export type Group = "dm" | "near" | "talent" | "pack" | "party" | "any";
 
 export interface Command {
   text: string;
@@ -22,6 +22,7 @@ export interface Command {
 export const GROUPS: Record<Group, string> = {
   dm: "Suggested by the DM",
   near: "Around you",
+  talent: "Your talents",
   pack: "In your pack",
   party: "Your party",
   any: "Anything",
@@ -70,6 +71,8 @@ export function commands(game: GameView): Command[] {
       .sort((a, b) => a.squares - b.squares)
       .slice(0, NEAR);
     for (const { entity, squares } of others) found.push({ ...verb(entity), group: "near", hint: entity.description ? `${away(squares)} · ${entity.description}` : away(squares) });
+
+    for (const talent of me.sheet?.talents ?? []) found.push({ text: `Use ${talent.name}`, group: "talent", icon: "✴️", hint: talent.description });
 
     for (const item of me.items ?? []) found.push({ text: `Use ${item}`, group: "pack", icon: "🎒", hint: itemDescription(state, item) });
 

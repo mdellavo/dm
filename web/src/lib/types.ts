@@ -23,6 +23,31 @@ export interface Entity {
   stats?: Record<string, number>;
   /// What it looks like or is, from the DM, shown when it's pointed at.
   description?: string;
+  /// Every player's character has one; the DM may give one to anything else.
+  sheet?: Sheet;
+}
+
+export type Ability = "str" | "dex" | "con" | "int" | "wis" | "cha";
+
+/// A character's sheet, kept by the DM.
+export interface Sheet {
+  /// Like "Elf ranger". Missing until the DM fills it in.
+  class?: string;
+  level: number;
+  xp: number;
+  /// Armour class: what an attack must roll to hit.
+  ac?: number;
+  abilities?: Record<Ability, number>;
+  /// Like "poisoned" or "hidden".
+  conditions?: string[];
+  talents?: Talent[];
+  /// Carried items in hand or worn, by name as carried.
+  equipped?: string[];
+}
+
+export interface Talent {
+  name: string;
+  description?: string;
 }
 
 export interface GameState {

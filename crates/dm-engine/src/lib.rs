@@ -1,12 +1,13 @@
 //! The game, with no IO: the world and the checked changes Claude makes to it
 //! (`state`), the tools a round is played with (`tools`), what things can look like
-//! (`looks`), and the game records and the prompt built from them (`game`).
+//! (`looks`), characters' sheets (`sheet`), and the game records and the prompt built from them (`game`).
 //!
 //! Forked from matrix-llm-bot's `!dm`. The server stores these types and the
 //! frontend draws `GameState`.
 
 pub mod game;
 pub mod looks;
+pub mod sheet;
 pub mod state;
 pub mod tools;
 

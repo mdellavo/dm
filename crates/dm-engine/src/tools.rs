@@ -280,8 +280,13 @@ impl RoundTools {
                     move {{id, x, y}}; set_hp {{id, hp}}, where 0 means fallen; remove {{id}}, not for players; \
                     give {{id, item, description?}}; take {{id, item}}; describe {{id, description}} for anything on the map, \
                     players included, or describe {{item, description}} for something carried; \
-                    set_stat {{id, stat, value}}, for counts like gold, XP, \
-                    level, or armour, up to 8 each, with a null value removing one; set_quest {{quest}}. A look draws it as a picture, \
+                    set_stat {{id, stat, value}}, for counts like gold, rations, or renown, up to 8 each, with a null value \
+                    removing one; set_quest {{quest}}. Character sheets: set_sheet {{id, class?, level?, xp?, ac?, max_hp?, \
+                    abilities?: {{str?, dex?, con?, int?, wis?, cha?}}}}, any of them, with class like \"Elf ranger\", level 1 to 20, \
+                    and scores 1 to 30; add_condition {{id, condition}} and remove_condition {{id, condition}}, like poisoned, \
+                    prone, or hidden, up to 6; add_talent {{id, talent, description?}} and remove_talent {{id, talent}} for \
+                    skills, spells, and gifts, up to 12; equip {{id, item}} and unequip {{id, item}} for carried items in hand or \
+                    worn. A look draws it as a picture, \
                     and must be one of: {}. Pick the closest; something with no close look is left without one and \
                     drawn as a lettered token.",
                     legend.join(", "),
