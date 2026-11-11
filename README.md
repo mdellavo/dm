@@ -158,7 +158,7 @@ It opens a tmux session called `dm-dev`:
   - `DM_DATABASE=data/dev.db`; delete that file for a fresh start
   - `DM_COST_LIMIT_USD=2`, unless you set it yourself
 - **Passed through from your shell if set:** `DM_ANTHROPIC_API_KEY`,
-  `DM_ANTHROPIC_BASE_URL`, `DM_MODEL`, `DM_ROUND_TIMEOUT_SECS` and `RUST_LOG`.
+  `DM_ANTHROPIC_BASE_URL`, `DM_MODEL`, `DM_EFFORT`, `DM_ROUND_TIMEOUT_SECS` and `RUST_LOG`.
 - **Signing in:** email isn't sent yet, so sign-in links and codes appear in the
   `dm-server` pane. Look for `type this code: NNNNNN`.
 - **Getting around tmux:**
@@ -388,6 +388,7 @@ The server reads its settings from the environment.
 | `DM_DATABASE` | `data/dm.db` | The SQLite file. |
 | `DM_PUBLIC_URL` | `http://` + listen address | Used for links in emails and for the same-origin check. |
 | `DM_MODEL` | `claude-opus-5-5` | The DM's model. |
+| `DM_EFFORT` | the model's | How hard the DM thinks: `low`, `medium`, `high`, `xhigh` or `max`. Opus 5.5 defaults to `medium`, Sonnet 5.5 to `high`. Thinking is most of a round's cost. |
 | `DM_COST_LIMIT_USD` | none | Pauses every game once estimated spend, server-wide, reaches it. Spend is saved, so the limit holds across restarts. |
 | `DM_GAME_COST_LIMIT_USD` | `5` | Pauses a game once its rounds have cost this much. `0` turns it off. |
 | `DM_USER_DAILY_COST_USD` | `2` | Pauses a player's games once the games they own have cost this much in the last 24 hours. `0` turns it off. |

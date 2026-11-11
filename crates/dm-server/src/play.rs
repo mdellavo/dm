@@ -45,6 +45,7 @@ pub struct Tables {
     pub usage: UsageTracker,
     pub rate_limit: Throttle,
     pub model: String,
+    pub effort: Option<String>,
     pub round_timeout: Duration,
     /// The round a game's timer was set for, so a late timer can't play the next one.
     timers: Mutex<HashMap<i64, u32>>,
@@ -69,6 +70,7 @@ impl Tables {
         anthropic: Option<Client>,
         usage: UsageTracker,
         model: String,
+        effort: Option<String>,
         round_timeout: Duration,
         budgets: Budgets,
         push: Option<Arc<Push>>,
@@ -80,6 +82,7 @@ impl Tables {
             usage,
             rate_limit: Throttle::new(Duration::from_secs(60)),
             model,
+            effort,
             round_timeout,
             timers: Mutex::default(),
             locks: Mutex::default(),
@@ -268,7 +271,7 @@ impl Tables {
         let members = store::members(&self.db, game.id)?;
         let players: Vec<_> = members.iter().map(Member::player).collect();
         let rounds = store::engine_rounds(&store::rounds(&self.db, game.id)?);
-        let dm = Dm { anthropic, usage: &self.usage, rate_limit: &self.rate_limit, model: &self.model };
+        let dm = Dm { anthropic, usage: &self.usage, rate_limit: &self.rate_limit, model: &self.model, effort: self.effort.as_deref() };
         // The round is shown as it's written: each roll as it's made, and the
         // narration a few times a second.
         let last_told = Mutex::new((None::<Instant>, 0usize));
@@ -282,7 +285,7 @@ impl Tables {
         };
         let played = dm.play_live(&game.engine(), &players, &rounds, &actions, &on_progress).await;
         self.hub.clear_draft(game.id);
-        for (kind, data) in played.log_entries(&self.model) {
+        for (kind, data) in played.log_entries(&self.model, self.effort.as_deref()) {
             self.log(&game, kind, data);
         }
         if let Err(err) = store::save_usage(&self.db, &self.usage.snapshot()) {

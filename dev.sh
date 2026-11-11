@@ -100,7 +100,7 @@ if [[ ! -s "$vapid_key" ]]; then
   (cd "$ROOT" && cargo run -q -p dm-server -- vapid-key) | sed -n 's/^DM_VAPID_PRIVATE_KEY=//p' >"$vapid_key"
 fi
 env_args+=(-e "DM_VAPID_PRIVATE_KEY=$(cat "$vapid_key")")
-for name in DM_ANTHROPIC_API_KEY DM_ANTHROPIC_BASE_URL DM_MODEL DM_ROUND_TIMEOUT_SECS DM_GOOGLE_CLIENT_ID DM_GOOGLE_CLIENT_SECRET; do
+for name in DM_ANTHROPIC_API_KEY DM_ANTHROPIC_BASE_URL DM_MODEL DM_EFFORT DM_ROUND_TIMEOUT_SECS DM_GOOGLE_CLIENT_ID DM_GOOGLE_CLIENT_SECRET; do
   if [[ -n "${!name:-}" ]]; then
     env_args+=(-e "$name=${!name}")
   fi

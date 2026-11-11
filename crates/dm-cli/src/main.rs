@@ -38,6 +38,7 @@ Usage:
 Options:
   --save <path>        where to save a new game (default: saves/<name>.json)
   --model <model>      Claude model (default: claude-opus-5-5, or $DM_MODEL)
+  --effort <effort>    low, medium, high, xhigh or max (default: the model's, or $DM_EFFORT)
   --cost-limit <usd>   stop playing once this game's estimated spend reaches it
 
 Needs DM_ANTHROPIC_API_KEY (or ANTHROPIC_API_KEY). DM_ANTHROPIC_BASE_URL (or
@@ -66,6 +67,7 @@ struct Session {
 struct Options {
     command: Command,
     model: String,
+    effort: Option<String>,
     cost_limit: Option<f64>,
 }
 
@@ -78,6 +80,7 @@ fn parse_args(args: &[String]) -> Result<Options> {
     let mut positional = Vec::new();
     let (mut players, mut save, mut cost_limit) = (None, None, None);
     let mut model = std::env::var("DM_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string());
+    let mut effort = dm_claude::effort(std::env::var("DM_EFFORT").ok().as_deref()).context("DM_EFFORT")?;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
@@ -85,6 +88,7 @@ fn parse_args(args: &[String]) -> Result<Options> {
             "--players" => players = Some(value("--players")?.split(',').map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).collect::<Vec<_>>()),
             "--save" => save = Some(PathBuf::from(value("--save")?)),
             "--model" => model = value("--model")?.clone(),
+            "--effort" => effort = dm_claude::effort(Some(value("--effort")?)).context("--effort")?,
             "--cost-limit" => cost_limit = Some(value("--cost-limit")?.parse().context("--cost-limit is a number of dollars")?),
             "-h" | "--help" => bail!("{USAGE}"),
             flag if flag.starts_with("--") => bail!("unknown option {flag}\n\n{USAGE}"),
@@ -106,7 +110,7 @@ fn parse_args(args: &[String]) -> Result<Options> {
         Some((command, [save])) if command == "resume" => Command::Resume { save: PathBuf::from(save) },
         _ => bail!("{USAGE}"),
     };
-    Ok(Options { command, model, cost_limit })
+    Ok(Options { command, model, effort, cost_limit })
 }
 
 #[tokio::main]
@@ -147,7 +151,7 @@ async fn run(args: &[String]) -> Result<()> {
     let anthropic = Client::new(config);
     let usage = UsageTracker::resume(session.usage.clone(), options.cost_limit);
     let rate_limit = Throttle::new(Duration::from_secs(60));
-    let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &rate_limit, model: &options.model };
+    let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &rate_limit, model: &options.model, effort: options.effort.as_deref() };
     let log = Log::new(&save);
 
     println!("{}", display::title(&session.game, &session.players));
@@ -253,7 +257,7 @@ async fn play(dm: &Dm<'_>, session: &mut Session, log: &Log, save: &Path) -> Res
     let actions = std::mem::take(&mut session.pending);
     println!("{}", display::muted("The DM is thinking…"));
     let played = dm.play(&session.game, &session.players, &session.rounds, &actions).await;
-    for (kind, data) in played.log_entries(dm.model) {
+    for (kind, data) in played.log_entries(dm.model, dm.effort) {
         log.write(round, kind, None, data);
     }
     let Outcome { ending, state, rolls } = match played.outcome {

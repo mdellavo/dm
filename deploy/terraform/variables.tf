@@ -80,6 +80,17 @@ variable "model" {
   default     = "claude-opus-5-5"
 }
 
+variable "effort" {
+  description = "DM_EFFORT: how hard the DM thinks (low, medium, high, xhigh or max), or empty for the model's default. Thinking is most of a round's cost."
+  type        = string
+  default     = "low"
+
+  validation {
+    condition     = contains(["", "low", "medium", "high", "xhigh", "max"], var.effort)
+    error_message = "effort is low, medium, high, xhigh, max, or empty for the model's default."
+  }
+}
+
 variable "max_active_games" {
   description = "DM_MAX_ACTIVE_GAMES: games not yet over, server-wide."
   type        = number

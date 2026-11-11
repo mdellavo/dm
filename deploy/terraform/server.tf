@@ -53,6 +53,7 @@ resource "aws_instance" "server" {
     vapid_key_param     = aws_ssm_parameter.vapid_private_key.name
     mail_from           = "${var.mail_from_name} <${local.mail_from_address}>"
     model               = var.model
+    effort              = var.effort
     cost_limit_usd      = var.cost_limit_usd
     game_cost_limit_usd = var.game_cost_limit_usd
     user_daily_cost_usd = var.user_daily_cost_usd

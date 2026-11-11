@@ -101,6 +101,7 @@ async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
         database: "unused".into(),
         public_url: base.clone(),
         model: "claude-opus-5-5".to_string(),
+        effort: None,
         cost_limit_usd: None,
         game_cost_limit_usd: None,
         user_daily_cost_usd: None,

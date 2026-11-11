@@ -27,6 +27,8 @@ pub struct Dm<'a> {
     pub usage: &'a UsageTracker,
     pub rate_limit: &'a Throttle,
     pub model: &'a str,
+    /// How hard the model thinks (`crate::EFFORTS`), or `None` for its default.
+    pub effort: Option<&'a str>,
 }
 
 /// A round that worked: how it ends, the world after it, and the dice rolled.
@@ -56,8 +58,8 @@ impl Played {
     /// The game log's entries for this round, in order: the prompt, each request
     /// and response, and each tool call. Only the first request keeps the system
     /// prompt and tool definitions, which every later one repeats.
-    pub fn log_entries(&self, model: &str) -> Vec<(&'static str, Value)> {
-        let mut entries = vec![("prompt", json!({"model": model, "max_tokens": MAX_TOKENS, "system": dm_engine::PROMPT, "user": self.prompt}))];
+    pub fn log_entries(&self, model: &str, effort: Option<&str>) -> Vec<(&'static str, Value)> {
+        let mut entries = vec![("prompt", json!({"model": model, "effort": effort, "max_tokens": MAX_TOKENS, "system": dm_engine::PROMPT, "user": self.prompt}))];
         entries.extend(self.exchanges.iter().enumerate().map(|(attempt, exchange)| ("api", api_entry(attempt, exchange))));
         entries.extend(self.calls.iter().map(|call| ("tool", call.clone())));
         entries
@@ -146,6 +148,7 @@ impl Dm<'_> {
         };
         let request = CompletionRequest {
             model: self.model,
+            effort: self.effort,
             system: dm_engine::PROMPT,
             user: &prompt,
             cache: true,
@@ -270,7 +273,7 @@ mod tests {
 
     async fn play(anthropic: &Anthropic, usage: &UsageTracker) -> Played {
         let throttle = Throttle::new(Duration::from_secs(60));
-        let dm = Dm { anthropic, usage, rate_limit: &throttle, model: MODEL };
+        let dm = Dm { anthropic, usage, rate_limit: &throttle, model: MODEL, effort: None };
         dm.play(&game(), &party(), &[], &[Action::new("u1", "attack the wolf", 0)]).await
     }
 
@@ -292,7 +295,7 @@ mod tests {
         let usage = UsageTracker::new(None);
         let played = play(&anthropic, &usage).await;
         assert!(played.prompt.contains("[Alice] attack the wolf"), "{}", played.prompt);
-        let log = played.log_entries(MODEL);
+        let log = played.log_entries(MODEL, None);
         let Played { exchanges, calls, outcome, .. } = played;
         let Outcome { ending, state, rolls } = outcome.unwrap();
 
@@ -339,7 +342,7 @@ mod tests {
         .await;
         let usage = UsageTracker::new(None);
         let throttle = Throttle::new(Duration::from_secs(60));
-        let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &throttle, model: MODEL };
+        let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &throttle, model: MODEL, effort: None };
         let told = Mutex::new(Vec::<(usize, String)>::new());
         let on_progress = |progress: Progress<'_>| told.lock().unwrap().push((progress.rolls.len(), progress.narration.to_string()));
         let played = dm.play_live(&game(), &party(), &[], &[Action::new("u1", "attack the wolf", 0)], &on_progress).await;
@@ -360,7 +363,7 @@ mod tests {
         let (anthropic, seen) = serve(vec![json!({"broken_stream": ending.clone()}), ending]).await;
         let usage = UsageTracker::new(None);
         let throttle = Throttle::new(Duration::from_secs(60));
-        let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &throttle, model: MODEL };
+        let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &throttle, model: MODEL, effort: None };
         let narrations = Mutex::new(Vec::<String>::new());
         let on_progress = |progress: Progress<'_>| narrations.lock().unwrap().push(progress.narration.to_string());
         let played = dm.play_live(&game(), &party(), &[], &[], &on_progress).await;

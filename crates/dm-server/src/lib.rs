@@ -67,7 +67,7 @@ impl AppState {
             }
             None => None,
         };
-        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.round_timeout, budgets, push.clone());
+        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.effort.clone(), config.round_timeout, budgets, push.clone());
         let prompts = Arc::new(web::prompts(config.prompts_dir.as_deref())?);
         Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default(), push })
     }

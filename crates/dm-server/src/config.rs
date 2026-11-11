@@ -13,6 +13,8 @@ pub struct Config {
     /// Where players reach the app, for links in emails and the Origin check.
     pub public_url: String,
     pub model: String,
+    /// How hard the DM thinks (`dm_claude::EFFORTS`), or `None` for the model's default.
+    pub effort: Option<String>,
     /// Stops every game once estimated Claude spend, server-wide, reaches it.
     pub cost_limit_usd: Option<f64>,
     /// Pauses a game once its own rounds have cost this much.
@@ -73,7 +75,7 @@ impl GoogleConfig {
 }
 
 impl Config {
-    /// Reads `DM_LISTEN`, `DM_DATABASE`, `DM_PUBLIC_URL`, `DM_MODEL`,
+    /// Reads `DM_LISTEN`, `DM_DATABASE`, `DM_PUBLIC_URL`, `DM_MODEL`, `DM_EFFORT`,
     /// `DM_COST_LIMIT_USD`, `DM_GAME_COST_LIMIT_USD`, `DM_USER_DAILY_COST_USD`,
     /// `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`, `DM_MAX_GAMES_PER_USER`,
     /// `DM_WEB_DIR`, `DM_PROMPTS_DIR`, `DM_MAIL`, `DM_MAIL_FROM`, `DM_TRUST_PROXY`,
@@ -105,6 +107,7 @@ impl Config {
             database: PathBuf::from(var("DM_DATABASE").unwrap_or_else(|| "data/dm.db".to_string())),
             public_url: var("DM_PUBLIC_URL").unwrap_or_else(|| format!("http://{listen}")).trim_end_matches('/').to_string(),
             model: var("DM_MODEL").unwrap_or_else(|| dm_claude::DEFAULT_MODEL.to_string()),
+            effort: dm_claude::effort(var("DM_EFFORT").as_deref()).context("DM_EFFORT")?,
             cost_limit_usd: dollars("DM_COST_LIMIT_USD", None)?,
             game_cost_limit_usd: dollars("DM_GAME_COST_LIMIT_USD", Some(5.0))?,
             user_daily_cost_usd: dollars("DM_USER_DAILY_COST_USD", Some(2.0))?,
