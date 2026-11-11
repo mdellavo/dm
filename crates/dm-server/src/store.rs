@@ -68,6 +68,8 @@ pub struct PlayedRound {
     pub narration: String,
     pub summary: String,
     pub rolls: Vec<Roll>,
+    /// What the DM suggested the party might do next.
+    pub suggestions: Vec<String>,
 }
 
 const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at, tileset";
@@ -321,8 +323,17 @@ pub fn finish_round(db: &Database, game: &GameRow, played: &PlayedRound, state: 
     let now = now_ms();
     db.transaction(|transaction| {
         transaction.execute(
-            "INSERT INTO game_rounds (game_id, round, actions_json, narration, summary, rolls_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![game.id, played.round, serde_json::to_string(&played.actions)?, played.narration, played.summary, serde_json::to_string(&played.rolls)?, now],
+            "INSERT INTO game_rounds (game_id, round, actions_json, narration, summary, rolls_json, suggestions_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                game.id,
+                played.round,
+                serde_json::to_string(&played.actions)?,
+                played.narration,
+                played.summary,
+                serde_json::to_string(&played.rolls)?,
+                serde_json::to_string(&played.suggestions)?,
+                now
+            ],
         )?;
         transaction.execute(
             "UPDATE games SET round = ?2, state_json = ?3, status = ?4, updated_at = ?5 WHERE id = ?1",
@@ -335,13 +346,13 @@ pub fn finish_round(db: &Database, game: &GameRow, played: &PlayedRound, state: 
 pub fn rounds(db: &Database, game_id: i64) -> Result<Vec<PlayedRound>> {
     let rows = db.with(|connection| {
         connection
-            .prepare("SELECT round, actions_json, narration, summary, rolls_json FROM game_rounds WHERE game_id = ?1 ORDER BY round")?
-            .query_map(params![game_id], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get(2)?, row.get(3)?, row.get::<_, String>(4)?)))?
+            .prepare("SELECT round, actions_json, narration, summary, rolls_json, suggestions_json FROM game_rounds WHERE game_id = ?1 ORDER BY round")?
+            .query_map(params![game_id], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get(2)?, row.get(3)?, row.get::<_, String>(4)?, row.get::<_, String>(5)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()
     })?;
     rows.into_iter()
-        .map(|(round, actions, narration, summary, rolls)| {
-            Ok(PlayedRound { round, actions: serde_json::from_str(&actions)?, narration, summary, rolls: read_rolls(&rolls)? })
+        .map(|(round, actions, narration, summary, rolls, suggestions)| {
+            Ok(PlayedRound { round, actions: serde_json::from_str(&actions)?, narration, summary, rolls: read_rolls(&rolls)?, suggestions: serde_json::from_str(&suggestions)? })
         })
         .collect()
 }

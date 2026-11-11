@@ -73,6 +73,8 @@ Milestones 9 to 14 are planned, roughly in order.
 
 Not tied to a milestone:
 
+- ~~A command palette of actions for the round~~ (done: the DM suggests next moves,
+  and the map, your pack and the party fill in the rest).
 - Owners changing a game's default tileset after it's made.
 - Owner controls: removing a player, handing the game to someone else, renaming it.
 - Emailing a player when the party is waiting on them, which they can turn off. Needs

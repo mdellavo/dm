@@ -57,6 +57,8 @@ export interface PlayedRound {
   narration: string;
   summary: string;
   rolls: Roll[];
+  /// What the DM suggested the party might do next. Older rounds have none.
+  suggestions?: string[];
 }
 
 export interface Member {

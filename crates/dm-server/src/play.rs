@@ -291,12 +291,12 @@ impl Tables {
             }
         };
 
-        self.log(&game, "round", json!({"narration": ending.narration, "summary": ending.summary, "game_over": ending.game_over, "rolls": rolls, "actions": actions}));
+        self.log(&game, "round", json!({"narration": ending.narration, "summary": ending.summary, "game_over": ending.game_over, "rolls": rolls, "suggestions": ending.suggestions, "actions": actions}));
         self.log(&game, "state", serde_json::to_value(&state)?);
         if ending.game_over {
             self.log(&game, "end", json!({"reason": "story ended", "rounds": game.round + 1}));
         }
-        let round = PlayedRound { round: game.round, actions, narration: ending.narration, summary: ending.summary, rolls };
+        let round = PlayedRound { round: game.round, actions, narration: ending.narration, summary: ending.summary, rolls, suggestions: ending.suggestions };
         let event = json!({"round": round, "state": state, "game_over": ending.game_over});
         store::finish_round(&self.db, &game, &round, &state, ending.game_over, &event)?;
         self.hub.notify(game.id);

@@ -182,6 +182,9 @@ const MIGRATIONS: &[&str] = &["
     -- A link for watching the game without joining it, while the party wants one.
     ALTER TABLE games ADD COLUMN watch_token TEXT;
     CREATE UNIQUE INDEX games_watch_token ON games (watch_token);
+", "
+    -- What the DM suggested the party might do next, offered as commands.
+    ALTER TABLE game_rounds ADD COLUMN suggestions_json TEXT NOT NULL DEFAULT '[]';
 "];
 
 #[derive(Debug)]

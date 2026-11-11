@@ -112,7 +112,7 @@ impl Dm<'_> {
                 Some(ending) => ending,
                 // It told the story without ending the round properly. The story still counts.
                 None if !text.trim().is_empty() => {
-                    Ending { narration: text.trim().to_string(), summary: first_sentence(text.trim()), game_over: false }
+                    Ending { narration: text.trim().to_string(), summary: first_sentence(text.trim()), game_over: false, suggestions: Vec::new() }
                 }
                 None => anyhow::bail!("the round ended without a story"),
             };

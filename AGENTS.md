@@ -180,6 +180,13 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     `/login?error=...` with a message for players.
   - Tests fake Google's token endpoint (`fake_google` in `tests/api.rs`). Each code
     is the claims the ID token should carry.
+- **The command palette** (`CommandPalette.svelte`, `lib/commands.ts`) offers
+  ready-made actions above the action box, and all of them behind ⚡ or ⌘K/Ctrl+K.
+  - They come from the DM's `suggestions` on the latest round (an optional
+    `end_round` field, at most 4, stored in `game_rounds.suggestions_json`), and
+    from the state: things near your character, your items, hurt allies.
+  - Picking one only fills the action box. Nothing is sent without pressing Act,
+    and the text still reaches Claude as a player's action like any other.
 - **Spectator links** (`/watch/{token}`) show a game to anyone, signed in or not.
   - The owner turns the link on (always as a new link, which stops the old one) or
     off through `POST /games/{slug}/watch`. Members see it as `watch_url`.

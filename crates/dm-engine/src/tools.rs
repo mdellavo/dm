@@ -19,6 +19,10 @@ const MAX_MODIFIER: i32 = 100;
 const MAX_ROLLS: usize = 30;
 const MAX_NARRATION_CHARS: usize = 3_000;
 const MAX_SUMMARY_CHARS: usize = 200;
+/// Next moves the DM can suggest at the end of a round, offered to players as
+/// commands they can pick and change.
+const MAX_SUGGESTIONS: usize = 4;
+const MAX_SUGGESTION_CHARS: usize = 80;
 
 /// One roll of the dice, kept so the party can see it: what it was for, each die's
 /// face, and the total.
@@ -70,6 +74,9 @@ pub struct Ending {
     pub summary: String,
     #[serde(default)]
     pub game_over: bool,
+    /// A few things the party might do next, as short actions like "Search the altar".
+    #[serde(default)]
+    pub suggestions: Vec<String>,
 }
 
 /// One round's tools, holding the world as Claude changes it.
@@ -129,6 +136,14 @@ impl RoundTools {
                     narration: truncate(ending.narration.trim(), MAX_NARRATION_CHARS),
                     summary: truncate(ending.summary.trim(), MAX_SUMMARY_CHARS),
                     game_over: ending.game_over,
+                    suggestions: ending
+                        .suggestions
+                        .iter()
+                        .map(|suggestion| suggestion.trim())
+                        .filter(|suggestion| !suggestion.is_empty())
+                        .take(MAX_SUGGESTIONS)
+                        .map(|suggestion| truncate(suggestion, MAX_SUGGESTION_CHARS))
+                        .collect(),
                 };
                 *self.ending.lock().expect("ending mutex poisoned") = Some(ending);
                 Ok("The round is over and will be shown to the party. Stop here.".to_string())
@@ -191,7 +206,12 @@ impl RoundTools {
                     "properties": {
                         "narration": {"type": "string", "description": "What happens, told to the party beside the map."},
                         "summary": {"type": "string", "description": "One short line on what happened, in the third person, shown in the game list and kept as the story so far."},
-                        "game_over": {"type": "boolean", "description": "True only when the story has ended."}
+                        "game_over": {"type": "boolean", "description": "True only when the story has ended."},
+                        "suggestions": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Two to four things the party might do next, each a short action in the imperative, like \"Search the altar\" or \"Ask Mira about the key\". Players can pick one and change it, or write their own."
+                        }
                     },
                     "required": ["narration", "summary"]
                 }
@@ -268,6 +288,18 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_few_short_suggestions() {
+        let tools = RoundTools::new(GameState::new(&[]));
+        let long = "x".repeat(200);
+        let suggestions = json!(["  Search the altar ", "", "Ask Mira about the key", long, "Run", "Hide"]);
+        tools.run_tool(END_ROUND, &json!({"narration": "n", "summary": "s", "suggestions": suggestions})).unwrap();
+        let kept = tools.ending.lock().unwrap().clone().unwrap().suggestions;
+        assert_eq!(kept.len(), MAX_SUGGESTIONS);
+        assert_eq!(kept[..2], ["Search the altar", "Ask Mira about the key"]);
+        assert!(kept[2].chars().count() <= MAX_SUGGESTION_CHARS);
+    }
+
+    #[test]
     fn plays_a_round_through_its_tools() {
         let tools = RoundTools::new(GameState::new(&[("u1".to_string(), "Alice".to_string(), "alice".to_string())]));
         let rolled = tools.run_tool(ROLL_DICE, &json!({"dice": "1d20", "reason": "Alice attacks"})).unwrap();
@@ -285,7 +317,7 @@ mod tests {
         tools.run_tool(END_ROUND, &json!({"narration": "The wolves flee.", "summary": "the wolves ran away"})).unwrap();
         assert_eq!(
             *tools.ending.lock().unwrap(),
-            Some(Ending { narration: "The wolves flee.".to_string(), summary: "the wolves ran away".to_string(), game_over: false })
+            Some(Ending { narration: "The wolves flee.".to_string(), summary: "the wolves ran away".to_string(), game_over: false, suggestions: Vec::new() })
         );
         assert!(tools.run_tool("teleport", &json!({})).is_err());
     }

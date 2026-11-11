@@ -1,12 +1,27 @@
 <script lang="ts">
   import type { LiveGame } from "../lib/game.svelte";
+  import { addTo } from "../lib/commands";
+  import { touch } from "../lib/device";
   import type { GameView } from "../lib/types";
+  import CommandPalette from "./CommandPalette.svelte";
 
   const MAX = 500;
   let { live, game }: { live: LiveGame; game: GameView } = $props();
   let text = $state("");
   let sending = $state(false);
   let error = $state<string | null>(null);
+  let box: HTMLTextAreaElement | undefined = $state();
+
+  /// A command from the palette, added to what's written. On a phone the keyboard
+  /// stays away, so Act is one more tap; elsewhere, the cursor waits at the end.
+  function add(command: string) {
+    text = addTo(text, command).slice(0, MAX);
+    if (touch) return;
+    queueMicrotask(() => {
+      box?.focus();
+      box?.setSelectionRange(text.length, text.length);
+    });
+  }
 
   const mine = $derived(game.pending.filter((action) => action.user_id === game.me.user_id));
   const waitingFor = $derived(
@@ -50,9 +65,11 @@
       {/each}
     </ul>
   {/if}
+  <CommandPalette {game} onpick={add} />
   <label for="action" class="sr-only">What does your character do?</label>
   <textarea
     id="action"
+    bind:this={box}
     rows="2"
     enterkeyhint="send"
     maxlength={MAX}

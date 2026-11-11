@@ -43,7 +43,7 @@ async fn fake_claude() -> (Anthropic, Seen) {
             "content": [
                 {"type": "tool_use", "id": "a", "name": "roll_dice", "input": {"dice": "1d20", "reason": "Luck"}},
                 {"type": "tool_use", "id": "b", "name": "update_state", "input": {"changes": changes}},
-                {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around"}},
+                {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around", "suggestions": ["Follow the glow", "  "]}},
             ],
         }))
     }
@@ -73,7 +73,11 @@ async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let base = format!("http://{address}");
-    let web_dir = std::env::temp_dir().join(format!("dm-web-test-{}", std::process::id()));
+    // A folder per server: tests run at once, and one rewriting a shared index.html
+    // could cut off another's read of it.
+    static SERVERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = SERVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let web_dir = std::env::temp_dir().join(format!("dm-web-test-{}-{n}", std::process::id()));
     let mut config = Config {
         listen: address,
         database: "unused".into(),
@@ -273,6 +277,7 @@ async fn a_party_gathers_and_plays() {
     let (_, game) = bob.get(&format!("/api/games/{slug}")).await;
     assert_eq!((game["round"].as_u64(), game["state"]["quest"].as_str()), (Some(2), Some("Go deeper")));
     assert_eq!(game["rounds"].as_array().unwrap().len(), 2);
+    assert_eq!(game["rounds"][1]["suggestions"], json!(["Follow the glow"]), "what the DM suggested comes with the round");
     assert!(game["pending"].as_array().unwrap().is_empty());
     let (_, list) = bob.get("/api/games").await;
     assert_eq!(list["games"][0]["role"], "player");
