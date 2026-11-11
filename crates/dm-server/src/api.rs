@@ -129,6 +129,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
     let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| pending_view(action, &members)).collect();
     Ok(json!({
         "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
+        "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": true, "me": me, "members": members_view(&members, &online), "state": game.state, "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
         "playing": state.tables.is_playing(game.id).then_some(game.round),
@@ -627,6 +628,7 @@ pub async fn watch_game(State(state): State<AppState>, Path(token): Path<String>
     let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| pending_view(action, &members)).collect();
     Ok(Json(json!({
         "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
+        "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": false, "spectator": true, "members": members_view(&members, &online), "state": game.state, "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
         "playing": state.tables.is_playing(game.id).then_some(game.round), "watching": state.hub.watching(game.id),

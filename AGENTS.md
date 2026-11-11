@@ -213,6 +213,19 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - In the web app, `CharacterSheet.svelte` opens from a party card. On your own
     sheet, items and talents offer actions that only fill the action box
     (`ActionBox`'s exported `add`), like the command palette.
+- **Sound** (`lib/sound.svelte.ts`, `Soundscape.svelte`, `SoundButton.svelte`) plays
+  through the Web Audio API, so music loops without a gap and fades between tracks.
+  - The server sends each game's `tone`: its prompt's, or one guessed from a custom
+    premise (`prompts::tone_for`, "adventure" if nothing fits). `MUSIC` in
+    `sound.svelte.ts` picks a track for each. A new tone needs a track there.
+  - `Soundscape` compares the world before and after each round to pick effects
+    (a new area, a monster, your character hurt, healed, levelled up, richer, or
+    given something). `Dice` plays the dice as they tumble.
+  - Browsers allow sound only after a click or key press, so nothing plays before.
+    Choices are kept in `localStorage` (`dm.sound`), per browser.
+  - Files in `web/public/audio` are MP3 (every browser plays it) and must be CC0 or
+    similarly free, credited in its README. Audio is cached for a day, like
+    tilesets.
 - **Spectator links** (`/watch/{token}`) show a game to anyone, signed in or not.
   - The owner turns the link on (always as a new link, which stops the old one) or
     off through `POST /games/{slug}/watch`. Members see it as `watch_url`.

@@ -16,6 +16,8 @@
   import Presence from "../components/Presence.svelte";
   import Notify from "../components/Notify.svelte";
   import Spectating from "../components/Spectating.svelte";
+  import Soundscape from "../components/Soundscape.svelte";
+  import SoundButton from "../components/SoundButton.svelte";
   import { BUZZ, buzz, keepAwake, showUnread } from "../lib/device";
 
   // A game by its address, or, with `watch`, by its spectator link's token: then it's
@@ -291,6 +293,7 @@
     <p>The adventure hasn't started yet. This page shows it as soon as it does.</p>
   </div>
 {:else if game}
+  <Soundscape {live} {game} me={live.game?.me.entity_id ?? null} />
   <div class="page game" class:docked={narrow}>
     <header class="title">
       <div class="about">
@@ -301,6 +304,7 @@
       </div>
       <div class="row tools">
         {#if !live.game}<span class="watching-tag" title="You're watching through a spectator link">👁 Watching</span>{/if}
+        <SoundButton />
         <Presence members={game.members} online={live.online} state={game.state} {tiles} me={live.game?.me.user_id} watching={live.watching} />
         {#if live.connection !== "live"}<span class="faint conn">{live.connection === "polling" ? "Polling" : live.connection === "offline" ? "Offline" : "Connecting…"}</span>{/if}
         {#if live.game}

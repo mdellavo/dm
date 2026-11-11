@@ -151,6 +151,8 @@ export interface GameView {
   owner_id: number;
   /// How the game's map is drawn unless a player picks otherwise.
   tileset: string;
+  /// Its premise's tone, like "eerie" or "comedy", which picks its music.
+  tone: string;
   member: true;
   me: Member;
   members: MemberView[];
@@ -178,6 +180,7 @@ export interface WatchView {
   round: number;
   owner_id: number;
   tileset: string;
+  tone: string;
   member: false;
   spectator: true;
   members: MemberView[];

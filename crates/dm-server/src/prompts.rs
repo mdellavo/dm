@@ -31,6 +31,35 @@ pub struct Prompt {
     pub premise: String,
 }
 
+/// The tones the web app has music for, with words in a premise that suggest each.
+/// Checked in order, so the darker tones win a premise with words from several.
+const TONE_WORDS: &[(&str, &[&str])] = &[
+    ("horror", &["horror", "haunted", "ghost", "blood", "corpse", "undead", "zombie", "vampire", "nightmare", "curse", "cursed", "demon"]),
+    ("eerie", &["eerie", "fog", "mist", "silent", "whisper", "lighthouse", "strange", "vanished", "missing", "shadow"]),
+    ("dungeon crawl", &["dungeon", "tomb", "crypt", "temple", "ruins", "cave", "cavern", "labyrinth", "mine", "vault", "catacomb"]),
+    ("survival", &["shipwreck", "wreck", "stranded", "island", "storm", "wilderness", "frozen", "desert", "survive", "lost at sea"]),
+    ("intrigue", &["baron", "court", "noble", "feast", "poison", "spy", "heist", "assassin", "king", "queen", "throne", "politics"]),
+    ("mystery", &["mystery", "murder", "detective", "clue", "glow", "secret", "riddle", "disappear", "light in the"]),
+    ("comedy", &["tax", "chicken", "goat", "silly", "bureaucra", "paperwork", "pie", "wizard's laundry", "comedy", "ridiculous"]),
+    ("whimsical", &["fair", "festival", "market", "fairy", "fae", "goblin", "dream", "candy", "wish", "enchanted"]),
+];
+
+/// A game's tone: its prompt's, or one guessed from the premise's words, or
+/// "adventure" when nothing fits. The web app picks its music by it.
+pub fn tone_for(prompts: &[Prompt], prompt_id: Option<&str>, premise: &str) -> String {
+    if let Some(prompt) = prompt_id.and_then(|id| prompts.iter().find(|prompt| prompt.id == id))
+        && !prompt.tone.is_empty()
+    {
+        return prompt.tone.clone();
+    }
+    let premise = premise.to_lowercase();
+    TONE_WORDS
+        .iter()
+        .find(|(_, words)| words.iter().any(|word| premise.contains(word)))
+        .map_or("adventure", |(tone, _)| tone)
+        .to_string()
+}
+
 /// Every prompt in `dir`, by title. A missing directory is an empty library.
 pub fn load(dir: &Path) -> Result<Vec<Prompt>> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Ok(Vec::new()) };
@@ -90,7 +119,22 @@ mod tests {
     #[test]
     fn reads_frontmatter_and_premise() {
         let prompt = parse("mill", "---\ntitle: The Mill\nblurb: Something grinds at night.\ntone: eerie\n---\n\nThe old mill turns by itself.\n").unwrap();
+        assert_eq!(tone_for(std::slice::from_ref(&prompt), Some("mill"), "anything at all"), "eerie", "the prompt's own tone");
         assert_eq!((prompt.title.as_str(), prompt.tone.as_str(), prompt.tileset, prompt.premise.as_str()), ("The Mill", "eerie", None, "The old mill turns by itself."));
+    }
+
+    #[test]
+    fn guesses_a_tone_from_a_premise() {
+        for (premise, tone) in [
+            ("A haunted crypt beneath the chapel", "horror"),
+            ("You wake on a deserted island after a shipwreck", "survival"),
+            ("The baron's feast, and someone has poisoned the wine", "intrigue"),
+            ("Goblins run a night market", "whimsical"),
+            ("A dragon's tax collectors arrive in town", "comedy"),
+            ("You meet in a tavern", "adventure"),
+        ] {
+            assert_eq!(tone_for(&[], None, premise), tone, "{premise}");
+        }
         assert!(parse("mill", "no frontmatter").is_err());
         assert!(parse("mill", "---\nblurb: b\n---\npremise").is_err(), "needs a title");
         assert!(parse("Mill!", "---\ntitle: t\nblurb: b\n---\npremise").is_err());

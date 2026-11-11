@@ -86,15 +86,15 @@ pub fn prompts(dir: Option<&Path>) -> anyhow::Result<Vec<crate::prompts::Prompt>
 /// How long a browser may keep a file before checking it again:
 /// - Vite's bundles have their content's hash in their names, so they never change:
 ///   a year.
-/// - Tilesets only change with a deploy, and a stale sprite sheet for a day is
-///   harmless: a day.
+/// - Tilesets and audio only change with a deploy, and a stale sprite sheet or
+///   tune for a day is harmless: a day.
 /// - Everything else, the page above all, is checked on every load (cheaply, with
 ///   its ETag), so a deploy shows up straight away.
 #[cfg_attr(not(feature = "embed"), allow(dead_code))]
 fn cache_control(path: &str) -> &'static str {
     if path.starts_with("assets/") {
         "public, max-age=31536000, immutable"
-    } else if path.starts_with("tilesets/") {
+    } else if path.starts_with("tilesets/") || path.starts_with("audio/") {
         "public, max-age=86400"
     } else {
         "no-cache"
@@ -131,6 +131,7 @@ mod tests {
     fn caches_each_kind_of_file_for_as_long_as_it_can() {
         assert_eq!(cache_control("assets/index-D4pFhOFX.js"), "public, max-age=31536000, immutable");
         assert_eq!(cache_control("tilesets/kenney-1bit/onebit.png"), "public, max-age=86400");
+        assert_eq!(cache_control("audio/music/bards-tale.mp3"), "public, max-age=86400");
         assert_eq!(cache_control("index.html"), "no-cache");
     }
 

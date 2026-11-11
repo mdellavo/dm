@@ -66,6 +66,11 @@ Milestones 9 to 14 are planned, roughly in order.
   Nothing needs a low-latency path from client to server, so there are no WebSockets.
 - **Map rendering:** a small hand-written WebGL2 renderer, not PixiJS. The map is at
   most 24×16 tiles, so a library would mostly add weight.
+- **Music and sound effects:** CC0 files in `web/public/audio`, credited in its README.
+  Each game plays the track for its premise's tone, guessed from the words of a
+  custom premise. Effects play for dice, rounds, new areas, monsters, chat, and what
+  happens to your own character. Both can be turned off, or the music turned down,
+  from 🔊 in the game's header. Nothing plays until the page is clicked or tapped.
 - **Google sign-in runs on the server,** by redirect, not with Google's JavaScript
   button, so the page loads nothing from Google and the Content Security Policy stays
   closed.

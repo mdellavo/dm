@@ -34,6 +34,8 @@ pub struct GameRow {
     pub state: GameState,
     pub updated_at: i64,
     pub tileset: String,
+    /// The library prompt it began from, if it did.
+    pub prompt_id: Option<String>,
 }
 
 impl GameRow {
@@ -72,7 +74,7 @@ pub struct PlayedRound {
     pub suggestions: Vec<String>,
 }
 
-const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at, tileset";
+const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at, tileset, prompt_id";
 
 fn read_game(row: &Row<'_>) -> rusqlite::Result<(GameRow, String)> {
     let state_json: String = row.get(6)?;
@@ -87,6 +89,7 @@ fn read_game(row: &Row<'_>) -> rusqlite::Result<(GameRow, String)> {
             state: GameState::new(&[]),
             updated_at: row.get(7)?,
             tileset: row.get(8)?,
+            prompt_id: row.get(9)?,
         },
         state_json,
     ))
@@ -195,7 +198,8 @@ pub fn for_user(db: &Database, user_id: i64) -> Result<Vec<(GameRow, String)>> {
                 "SELECT {columns}, game_members.role FROM games JOIN game_members ON game_members.game_id = games.id \
                  WHERE game_members.user_id = ?1 ORDER BY games.updated_at DESC"
             ))?
-            .query_map(params![user_id], |row| Ok((read_game(row)?, row.get::<_, String>(9)?)))?
+            // The role comes after the game's own columns.
+            .query_map(params![user_id], |row| Ok((read_game(row)?, row.get::<_, String>(GAME_COLUMNS.split(", ").count())?)))?
             .collect::<rusqlite::Result<Vec<_>>>()
     })?;
     rows.into_iter().map(|(game, role)| Ok((with_state(game)?, role))).collect()

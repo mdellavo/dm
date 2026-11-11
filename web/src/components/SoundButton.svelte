@@ -1,0 +1,70 @@
+<script lang="ts">
+  // The header's sound button: music on or off and how loud, and effects on or off,
+  // remembered in this browser. It also says what's playing, and who made it.
+  import { sound, track } from "../lib/sound.svelte";
+
+  let open = $state(false);
+  let host: HTMLElement | undefined = $state();
+  const now = $derived(track(sound.tone));
+  const silent = $derived(!sound.music && !sound.effects);
+
+  // A click elsewhere or Escape closes it.
+  $effect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!host?.contains(event.target as Node)) open = false;
+    };
+    const escape = (event: KeyboardEvent) => event.key === "Escape" && (open = false);
+    addEventListener("pointerdown", away, true);
+    addEventListener("keydown", escape);
+    return () => {
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("keydown", escape);
+    };
+  });
+</script>
+
+<div class="sound" bind:this={host}>
+  <button type="button" class="quiet toggle" aria-label="Sound" aria-haspopup="true" aria-expanded={open} title="Music and sound effects" onclick={() => (open = !open)}>
+    <span aria-hidden="true">{silent ? "🔇" : "🔊"}</span>
+  </button>
+  {#if open}
+    <div class="panel card" role="group" aria-label="Sound">
+      <label class="row">
+        <input type="checkbox" checked={sound.music} onchange={(event) => sound.set({ music: event.currentTarget.checked })} />
+        Music
+      </label>
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        aria-label="Music volume"
+        disabled={!sound.music}
+        value={sound.volume}
+        oninput={(event) => sound.set({ volume: Number(event.currentTarget.value) })}
+      />
+      {#if sound.music}
+        <p class="faint note">
+          {#if !sound.unlocked}Starts when you click or tap anywhere in the game.
+          {:else if sound.tone === null}Plays while the game is on.
+          {:else}Playing “{now.title}” by {now.by}.{/if}
+        </p>
+      {/if}
+      <label class="row">
+        <input type="checkbox" checked={sound.effects} onchange={(event) => sound.set({ effects: event.currentTarget.checked })} />
+        Sound effects
+      </label>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .sound { position: relative; }
+  .toggle { min-height: 0; padding: 0.2rem 0.4rem; font-size: 1rem; line-height: 1; }
+  .panel { position: absolute; right: 0; top: calc(100% + 0.4rem); z-index: 20; width: 15rem; padding: 0.75rem; display: grid; gap: 0.5rem; box-shadow: 0 12px 30px rgb(0 0 0 / 0.5); }
+  .panel .row { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.9rem; color: var(--text); cursor: pointer; }
+  .panel input[type="checkbox"] { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
+  .panel input[type="range"] { width: 100%; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+  .note { margin: 0; font-size: 0.78rem; line-height: 1.35; }
+</style>

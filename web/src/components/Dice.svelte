@@ -12,6 +12,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { BUZZ, buzz } from "../lib/device";
+  import { sound } from "../lib/sound.svelte";
   import type { Roll } from "../lib/types";
 
   // `animate`: tumble before landing, for a round that's just been played. `delay`
@@ -37,6 +38,7 @@
       timers.push(
         setTimeout(() => {
           flickers[index] = setInterval(() => (shown[index] = 1 + Math.floor(Math.random() * sides)), FLICKER_MS);
+          if (index === 0) sound.effect("dice");
         }, start),
       );
       timers.push(
