@@ -213,6 +213,8 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     `party_view()` too. Claude, the CLI and the owner's game log see it whole.
   - The web app only shades remembered squares (`lib/fog.ts`); it never decides
     what's hidden.
+  - The round prompt leaves the fog's bits out of the world's JSON and instead
+    lists what's in the party's sight (`game.rs`), so Claude narrates only that.
 - **Character sheets** (`dm-engine/src/sheet.rs`) hang off `Entity.sheet`: class,
   level, XP, armour class, ability scores, conditions, talents and equipped items.
   - Every player's character starts with a blank one (level 1). Worlds saved before

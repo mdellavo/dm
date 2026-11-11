@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::state::GameState;
+use crate::state::{GameState, Kind};
 
 /// How many of the latest rounds Claude sees in full. Earlier ones are only their
 /// summaries.
@@ -106,13 +106,14 @@ pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: 
         prompt.push_str(&format!("You narrated: {}\n", round.narration));
     }
 
-    prompt.push_str(&format!("\nThe world now:\n{}\n", serde_json::to_string(&game.state).unwrap_or_default()));
+    prompt.push_str(&format!("\nThe world now:\n{}\n", world_json(&game.state)));
     if game.round == 0 {
         prompt.push_str(
             "\nThis is the opening. Set the scene from the premise: draw the map with set_map, put the party and \
-             anything they can see on it, set their first goal, and end on something to act on.\n",
+             everything in the area on it, set their first goal, and end on something to act on.\n",
         );
     } else {
+        prompt.push_str(&in_sight(&game.state));
         prompt.push_str(&format!("\nRound {}. What the party does:\n", game.round + 1));
         for action in actions {
             prompt.push_str(&format!("[{}] {}\n", name_of(&action.user_id), action.text));
@@ -127,6 +128,33 @@ pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: 
         }
     }
     prompt
+}
+
+/// The world as JSON, without the fog's bits, which mean nothing to Claude.
+fn world_json(state: &GameState) -> String {
+    let mut world = state.clone();
+    world.explored.clear();
+    world.visible.clear();
+    serde_json::to_string(&world).unwrap_or_default()
+}
+
+/// What the party can see now, besides themselves, so the narration keeps to it.
+/// Nothing without fog, where they see everything.
+fn in_sight(state: &GameState) -> String {
+    if state.explored.is_empty() {
+        return String::new();
+    }
+    let seen: Vec<&str> = state
+        .entities
+        .iter()
+        .filter(|entity| entity.kind != Kind::Player && state.in_sight(entity.x, entity.y))
+        .map(|entity| entity.id.as_str())
+        .collect();
+    if seen.is_empty() {
+        "\nIn the party's sight: nothing but themselves.\n".to_string()
+    } else {
+        format!("\nIn the party's sight: {}. Everything else is out of sight.\n", seen.join(", "))
+    }
 }
 
 /// A game's name from the premise's first words, without the opening "you found a",
@@ -212,6 +240,23 @@ mod tests {
         assert!(prompt.starts_with("Game: cave-xxxx\nPremise: a cave\n\nParty:\n- Alice, whose character is \"alice\" on the map\n"), "{prompt}");
         assert!(prompt.contains("\"entities\""), "{prompt}");
         assert!(prompt.contains("This is the opening."), "{prompt}");
+        assert!(!prompt.contains("\"explored\"") && !prompt.contains("\"visible\""), "no fog bits: {prompt}");
+        assert!(!prompt.contains("In the party's sight"), "{prompt}");
+    }
+
+    #[test]
+    fn says_what_the_party_can_see() {
+        let mut game = game(1);
+        let changes: Vec<crate::state::Change> = serde_json::from_str(
+            r#"[{"op": "set_map", "rows": ["....#...", "....#...", "....#...", "....#..."]},
+                {"op": "move", "id": "alice", "x": 0, "y": 0}, {"op": "move", "id": "bob", "x": 1, "y": 0},
+                {"op": "add", "id": "rat", "kind": "monster", "name": "Rat", "x": 2, "y": 2},
+                {"op": "add", "id": "ghoul", "kind": "monster", "name": "Ghoul", "x": 6, "y": 1}]"#,
+        )
+        .unwrap();
+        game.state.apply(&changes).unwrap();
+        let prompt = round_prompt(&game, &party(), &[], &[]);
+        assert!(prompt.contains("\nIn the party's sight: rat. Everything else is out of sight.\n"), "{prompt}");
     }
 
     #[test]
