@@ -4,6 +4,39 @@ export interface User {
   id: number;
   email: string;
   display_name: string | null;
+  /// Whether they may open the admin panel.
+  admin?: boolean;
+}
+
+export interface AdminDay {
+  day: string;
+  users: number;
+  games: number;
+  rounds: number;
+  cost_usd: number;
+}
+
+export interface AdminPanel {
+  totals: { users: number; games: number; running: number; rounds: number; cost_usd: number };
+  days: AdminDay[];
+  recent_games: {
+    slug: string;
+    premise: string;
+    status: Status;
+    round: number;
+    owner: string;
+    players: number;
+    created_at: number;
+    updated_at: number;
+    cost_usd: number;
+  }[];
+  settings: {
+    model: string;
+    effort: string | null;
+    cost_limit_usd: number | null;
+    game_cost_limit_usd: number | null;
+    user_daily_cost_usd: number | null;
+  };
 }
 
 export type Status = "lobby" | "active" | "over";

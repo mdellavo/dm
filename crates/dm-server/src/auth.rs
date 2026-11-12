@@ -172,7 +172,7 @@ pub async fn verify(State(state): State<AppState>, ClientIp(ip): ClientIp, Json(
     let email = email.ok_or_else(|| ApiError::BadRequest("That sign-in link or code isn't valid any more. Ask for a new one.".to_string()))?;
 
     let (user, cookie) = start_session(&state, &email, None)?;
-    Ok(([(SET_COOKIE, cookie)], Json(user)).into_response())
+    Ok(([(SET_COOKIE, cookie)], Json(Me::new(&state, user))).into_response())
 }
 
 /// Signs `email` in, making their account if it's new, and returns the cookie that
@@ -212,8 +212,23 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
     Ok(([(SET_COOKIE, HeaderValue::from_str(&cleared).map_err(anyhow::Error::from)?)], StatusCode::NO_CONTENT).into_response())
 }
 
-pub async fn me(user: User) -> Json<User> {
-    Json(user)
+/// Who's signed in, and whether they may see the admin panel.
+pub async fn me(State(state): State<AppState>, user: User) -> Json<Me> {
+    Json(Me::new(&state, user))
+}
+
+#[derive(Serialize)]
+pub struct Me {
+    #[serde(flatten)]
+    user: User,
+    admin: bool,
+}
+
+impl Me {
+    fn new(state: &AppState, user: User) -> Self {
+        let admin = crate::admin::is_admin(state.config.admins_file.as_deref(), &user.email);
+        Self { user, admin }
+    }
 }
 
 #[derive(Deserialize)]
@@ -222,10 +237,10 @@ pub struct UpdateMe {
 }
 
 /// Sets the display name. Games already joined keep the name the player joined with.
-pub async fn update_me(State(state): State<AppState>, user: User, Json(update): Json<UpdateMe>) -> ApiResult<Json<User>> {
+pub async fn update_me(State(state): State<AppState>, user: User, Json(update): Json<UpdateMe>) -> ApiResult<Json<Me>> {
     let name = clean_name(&update.display_name).ok_or_else(|| ApiError::BadRequest(format!("A display name is 1 to {MAX_NAME_CHARS} characters.")))?;
     state.db.with(|connection| connection.execute("UPDATE users SET display_name = ?1 WHERE id = ?2", params![name, user.id]))?;
-    Ok(Json(User { display_name: Some(name), ..user }))
+    Ok(Json(Me::new(&state, User { display_name: Some(name), ..user })))
 }
 
 /// A display name with its spaces tidied, or `None` if it's empty, too long, or has

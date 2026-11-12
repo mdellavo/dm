@@ -718,9 +718,137 @@ pub fn chat_count_since(db: &Database, game_id: i64, user_id: i64, since: i64) -
     Ok(count as usize)
 }
 
+/// Counts across the whole server, for the admin panel.
+#[derive(Debug, Clone, Serialize)]
+pub struct Totals {
+    pub users: i64,
+    pub games: i64,
+    /// Games not yet over.
+    pub running: i64,
+    pub rounds: i64,
+    /// Every attempt at a round, played or not.
+    pub cost_usd: f64,
+}
+
+pub fn totals(db: &Database) -> Result<Totals> {
+    db.with(|connection| {
+        let count = |sql: &str| connection.query_row(sql, [], |row| row.get::<_, i64>(0));
+        Ok(Totals {
+            users: count("SELECT COUNT(*) FROM users")?,
+            games: count("SELECT COUNT(*) FROM games")?,
+            running: connection.query_row("SELECT COUNT(*) FROM games WHERE status != ?1", params![OVER], |row| row.get(0))?,
+            rounds: count("SELECT COUNT(*) FROM game_rounds")?,
+            cost_usd: connection.query_row("SELECT COALESCE(SUM(cost_usd), 0) FROM spend", [], |row| row.get(0))?,
+        })
+    })
+}
+
+/// One day's new users and games, rounds played and spend, in UTC.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Day {
+    /// Like 2026-11-11.
+    pub day: String,
+    pub users: i64,
+    pub games: i64,
+    pub rounds: i64,
+    pub cost_usd: f64,
+}
+
+/// Each of the last `days` days, today last, including days when nothing happened.
+pub fn days(db: &Database, days: u32) -> Result<Vec<Day>> {
+    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+    let today = now_ms().div_euclid(DAY_MS);
+    let first = today - i64::from(days.max(1)) + 1;
+    let since = first * DAY_MS;
+    let mut out: Vec<Day> = (first..=today).map(|day| Day { day: day_name(day * DAY_MS), ..Day::default() }).collect();
+    db.with(|connection| {
+        // Each table's rows by day; each sum is a count, or spend for `spend`.
+        for (table, sum) in [("users", "COUNT(*)"), ("games", "COUNT(*)"), ("game_rounds", "COUNT(*)"), ("spend", "SUM(cost_usd)")] {
+            let sql = format!("SELECT created_at / {DAY_MS}, {sum} FROM {table} WHERE created_at >= ?1 GROUP BY 1");
+            let rows = connection.prepare(&sql)?.query_map(params![since], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            for (day, value) in rows {
+                let Some(entry) = usize::try_from(day - first).ok().and_then(|index| out.get_mut(index)) else { continue };
+                match table {
+                    "users" => entry.users = value as i64,
+                    "games" => entry.games = value as i64,
+                    "game_rounds" => entry.rounds = value as i64,
+                    _ => entry.cost_usd = value,
+                }
+            }
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// A UTC date, like 2026-11-11, from milliseconds since 1970.
+fn day_name(ms: i64) -> String {
+    // Howard Hinnant's days-from-civil, inverted.
+    let z = ms.div_euclid(24 * 60 * 60 * 1000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// A game as the admin panel lists it.
+#[derive(Debug, Clone, Serialize)]
+pub struct RecentGame {
+    pub slug: String,
+    pub premise: String,
+    pub status: String,
+    pub round: u32,
+    pub owner: String,
+    pub players: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub cost_usd: f64,
+}
+
+/// The games played most recently, with what each has cost.
+pub fn recent_games(db: &Database, limit: u32) -> Result<Vec<RecentGame>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT games.slug, games.premise, games.status, games.round, COALESCE(users.display_name, users.email),
+                        (SELECT COUNT(*) FROM game_members WHERE game_members.game_id = games.id),
+                        games.created_at, games.updated_at,
+                        (SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE spend.game_id = games.id)
+                 FROM games JOIN users ON users.id = games.owner_id
+                 ORDER BY games.updated_at DESC LIMIT ?1",
+            )?
+            .query_map(params![limit], |row| {
+                Ok(RecentGame {
+                    slug: row.get(0)?,
+                    premise: row.get(1)?,
+                    status: row.get(2)?,
+                    round: row.get(3)?,
+                    owner: row.get(4)?,
+                    players: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                    cost_usd: row.get(8)?,
+                })
+            })?
+            .collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_days_in_utc() {
+        assert_eq!(day_name(0), "1970-01-01");
+        assert_eq!(day_name(951_782_400_000), "2000-02-29");
+        assert_eq!(day_name(1_794_355_200_000 + 86_399_999), "2026-11-11");
+    }
 
     fn db_with_users(count: i64) -> Database {
         let db = Database::open_in_memory().unwrap();

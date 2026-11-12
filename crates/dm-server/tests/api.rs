@@ -110,6 +110,7 @@ async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
         max_games_per_user: 2,
         web_dir: Some(web_dir.clone()),
         prompts_dir: Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts").into()),
+        admins_file: None,
         mail: "log".to_string(),
         mail_from: None,
         trust_proxy: false,
@@ -1034,4 +1035,45 @@ async fn has_no_notifications_without_a_key() {
     assert_eq!(player.get("/api/push/key").await.0, StatusCode::NOT_FOUND);
     let (_, _, subscription) = device("https://fcm.googleapis.com/fcm/send/abc".to_string());
     assert_eq!(player.post("/api/push/subscriptions", subscription).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn only_admins_see_the_admin_panel() {
+    let admins = std::env::temp_dir().join(format!("dm-admins-{}", std::process::id()));
+    std::fs::write(&admins, "# admins\nALICE@example.com\n").unwrap();
+    let file = admins.clone();
+    let server = serve_with(move |config| config.admins_file = Some(file)).await;
+    let (alice, slug, _) = started_game(&server).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+
+    assert_eq!(alice.get("/api/me").await.1["admin"], true);
+    // Signing in says so too, so the app can show the way in at once.
+    let http = reqwest::Client::new();
+    http.post(format!("{}/api/auth/login", server.base)).json(&json!({"email": "alice@example.com"})).send().await.unwrap();
+    let body = server.outbox.sent.lock().unwrap().iter().rev().find(|sent| sent.to == "alice@example.com").unwrap().body.clone();
+    let code = &body.split("code: ").nth(1).unwrap()[..6];
+    let signed_in: Value = http.post(format!("{}/api/auth/verify", server.base)).json(&json!({"email": "alice@example.com", "code": code})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(signed_in["admin"], true, "{signed_in}");
+    assert_eq!(bob.get("/api/me").await.1["admin"], false);
+    assert_eq!(bob.get("/api/admin").await.0, StatusCode::NOT_FOUND, "the panel is hidden from everyone else");
+
+    let (status, panel) = alice.get("/api/admin").await;
+    assert_eq!(status, StatusCode::OK, "{panel}");
+    assert_eq!(panel["totals"]["users"], 2);
+    assert_eq!(panel["totals"]["games"], 1);
+    assert_eq!(panel["totals"]["rounds"], 1);
+    let days = panel["days"].as_array().unwrap();
+    assert_eq!(days.len(), 30);
+    let today = days.last().unwrap();
+    assert_eq!((today["users"].as_i64(), today["games"].as_i64(), today["rounds"].as_i64()), (Some(2), Some(1), Some(1)), "{today}");
+    let game = &panel["recent_games"][0];
+    assert_eq!(game["slug"], slug.as_str());
+    assert_eq!(game["owner"], "Alice");
+    assert_eq!(panel["settings"]["model"], "claude-opus-5-5");
+
+    // Taken off the list, she loses it at once.
+    std::fs::write(&admins, "bob@example.com\n").unwrap();
+    assert_eq!(alice.get("/api/admin").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.get("/api/admin").await.0, StatusCode::OK);
+    std::fs::remove_file(&admins).ok();
 }

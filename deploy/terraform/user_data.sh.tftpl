@@ -43,6 +43,7 @@ DM_MAIL=ses
 DM_MAIL_FROM="${mail_from}"
 DM_MODEL=${model}
 DM_EFFORT=${effort}
+DM_ADMINS_FILE=/etc/dm/admins
 DM_COST_LIMIT_USD=${cost_limit_usd}
 DM_GAME_COST_LIMIT_USD=${game_cost_limit_usd}
 DM_USER_DAILY_COST_USD=${user_daily_cost_usd}
@@ -51,6 +52,14 @@ DM_GOOGLE_CLIENT_ID=${google_client_id}
 AWS_REGION=${region}
 RUST_LOG=info,tower_http=warn
 ENV
+
+# Who may open the admin panel, one email a line. The server reads it on every
+# visit, so editing it needs no restart.
+cat > /etc/dm/admins <<'ADMINS'
+${admins}
+ADMINS
+chown root:dm /etc/dm/admins
+chmod 0640 /etc/dm/admins
 
 # Fetches the Claude API key, the push key and Google's client secret from Parameter
 # Store before each start of dm-server, so rotating any of them only needs a restart. It runs as root (the AWS CLI is a snap,

@@ -7,6 +7,7 @@
   import Home from "./routes/Home.svelte";
   import NewGame from "./routes/NewGame.svelte";
   import Game from "./routes/Game.svelte";
+  import Admin from "./routes/Admin.svelte";
   import NamePrompt from "./components/NamePrompt.svelte";
 
   let failed = $state<string | null>(null);
@@ -24,6 +25,9 @@
   <a class="brand" href="/" onclick={link}><span aria-hidden="true">🎲</span> Dungeon Master</a>
   {#if session.user}
     <div class="row">
+      {#if session.user.admin}
+        <a class="admin" href="/admin" onclick={link}>Admin</a>
+      {/if}
       <span class="muted who">{session.user.display_name ?? session.user.email}</span>
       <button class="quiet" onclick={() => session.signOut().then(() => router.navigate("/"))}>Sign out</button>
     </div>
@@ -50,6 +54,8 @@
     <Home />
   {:else if route.name === "new"}
     <NewGame />
+  {:else if route.name === "admin"}
+    <Admin />
   {:else if route.name === "game"}
     {#key route.slug}
       <Game slug={route.slug} invite={route.invite} />
@@ -78,6 +84,9 @@
     font-weight: 600;
     color: var(--text);
     text-decoration: none;
+  }
+  .admin {
+    font-size: 0.9rem;
   }
   .who {
     max-width: 40vw;

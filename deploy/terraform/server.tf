@@ -54,6 +54,7 @@ resource "aws_instance" "server" {
     mail_from           = "${var.mail_from_name} <${local.mail_from_address}>"
     model               = var.model
     effort              = var.effort
+    admins              = join("\n", var.admins)
     cost_limit_usd      = var.cost_limit_usd
     game_cost_limit_usd = var.game_cost_limit_usd
     user_daily_cost_usd = var.user_daily_cost_usd

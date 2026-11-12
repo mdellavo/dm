@@ -2,6 +2,7 @@
 //! `store`, `play`), pushing what happens to players (`hub`), and keeping abuse and
 //! spend down (`limits`, and the budgets in `play`), and notifications (`push`).
 
+pub mod admin;
 pub mod api;
 pub mod auth;
 pub mod config;
@@ -82,6 +83,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/google", get(google::start))
         .route("/auth/google/callback", get(google::callback))
         .route("/me", get(auth::me).patch(auth::update_me))
+        .route("/admin", get(admin::overview))
         .route("/prompts", get(api::prompts))
         .route("/games", get(api::list_games).post(api::create_game))
         .route("/games/{slug}", get(api::get_game))

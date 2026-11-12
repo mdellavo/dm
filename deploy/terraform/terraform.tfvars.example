@@ -18,3 +18,6 @@ region      = "us-east-1"
 # acme_email     = "you@example.com"
 # instance_type  = "t3a.micro"
 # cost_limit_usd = 10
+
+# Who may open the admin panel (/admin), by email.
+# admins = ["you@example.com"]

@@ -388,6 +388,7 @@ The server reads its settings from the environment.
 | `DM_DATABASE` | `data/dm.db` | The SQLite file. |
 | `DM_PUBLIC_URL` | `http://` + listen address | Used for links in emails and for the same-origin check. |
 | `DM_MODEL` | `claude-opus-5-5` | The DM's model. |
+| `DM_ADMINS_FILE` | none | A file of email addresses, one a line (`#` for comments), of people who may open the admin panel at `/admin`. Read on every visit, so edits count at once. Without it, nobody can. |
 | `DM_EFFORT` | the model's | How hard the DM thinks: `low`, `medium`, `high`, `xhigh` or `max`. Opus 5.5 defaults to `medium`, Sonnet 5.5 to `high`. Thinking is most of a round's cost. |
 | `DM_COST_LIMIT_USD` | none | Pauses every game once estimated spend, server-wide, reaches it. Spend is saved, so the limit holds across restarts. |
 | `DM_GAME_COST_LIMIT_USD` | `5` | Pauses a game once its rounds have cost this much. `0` turns it off. |

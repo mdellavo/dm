@@ -91,6 +91,17 @@ variable "effort" {
   }
 }
 
+variable "admins" {
+  description = "Emails of the people who may open the admin panel, written to /etc/dm/admins on first boot."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for email in var.admins : can(regex("^[^@\\s]+@[^@\\s]+$", email))])
+    error_message = "Each admin is an email address."
+  }
+}
+
 variable "max_active_games" {
   description = "DM_MAX_ACTIVE_GAMES: games not yet over, server-wide."
   type        = number

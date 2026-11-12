@@ -32,6 +32,8 @@ pub struct Config {
     /// The library of game prompts. Without one, the copy built into the binary (with
     /// the `embed` feature), or else `prompts`.
     pub prompts_dir: Option<PathBuf>,
+    /// Who may see the admin panel: a file of email addresses, one a line.
+    pub admins_file: Option<PathBuf>,
     /// Where email goes: `log` (development) or `ses`.
     pub mail: String,
     /// Who email is from, like `Dungeon Master <noreply@example.com>`. Needed for SES.
@@ -78,7 +80,7 @@ impl Config {
     /// Reads `DM_LISTEN`, `DM_DATABASE`, `DM_PUBLIC_URL`, `DM_MODEL`, `DM_EFFORT`,
     /// `DM_COST_LIMIT_USD`, `DM_GAME_COST_LIMIT_USD`, `DM_USER_DAILY_COST_USD`,
     /// `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`, `DM_MAX_GAMES_PER_USER`,
-    /// `DM_WEB_DIR`, `DM_PROMPTS_DIR`, `DM_MAIL`, `DM_MAIL_FROM`, `DM_TRUST_PROXY`,
+    /// `DM_WEB_DIR`, `DM_PROMPTS_DIR`, `DM_ADMINS_FILE`, `DM_MAIL`, `DM_MAIL_FROM`, `DM_TRUST_PROXY`,
     /// `DM_GOOGLE_CLIENT_ID`, `DM_GOOGLE_CLIENT_SECRET`, `DM_VAPID_PRIVATE_KEY` and
     /// `DM_VAPID_SUBJECT`, each with a default fit for development.
     pub fn from_env() -> Result<Self> {
@@ -116,6 +118,7 @@ impl Config {
             max_games_per_user: number("DM_MAX_GAMES_PER_USER", 3)? as usize,
             web_dir: var("DM_WEB_DIR").map(PathBuf::from),
             prompts_dir: var("DM_PROMPTS_DIR").map(PathBuf::from),
+            admins_file: var("DM_ADMINS_FILE").map(PathBuf::from),
             mail: var("DM_MAIL").unwrap_or_else(|| "log".to_string()),
             mail_from: var("DM_MAIL_FROM"),
             trust_proxy: matches!(var("DM_TRUST_PROXY").as_deref(), Some("1" | "true" | "yes")),
