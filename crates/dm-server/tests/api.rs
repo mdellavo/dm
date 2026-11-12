@@ -655,14 +655,13 @@ async fn a_game_starts_from_the_library_with_its_tileset() {
     let (status, library) = alice.get("/api/prompts").await;
     assert_eq!(status, StatusCode::OK);
     let lighthouse = library["prompts"].as_array().unwrap().iter().find(|prompt| prompt["id"] == "lighthouse").unwrap().clone();
-    assert_eq!(lighthouse["tileset"], "kenney-1bit");
+    assert_eq!(lighthouse["tileset"], "stone-soup-iso");
 
-    let (status, game) = alice
-        .post("/api/games", json!({"premise": lighthouse["premise"], "prompt_id": "lighthouse", "tileset": lighthouse["tileset"]}))
-        .await;
+    // A tileset picked over the prompt's is kept.
+    let (status, game) = alice.post("/api/games", json!({"premise": lighthouse["premise"], "prompt_id": "lighthouse", "tileset": "kenney-1bit"})).await;
     assert_eq!((status, game["tileset"].as_str()), (StatusCode::CREATED, Some("kenney-1bit")), "{game}");
     let (_, plain) = alice.post("/api/games", json!({"premise": "a quiet road"})).await;
-    assert_eq!(plain["tileset"], "kenney-tiny", "the default");
+    assert_eq!(plain["tileset"], "stone-soup-iso", "the default");
 
     assert_eq!(alice.post("/api/games", json!({"premise": "x", "tileset": "../etc"})).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(alice.post("/api/games", json!({"premise": "x", "prompt_id": "nope"})).await.0, StatusCode::BAD_REQUEST);

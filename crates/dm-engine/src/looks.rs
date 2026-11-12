@@ -99,7 +99,7 @@ mod tests {
             for (char, _) in TILES {
                 let ground = &manifest["ground"][char.to_string()];
                 assert!(ground.is_object(), "{name} doesn't draw {char:?}");
-                for layer in ["tiles", "over"] {
+                for layer in ["tiles", "over", "block", "half"] {
                     for tile in ground[layer].as_array().into_iter().flatten() {
                         check_tile(&format!("ground {char:?}"), tile);
                     }
@@ -108,7 +108,7 @@ mod tests {
                 if let Some(base) = ground["base"].as_str() {
                     assert!(manifest["ground"][base]["tiles"].is_array(), "{name}: ground {char:?} stands on {base:?}, which has no tiles");
                 }
-                let drawn = ground["tiles"].is_array() || ground["effect"].is_string() || ground["base"].is_string();
+                let drawn = ground["tiles"].is_array() || ground["effect"].is_string() || ground["base"].is_string() || ground["block"].is_array();
                 assert!(drawn, "{name}: ground {char:?} draws nothing");
             }
         }

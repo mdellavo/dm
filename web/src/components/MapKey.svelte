@@ -7,11 +7,12 @@
 
   let { state, tiles }: { state: GameState; tiles: Tileset | null } = $props();
 
-  /// A sample of a kind of ground: its tile, or what stands on it, like a tree.
+  /// A sample of a kind of ground: its tile, or what stands on it, like a tree or
+  /// an isometric wall.
   function groundTile(char: string) {
     if (!tiles) return null;
     const ground = tiles.ground(char, 3, 2);
-    return ground.over ?? (ground.effect ? null : ground.layers[ground.layers.length - 1]) ?? null;
+    return ground.block ?? ground.over ?? (ground.effect ? null : ground.layers[ground.layers.length - 1]) ?? null;
   }
 
   const marks = $derived(markers(state));

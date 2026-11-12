@@ -53,6 +53,22 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   ones (rounds, joins, requests).
   - The map is `lib/map/renderer.ts`: WebGL2, one atlas texture, instanced quads.
     Effects live in the fragment shader.
+  - **Isometric:** a tileset with `"projection": "iso"` (the default,
+    `stone-soup-iso`) draws squares as diamonds. `lib/map/projection.ts` says where
+    a square lands in the drawing; the renderer, the zoom and the HTML over the map
+    all work in its units (squares top-down, diamond widths isometric).
+    - Ground is drawn first. Then walls (`block`, or `half` where a full block would
+      hide the ground behind it), trees and creatures stand up, drawn back to front
+      by `x + y`. Shadows, rings and places without a picture lie on the ground.
+    - Each quad says which square it's on and how (`MODE`), so the light map
+      still works: ground by its own point, things standing by their square, each
+      face of a block by the square it faces.
+    - Sheets can have their own `tile_width` and `tile_height`; `tile_size` is a
+      diamond's width. A `TileRef`'s `scale` draws it bigger, like the trees.
+    - Particles move in squares; isometric, each moves on the screen from where it
+      started, so rain still falls straight down.
+    - Top-down tilesets still work and can be picked per player. Their walls get
+      the drawn front face and shade instead (`#depth`).
   - **Light** (`lib/map/lighting.ts`) is a texture, two texels a square, that
     everything is multiplied by. The sky lights open ground by the game's `tone`
     and `weather`; floors, walls, doors and caves are roofed and dark. Each
@@ -74,8 +90,8 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     floors beside walls are shaded; the living bob a pixel.
   - `prefers-reduced-motion` turns off flicker, particles, bobbing, shakes and
     fades.
-  - **Zoom** is a view (`lib/map/view.ts`): the zoom, and the square at the top
-    left, in squares.
+  - **Zoom** is a view (`lib/map/view.ts`): the zoom, and the point at the top
+    left, in drawing units.
     - The renderer draws it through `u_view`, so zoomed pixels stay sharp.
     - The HTML over the map sits in one `.layer`, scaled and moved to match.
     - Anything new laid over the map goes in that layer, or it won't line up when
@@ -336,3 +352,5 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
 - **New tilesets:** add a folder with a README crediting the art and naming its
   license. Check every look on a contact sheet by eye before committing. Picking tile
   indices blind gets about one in seven wrong.
+  - `stone-soup-iso` is built by `web/scripts/build-stone-soup-iso.py`, which names
+    each tile by its file in the downloaded packs. Change a look there and rebuild.

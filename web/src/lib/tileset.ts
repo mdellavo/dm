@@ -11,6 +11,8 @@ export interface TileRef {
   weight?: number;
   /// For a look two squares tall: the tile drawn in the square above.
   top?: number;
+  /// Isometric only: drawn this many times its size, like a tree among people.
+  scale?: number;
 }
 
 export interface Ground {
@@ -21,20 +23,38 @@ export interface Ground {
   over?: TileRef[];
   /// Drawn by the map's shader instead of from a sheet.
   effect?: "water" | "mountain" | "glow" | "dark";
+  /// Isometric only: a block standing on the square, like a wall, and a lower one
+  /// used where the full one would hide what's behind it.
+  block?: TileRef[];
+  half?: TileRef[];
 }
 
 export interface Manifest {
   id: string;
   name: string;
+  /// Pixels across a square: a top-down tile, or an isometric diamond's width.
   tile_size: number;
+  /// "iso" draws squares as diamonds, with walls and creatures standing up
+  /// (`lib/map/projection.ts`). Top-down when missing.
+  projection?: "flat" | "iso";
   credit: string;
   /// Behind the map, where nothing's drawn.
   background?: string;
-  /// `spacing` is the gap in pixels between tiles on a sheet.
-  sheets: Record<string, { src: string; columns: number; rows: number; spacing?: number }>;
+  /// `spacing` is the gap in pixels between tiles on a sheet. A sheet's tiles are
+  /// `tile_size` square unless it gives its own `tile_width` and `tile_height`.
+  sheets: Record<string, Sheet>;
   palette: Record<string, string>;
   ground: Record<string, Ground>;
   looks: Record<string, TileRef>;
+}
+
+export interface Sheet {
+  src: string;
+  columns: number;
+  rows: number;
+  spacing?: number;
+  tile_width?: number;
+  tile_height?: number;
 }
 
 /// Where a tile is in the combined atlas, in pixels.
@@ -45,7 +65,7 @@ export interface Rect {
   h: number;
 }
 
-export const DEFAULT_TILESET = "kenney-tiny";
+export const DEFAULT_TILESET = "stone-soup-iso";
 const PLAYER_LOOKS: string[] = shared.player_looks;
 const ITEM_WORDS: Record<string, string> = shared.item_words;
 
@@ -93,11 +113,20 @@ export class Tileset {
     return this.manifest.tile_size;
   }
 
+  get iso(): boolean {
+    return this.manifest.projection === "iso";
+  }
+
+  /// A sheet's tiles' width and height, in pixels.
+  tileSize(sheet: Sheet): { w: number; h: number } {
+    return { w: sheet.tile_width ?? this.size, h: sheet.tile_height ?? this.size };
+  }
+
   rect(tile: TileRef, index = tile.index): Rect {
     const sheet = this.manifest.sheets[tile.sheet]!;
-    const size = this.size;
-    const step = size + (sheet.spacing ?? 0);
-    return { x: (index % sheet.columns) * step, y: this.#offsets[tile.sheet]! + Math.floor(index / sheet.columns) * step, w: size, h: size };
+    const { w, h } = this.tileSize(sheet);
+    const spacing = sheet.spacing ?? 0;
+    return { x: (index % sheet.columns) * (w + spacing), y: this.#offsets[tile.sheet]! + Math.floor(index / sheet.columns) * (h + spacing), w, h };
   }
 
   /// How an entity looks: its own look, or for a player without one, a look by the
@@ -113,7 +142,7 @@ export class Tileset {
 
   /// The ground for a map character, with tile variety picked by position so a
   /// field isn't one tile repeated, but stays the same from one round to the next.
-  ground(char: string, x: number, y: number): { layers: TileRef[]; over: TileRef | null; effect: Ground["effect"] | null } {
+  ground(char: string, x: number, y: number): { layers: TileRef[]; over: TileRef | null; effect: Ground["effect"] | null; block: TileRef | null; half: TileRef | null } {
     const ground = this.manifest.ground[char] ?? this.manifest.ground[" "]!;
     const layers: TileRef[] = [];
     if (ground.base) {
@@ -121,25 +150,33 @@ export class Tileset {
       if (base?.tiles) layers.push(pick(base.tiles, x, y, 0));
     }
     if (ground.tiles) layers.push(pick(ground.tiles, x, y, 0));
-    return { layers, over: ground.over ? pick(ground.over, x, y, 1) : null, effect: ground.effect ?? null };
+    return {
+      layers,
+      over: ground.over ? pick(ground.over, x, y, 1) : null,
+      effect: ground.effect ?? null,
+      block: ground.block ? pick(ground.block, x, y, 2) : null,
+      half: ground.half ? pick(ground.half, x, y, 2) : null,
+    };
   }
 
-  /// A tile as a CSS background, for HTML like the party cards. `scale` is how many
-  /// screen pixels each of the tile's pixels gets.
+  /// A tile as a CSS background, for HTML like the party cards. It's `16 * scale`
+  /// pixels wide whatever the tileset's tile size, so a 16-pixel tile gets `scale`
+  /// screen pixels per pixel; its height keeps the tile's shape.
   sprite(tile: TileRef, scale: number, index = tile.index): string {
     const sheet = this.manifest.sheets[tile.sheet]!;
-    const size = this.size;
-    const step = size + (sheet.spacing ?? 0);
+    const { w, h } = this.tileSize(sheet);
+    const spacing = sheet.spacing ?? 0;
+    const pixel = (16 * scale) / w;
     const column = index % sheet.columns;
     const row = Math.floor(index / sheet.columns);
-    const width = sheet.columns * step - (sheet.spacing ?? 0);
-    const height = sheet.rows * step - (sheet.spacing ?? 0);
+    const width = sheet.columns * (w + spacing) - spacing;
+    const height = sheet.rows * (h + spacing) - spacing;
     return [
       `background-image:url(${this.base}${sheet.src})`,
-      `background-position:${-column * step * scale}px ${-row * step * scale}px`,
-      `background-size:${width * scale}px ${height * scale}px`,
-      `width:${size * scale}px`,
-      `height:${size * scale}px`,
+      `background-position:${-column * (w + spacing) * pixel}px ${-row * (h + spacing) * pixel}px`,
+      `background-size:${width * pixel}px ${height * pixel}px`,
+      `width:${w * pixel}px`,
+      `height:${h * pixel}px`,
       "image-rendering:pixelated",
     ].join(";");
   }

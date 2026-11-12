@@ -28,6 +28,14 @@ export interface Particle {
   blink?: boolean;
   /// Snow and motes sway from side to side.
   sway?: number;
+  /// Where it started, for an isometric map, which draws its motion from there.
+  ox: number;
+  oy: number;
+}
+
+/// A particle, noting where it starts.
+function made(p: Omit<Particle, "ox" | "oy">): Particle {
+  return { ...p, ox: p.x, oy: p.y };
 }
 
 const MAX = 450;
@@ -97,13 +105,13 @@ export class Particles {
     const s = this.#sources;
     if (!s || seconds <= 0 || seconds > 0.5) return;
     // Each source makes about `rate` a second, at a random spot on its squares.
-    const emit = (key: string, squares: [number, number][], rate: number, make: (x: number, y: number) => Particle) => {
+    const emit = (key: string, squares: [number, number][], rate: number, make: (x: number, y: number) => Omit<Particle, "ox" | "oy">) => {
       if (!squares.length) return;
       let owed = (this.#owed.get(key) ?? 0) + rate * squares.length * seconds;
       while (owed >= 1 && this.list.length < MAX) {
         owed -= 1;
         const [x, y] = squares[Math.floor(Math.random() * squares.length)]!;
-        this.list.push(make(x, y));
+        this.list.push(made(make(x, y)));
       }
       this.#owed.set(key, Math.min(owed, 4));
     };
@@ -127,8 +135,8 @@ export class Particles {
     const cx = x + 0.5;
     const cy = y + 0.5;
     const r = Math.random;
-    const spray = (count: number, make: (angle: number) => Particle) => {
-      for (let i = 0; i < count && this.list.length < MAX; i++) this.list.push(make((i / count) * Math.PI * 2 + r() * 0.5));
+    const spray = (count: number, make: (angle: number) => Omit<Particle, "ox" | "oy">) => {
+      for (let i = 0; i < count && this.list.length < MAX; i++) this.list.push(made(make((i / count) * Math.PI * 2 + r() * 0.5)));
     };
     switch (happening.kind) {
       case "hurt":

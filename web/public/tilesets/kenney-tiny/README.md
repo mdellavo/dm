@@ -1,6 +1,6 @@
 # Kenney Tiny tileset
 
-The map's default tileset: each pack's sheet of 16×16 tiles, unchanged, and
+The original top-down tileset: each pack's sheet of 16×16 tiles, unchanged, and
 `manifest.json`, which says which tile draws each kind of ground and each look. All three
 packs are CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), so credit isn't
 required, but it's given here anyway.

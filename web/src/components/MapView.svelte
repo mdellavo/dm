@@ -8,7 +8,8 @@
   import { happenings, type Happening } from "../lib/map/happenings";
   import { colour, markers, tile } from "../lib/look";
   import { MapRenderer, TWEEN_MS } from "../lib/map/renderer";
-  import { MAX_ZOOM, WHOLE, centreOn, panBy, shows, squareAt, zoomAt, type View } from "../lib/map/view";
+  import { projection, type Box } from "../lib/map/projection";
+  import { MAX_ZOOM, WHOLE, centreOn, panBy, shows, pointAt, zoomAt, type View } from "../lib/map/view";
   import type { Tileset } from "../lib/tileset";
   import type { Entity, GameState } from "../lib/types";
   import MapGrid from "./MapGrid.svelte";
@@ -24,7 +25,10 @@
   // shown under the map until the same tile is tapped again.
   let picked = $state<{ x: number; y: number } | null>(null);
   let view = $state<View>(WHOLE);
-  const size = $derived({ width: world.width, height: world.height });
+  // Where squares are drawn: as squares, or as diamonds for an isometric tileset.
+  // The view, the zoom and everything laid over the map work in its units.
+  const drawing = $derived(projection(tiles.manifest, world.width, world.height));
+  const size = $derived({ width: drawing.width, height: drawing.height });
   const observers: { disconnect(): void }[] = [];
 
   onMount(() => {
@@ -63,7 +67,7 @@
 
   // Words floating up from the squares where things happened, for a moment.
   const FLOAT_MS = 1600;
-  let floats = $state<{ key: number; x: number; y: number; text: string; kind: Happening["kind"] }[]>([]);
+  let floats = $state<{ key: number; x: number; y: number; lift: number; text: string; kind: Happening["kind"] }[]>([]);
   let floated = 0;
   let previous: GameState | null = null;
   $effect(() => {
@@ -72,18 +76,18 @@
     previous = now;
     const added = happenings(before, now).flatMap((happening) => {
       const text = happening.kind === "hurt" ? `−${happening.amount}` : happening.kind === "healed" ? `+${happening.amount}` : happening.kind === "levelled" ? `Level ${happening.level}!` : happening.kind === "condition" ? happening.condition : null;
-      return text ? [{ key: ++floated, x: happening.entity.x, y: happening.entity.y, text, kind: happening.kind }] : [];
+      return text ? [{ key: ++floated, x: happening.entity.x, y: happening.entity.y, lift: 0, text, kind: happening.kind }] : [];
     });
     if (!added.length) return;
     // Several on one square stack upwards instead of covering each other.
-    const stacked = added.map((float, index) => ({ ...float, y: float.y - added.slice(0, index).filter((other) => other.x === float.x && other.y === float.y).length * 0.45 }));
+    const stacked = added.map((float, index) => ({ ...float, lift: added.slice(0, index).filter((other) => other.x === float.x && other.y === float.y).length }));
     floats = [...untrack(() => floats), ...stacked];
     const keys = new Set(stacked.map((float) => float.key));
     setTimeout(() => (floats = floats.filter((float) => !keys.has(float.key))), FLOAT_MS);
   });
 
   function draw(view: View) {
-    renderer?.setView(view.zoom === 1 ? null : { x: view.x, y: view.y, width: world.width / view.zoom, height: world.height / view.zoom });
+    renderer?.setView(view.zoom === 1 ? null : { x: view.x, y: view.y, width: size.width / view.zoom, height: size.height / view.zoom });
   }
   $effect(() => draw(view));
 
@@ -96,7 +100,7 @@
     area = key;
     const mine = world.entities.find((entity) => entity.id === me);
     const current = untrack(() => view);
-    if (mine && current.zoom > 1 && !shows(current, mine.x, mine.y, size)) view = centreOn(current, mine.x, mine.y, size);
+    if (mine && current.zoom > 1 && !shows(current, spot(mine), size)) view = centreOn(current, spot(mine), size);
   });
 
   const marks = $derived(markers(world));
@@ -113,6 +117,23 @@
       })
       .filter((label) => label.token || label.badge),
   );
+
+  /// Where something on the map is drawn: its square top-down, or isometric, the box
+  /// its sprite stands in.
+  function spot(entity: Entity): Box {
+    if (!drawing.iso) return drawing.square(entity.x, entity.y);
+    const look = tiles.lookOf(world, entity);
+    const sheet = look ? tiles.manifest.sheets[look.sheet] : undefined;
+    if (!look || !sheet) return drawing.standing(entity.x, entity.y);
+    const { w, h } = tiles.tileSize(sheet);
+    const scale = (look.scale ?? 1) / tiles.size;
+    return drawing.standing(entity.x, entity.y, w * scale, h * scale);
+  }
+
+  /// A box in drawing units as CSS percentages of the map's box.
+  function placed(box: Box) {
+    return { left: `${(box.x / size.width) * 100}%`, top: `${(box.y / size.height) * 100}%`, width: `${(box.w / size.width) * 100}%`, height: `${(box.h / size.height) * 100}%` };
+  }
 
   /// What's on a tile, and its ground.
   function at(spot: { x: number; y: number }) {
@@ -132,8 +153,12 @@
   function tileAt(event: PointerEvent) {
     const { fx, fy, rect } = fraction(event.clientX, event.clientY);
     if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return null;
-    const square = squareAt(view, fx, fy, size);
-    return { x: Math.floor(square.x), y: Math.floor(square.y), left: event.clientX - rect.left, top: event.clientY - rect.top };
+    const point = pointAt(view, fx, fy, size);
+    const ground = drawing.toGround(point.x, point.y);
+    const x = Math.floor(ground.x);
+    const y = Math.floor(ground.y);
+    if (x < 0 || y < 0 || x >= world.width || y >= world.height) return null;
+    return { x, y, left: event.clientX - rect.left, top: event.clientY - rect.top };
   }
 
   // Gestures: the pointers that are down, how far they've moved, and whether two
@@ -246,7 +271,7 @@
     class="map"
     class:zoomed={view.zoom > 1}
     bind:this={box}
-    style:aspect-ratio="{world.width} / {world.height}"
+    style:aspect-ratio="{size.width} / {size.height}"
     style:background={tiles.background}
     style:--tween="{TWEEN_MS}ms"
     role="img"
@@ -260,15 +285,10 @@
   >
     <canvas bind:this={canvas}></canvas>
     <!-- Zoomed and moved with the map, so labels stay on their squares. -->
-    <div class="layer" style:transform="scale({view.zoom}) translate({(-view.x / world.width) * 100}%, {(-view.y / world.height) * 100}%)">
+    <div class="layer" style:transform="scale({view.zoom}) translate({(-view.x / size.width) * 100}%, {(-view.y / size.height) * 100}%)">
       {#each labels as { entity, token } (entity.id)}
-        <span
-          class="spot"
-          style:left="{(entity.x / world.width) * 100}%"
-          style:top="{(entity.y / world.height) * 100}%"
-          style:width="{100 / world.width}%"
-          style:height="{100 / world.height}%"
-        >
+        {@const where = placed(spot(entity))}
+        <span class="spot" style:left={where.left} style:top={where.top} style:width={where.width} style:height={where.height}>
           {#if token}
             <span class="letter" class:down={entity.hp === 0}>{marks.get(entity.id)}</span>
           {:else}
@@ -277,22 +297,24 @@
         </span>
       {/each}
       {#each floats as float (float.key)}
+        {@const over = drawing.iso ? drawing.standing(float.x, float.y) : drawing.square(float.x, float.y)}
         <span
           class="float {float.kind}"
           aria-hidden="true"
-          style:left="{((float.x + 0.5) / world.width) * 100}%"
-          style:top="{(float.y / world.height) * 100}%"
+          style:left="{((over.x + over.w / 2) / size.width) * 100}%"
+          style:top="{((over.y - float.lift * 0.45 * over.h) / size.height) * 100}%"
           style:--float="{FLOAT_MS}ms"
         >{float.text}</span>
       {/each}
       {#if picked}
-        <span
-          class="picked"
-          style:left="{(picked.x / world.width) * 100}%"
-          style:top="{(picked.y / world.height) * 100}%"
-          style:width="{100 / world.width}%"
-          style:height="{100 / world.height}%"
-        ></span>
+        {@const where = placed(drawing.square(picked.x, picked.y))}
+        {#if drawing.iso}
+          <svg class="picked-diamond" style:left={where.left} style:top={where.top} style:width={where.width} style:height={where.height} viewBox="0 0 2 1" preserveAspectRatio="none" aria-hidden="true">
+            <polygon points="1,0.02 1.98,0.5 1,0.98 0.02,0.5" />
+          </svg>
+        {:else}
+          <span class="picked" style:left={where.left} style:top={where.top} style:width={where.width} style:height={where.height}></span>
+        {/if}
       {/if}
     </div>
     {#if hover && hovered && (hovered.here.length || hovered.ground)}
@@ -427,6 +449,8 @@
   .tip .you { color: var(--accent); }
   .tip .ground { color: var(--muted); font-size: 0.75rem; }
   .picked { position: absolute; box-shadow: 0 0 0 2px var(--accent), 0 0 10px var(--accent); border-radius: 3px; pointer-events: none; }
+  .picked-diamond { position: absolute; overflow: visible; pointer-events: none; filter: drop-shadow(0 0 4px var(--accent)); }
+  .picked-diamond polygon { fill: none; stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
   .inspect { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; font-size: 0.85rem; }
   .inspect .about { margin: 0.1rem 0 0; color: var(--muted); line-height: 1.4; }
   .inspect .you { color: var(--accent); }

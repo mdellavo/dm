@@ -347,13 +347,17 @@ these to tiles on its sprite sheets, or to a shader effect: `water`, `mountain`,
 
 | ID | Name | Art |
 | --- | --- | --- |
-| `kenney-tiny` | Tiny Town & Dungeon | Kenney's Tiny Town and Tiny Dungeon, and Clint Bellanger's Tiny Creatures. The default. |
+| `stone-soup-iso` | Stone Soup (isometric) | Screaming Brain Studios' Isometric Stone Soup for ground and walls, and Dungeon Crawl Stone Soup's sprites standing on it. Isometric, and the default. |
+| `kenney-tiny` | Tiny Town & Dungeon | Kenney's Tiny Town and Tiny Dungeon, and Clint Bellanger's Tiny Creatures. |
 | `kenney-1bit` | 1-Bit | Kenney's 1-Bit Pack, in its dark-purple palette. |
 | `kenney-roguelike` | Roguelike | Kenney's Roguelike/RPG Pack for terrain and items, with creatures and people from the Tiny sheets. |
 
 To add a tileset:
 1. Make a folder under `web/public/tilesets/` with the sheets and a `manifest.json`.
-   A sheet can declare `spacing` if there are gaps between its tiles.
+   A sheet can declare `spacing` if there are gaps between its tiles, and
+   `tile_width` and `tile_height` if its tiles aren't `tile_size` square.
+   An isometric tileset says `"projection": "iso"`; its ground tiles are diamonds,
+   and walls and rock are `block` and `half` tiles that stand on them.
 2. List it in `index.json`.
 3. Run `cargo test -p dm-engine`, which checks that every tileset draws every look
    and every kind of ground with tiles that exist on its sheets.

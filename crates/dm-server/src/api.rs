@@ -25,7 +25,7 @@ use crate::store::{self, GameRow, Member, PlayedRound};
 
 const MAX_PARTY: usize = 6;
 /// How a game's map is drawn when its maker doesn't choose.
-const DEFAULT_TILESET: &str = "kenney-tiny";
+const DEFAULT_TILESET: &str = "stone-soup-iso";
 const MAX_PREMISE_CHARS: usize = 1_000;
 /// Actions one player can have waiting for a round, so nobody floods the DM.
 const MAX_PENDING_PER_PLAYER: usize = 3;

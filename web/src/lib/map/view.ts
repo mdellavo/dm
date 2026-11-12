@@ -1,11 +1,13 @@
-// The part of the map in view: how far it's zoomed, and which square is at the top
-// left. Squares are the map's own units, so the same view works for the WebGL
-// drawing and the HTML laid over it.
+import type { Box } from "./projection";
+
+// The part of the map in view: how far it's zoomed, and what's at the top left. It's
+// in the drawing's units (`projection.ts`: squares top-down, diamond widths
+// isometric), so the same view works for the WebGL drawing and the HTML over it.
 
 export interface View {
   /// 1 shows the whole map; 2 shows half its width and height.
   zoom: number;
-  /// The square at the top left, in squares (fractions allowed).
+  /// The point at the top left, in drawing units.
   x: number;
   y: number;
 }
@@ -13,7 +15,7 @@ export interface View {
 export const WHOLE: View = { zoom: 1, x: 0, y: 0 };
 export const MAX_ZOOM = 4;
 
-/// The size of the map: how many squares across and down.
+/// The size of the drawing, in its units.
 export interface Size {
   width: number;
   height: number;
@@ -31,15 +33,15 @@ export function clamp(view: View, size: Size): View {
   };
 }
 
-/// The square under a point on the map, given as fractions of its box (0 to 1).
-export function squareAt(view: View, fx: number, fy: number, size: Size) {
+/// The drawing's point under a point on the map, given as fractions of its box (0 to 1).
+export function pointAt(view: View, fx: number, fy: number, size: Size) {
   return { x: view.x + (fx * size.width) / view.zoom, y: view.y + (fy * size.height) / view.zoom };
 }
 
-/// Zooms by `factor`, keeping the square under the point (fractions of the box) where it is.
+/// Zooms by `factor`, keeping what's under the point (fractions of the box) where it is.
 export function zoomAt(view: View, factor: number, fx: number, fy: number, size: Size): View {
   const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor));
-  const under = squareAt(view, fx, fy, size);
+  const under = pointAt(view, fx, fy, size);
   return clamp({ zoom, x: under.x - (fx * size.width) / zoom, y: under.y - (fy * size.height) / zoom }, size);
 }
 
@@ -48,12 +50,12 @@ export function panBy(view: View, dx: number, dy: number, size: Size): View {
   return clamp({ ...view, x: view.x - (dx * size.width) / view.zoom, y: view.y - (dy * size.height) / view.zoom }, size);
 }
 
-/// Whether a square is fully in view.
-export function shows(view: View, x: number, y: number, size: Size): boolean {
-  return x >= view.x && y >= view.y && x + 1 <= view.x + size.width / view.zoom && y + 1 <= view.y + size.height / view.zoom;
+/// Whether a box (in drawing units) is fully in view.
+export function shows(view: View, box: Box, size: Size): boolean {
+  return box.x >= view.x && box.y >= view.y && box.x + box.w <= view.x + size.width / view.zoom && box.y + box.h <= view.y + size.height / view.zoom;
 }
 
-/// The same zoom, moved so a square is in the middle.
-export function centreOn(view: View, x: number, y: number, size: Size): View {
-  return clamp({ ...view, x: x + 0.5 - size.width / view.zoom / 2, y: y + 0.5 - size.height / view.zoom / 2 }, size);
+/// The same zoom, moved so a box is in the middle.
+export function centreOn(view: View, box: Box, size: Size): View {
+  return clamp({ ...view, x: box.x + box.w / 2 - size.width / view.zoom / 2, y: box.y + box.h / 2 - size.height / view.zoom / 2 }, size);
 }

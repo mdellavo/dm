@@ -1,6 +1,10 @@
 {
- "default": "kenney-tiny",
+ "default": "stone-soup-iso",
  "tilesets": [
+  {
+   "id": "stone-soup-iso",
+   "name": "Stone Soup (isometric)"
+  },
   {
    "id": "kenney-tiny",
    "name": "Tiny Town & Dungeon"

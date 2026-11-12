@@ -5,6 +5,7 @@
   import Lobby from "../components/Lobby.svelte";
   import MapGrid from "../components/MapGrid.svelte";
   import MapView from "../components/MapView.svelte";
+  import { projection } from "../lib/map/projection";
   import { DEFAULT_TILESET, tileset, tilesets, type Tileset, type TilesetInfo } from "../lib/tileset";
   import MapKey from "../components/MapKey.svelte";
   import PartyCards from "../components/PartyCards.svelte";
@@ -29,6 +30,8 @@
   let joinError = $state<string | null>(null);
   let tiles = $state<Tileset | null>(null);
   let tilesFailed = $state(false);
+  // The map's shape as drawn: an isometric tileset draws it wider than it is tall.
+  const drawn = $derived(game ? projection({ projection: tiles?.manifest.projection }, game.state.width, game.state.height) : { width: 1, height: 1 });
   let joining = $state(false);
 
   // Each player can draw the map their own way; the game's choice is the default.
@@ -315,7 +318,7 @@
     </header>
     <div class="layout view-{panel}">
       <section class="world">
-        <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{game.state.width} / {game.state.height}">
+        <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{drawn.width} / {drawn.height}">
           {#if tiles}
             {#key tiles}
               <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
@@ -323,7 +326,7 @@
           {:else if tilesFailed}
             <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
           {:else}
-            <div class="map-loading" style:aspect-ratio="{game.state.width} / {game.state.height}"></div>
+            <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
           {/if}
           <MapKey state={game.state} {tiles} />
           <div class="map-tools">
