@@ -53,6 +53,27 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   ones (rounds, joins, requests).
   - The map is `lib/map/renderer.ts`: WebGL2, one atlas texture, instanced quads.
     Effects live in the fragment shader.
+  - **Light** (`lib/map/lighting.ts`) is a texture, two texels a square, that
+    everything is multiplied by. The sky lights open ground by the game's `tone`
+    and `weather`; floors, walls, doors and caves are roofed and dark. Each
+    character carries a light, and features whose name or look says fire or glow
+    (`lightOf`) and `*` squares give off their own, stopped by walls as sight is.
+    Its alpha says what the party knows of each square, and the shader draws
+    remembered ground as a dim, cold memory. Pass `unlit` for anything that should
+    glow regardless (rings, particles, glows).
+  - **Happenings** (`lib/map/happenings.ts`) are what a round did, worked out by
+    comparing states: hurt, healed, levelled, a new condition, fell, or gone from
+    sight. The renderer flashes, shakes and bursts for them; `MapView` floats the
+    words. Something leaving sight isn't "gone" unless its square is still seen.
+    `newArea` tells a new map from more of this one (fog changes the rows every
+    move).
+  - **Particles** (`lib/map/particles.ts`) are the bursts, and the place's own:
+    embers, sparkles, fireflies at night, dust in lit rooms, mist, rain, snow and
+    fog. They come only from squares in sight, at most 450 at once.
+  - **Depth:** walls get a front face above open ground and a lit top edge;
+    floors beside walls are shaded; the living bob a pixel.
+  - `prefers-reduced-motion` turns off flicker, particles, bobbing, shakes and
+    fades.
   - **Zoom** is a view (`lib/map/view.ts`): the zoom, and the square at the top
     left, in squares.
     - The renderer draws it through `u_view`, so zoomed pixels stay sharp.
@@ -211,8 +232,8 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     they've explored. That's the game view, the spectator view and the
     `round_played` event. Anything new that sends the world to players must send
     `party_view()` too. Claude, the CLI and the owner's game log see it whole.
-  - The web app only shades remembered squares (`lib/fog.ts`); it never decides
-    what's hidden.
+  - The web app only draws remembered squares differently (`lib/fog.ts`, and
+    the light map's alpha); it never decides what's hidden.
   - The round prompt leaves the fog's bits out of the world's JSON and instead
     lists what's in the party's sight (`game.rs`), so Claude narrates only that.
 - **Character sheets** (`dm-engine/src/sheet.rs`) hang off `Entity.sheet`: class,

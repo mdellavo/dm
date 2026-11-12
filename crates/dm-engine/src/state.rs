@@ -101,7 +101,14 @@ pub struct GameState {
     /// Squares in the party's sight now, the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub visible: Vec<u32>,
+    /// The weather outdoors, from `WEATHERS`, or none for clear skies. The web app
+    /// draws it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather: Option<String>,
 }
+
+/// The weather `set_weather` takes. "clear" clears it.
+pub const WEATHERS: &[&str] = &["clear", "rain", "storm", "snow", "fog"];
 
 /// One change Claude asks for through `update_state`.
 #[derive(Debug, Clone, Deserialize)]
@@ -138,6 +145,8 @@ pub enum Change {
     },
     Take { id: String, item: String },
     SetQuest { quest: String },
+    /// The weather outdoors: one of `WEATHERS`.
+    SetWeather { weather: String },
     /// Shows the party the whole map, or a circle of it, as a map or a light would.
     Reveal {
         #[serde(default)]
@@ -221,6 +230,7 @@ impl GameState {
             item_descriptions: BTreeMap::new(),
             explored: Vec::new(),
             visible: Vec::new(),
+            weather: None,
         };
         state.forget_map();
         state.look();
@@ -416,6 +426,13 @@ impl GameState {
                     return Err(format!("the quest is at most {MAX_QUEST_CHARS} characters"));
                 }
                 self.quest = quest.clone();
+            }
+            Change::SetWeather { weather } => {
+                let weather = weather.trim().to_lowercase();
+                if !WEATHERS.contains(&weather.as_str()) {
+                    return Err(format!("weather is one of {}", WEATHERS.join(", ")));
+                }
+                self.weather = (weather != "clear").then_some(weather);
             }
             Change::Describe { id, item, description } => {
                 let description = check_description(description)?;
@@ -690,6 +707,17 @@ mod tests {
         let mut full = original.clone();
         let many: Vec<String> = (0..7).map(|n| format!(r#"{{"op": "add_condition", "id": "alice", "condition": "c{n}"}}"#)).collect();
         assert!(full.apply(&changes(&format!("[{}]", many.join(",")))).unwrap_err().contains("at most 6 conditions"));
+    }
+
+    #[test]
+    fn sets_and_clears_the_weather() {
+        let mut state = state();
+        state.apply(&changes(r#"[{"op": "set_weather", "weather": "Rain"}]"#)).unwrap();
+        assert_eq!(state.weather.as_deref(), Some("rain"));
+        assert!(state.apply(&changes(r#"[{"op": "set_weather", "weather": "hail"}]"#)).unwrap_err().contains("weather is one of"));
+        state.apply(&changes(r#"[{"op": "set_weather", "weather": "clear"}]"#)).unwrap();
+        assert_eq!(state.weather, None);
+        assert!(!serde_json::to_string(&state).unwrap().contains("weather"), "clear skies aren't saved");
     }
 
     #[test]

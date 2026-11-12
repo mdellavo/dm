@@ -3,15 +3,24 @@
 // the tile sheets, so the fragment shader draws them, in the sheets' own pixel
 // grid so they sit alongside the sprites. Creatures glide between squares when a
 // round moves them, fade in when they appear, and fade out when they go.
+//
+// Everything is lit by a light map (`lighting.ts`): the sky outdoors, darkness under
+// a roof, and the party's lights and the place's fires and glows. Walls have a front
+// face and shade the floor beside them, creatures breathe, a round's hits flash and
+// shake, and particles (`particles.ts`) burst and drift. Newly seen ground fades in.
 
+import { exploredCount } from "../fog";
 import { colour } from "../look";
 import type { Tileset, TileRef } from "../tileset";
 import type { Entity, GameState } from "../types";
+import { happenings, newArea, type Happening } from "./happenings";
+import { LightMap, known } from "./lighting";
+import { Particles } from "./particles";
 
 const VERTEX = `#version 300 es
 layout(location = 0) in vec4 a_dest;   // x, y, w, h in squares
 layout(location = 1) in vec4 a_src;    // u0, v0, u1, v1 in the atlas
-layout(location = 2) in vec4 a_params; // effect, alpha, grey, seed
+layout(location = 2) in vec4 a_params; // effect, alpha, flags (1 grey, 2 unlit), seed
 layout(location = 3) in vec4 a_colour;
 uniform vec4 u_view; // the squares in view: x, y of the top left, then width, height
 out vec2 v_uv;
@@ -39,24 +48,38 @@ in vec2 v_world;
 flat in vec4 v_params;
 flat in vec4 v_colour;
 uniform sampler2D u_atlas;
+uniform sampler2D u_light;
+uniform vec2 u_size;  // the map, in squares
 uniform float u_time;
 uniform vec3 u_water, u_ripple, u_rock, u_snow, u_rock_shade, u_dark, u_glow;
 out vec4 colour;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
+// The light where this is drawn. Ground the party only remembers is a cold,
+// dim memory of itself; ground they've never seen is dark.
+vec3 lit(vec3 rgb) {
+  vec4 light = texture(u_light, v_world / u_size);
+  vec3 seen = rgb * light.rgb * 2.0;
+  float memory = clamp((1.0 - light.a) * 2.0, 0.0, 1.0);
+  float luma = dot(rgb, vec3(0.3, 0.59, 0.11));
+  return mix(seen, luma * vec3(0.24, 0.26, 0.34), memory);
+}
+
 void main() {
   int effect = int(v_params.x + 0.5);
   float alpha = v_params.y;
+  int flags = int(v_params.z + 0.5);
   // The square's own 16x16 pixel grid, so drawn ground matches the sprites.
   vec2 px = floor(v_local * 16.0);
   vec4 c;
   if (effect == 0) {                 // a sprite
     c = texture(u_atlas, v_uv);
-    if (v_params.z > 0.5) {
+    if ((flags & 1) != 0) {
       float luma = dot(c.rgb, vec3(0.3, 0.6, 0.1)) * 0.7;
       c.rgb = vec3(luma);
     }
+    c.rgb = mix(c.rgb, v_colour.rgb, v_colour.a); // a hit's flash
   } else if (effect == 1) {          // water, with ripples drifting along
     c = vec4(u_water, 1.0);
     float drift = floor(mod(u_time * 2.0 + v_params.w * 7.0, 16.0));
@@ -99,17 +122,44 @@ void main() {
     float r = 0.44 + 0.03 * pulse;
     if (abs(d - r) > 0.035) discard;
     c = vec4(1.0, 1.0, 1.0, 0.55 + 0.4 * pulse);
-  } else {                           // a soft shadow under creatures
+  } else if (effect == 10) {         // a soft shadow under creatures
     vec2 p = (v_local - vec2(0.5, 0.88)) * vec2(1.0, 3.2);
     float d = length(p);
     c = vec4(0.0, 0.0, 0.0, 0.32 * smoothstep(0.42, 0.1, d));
+  } else if (effect == 11) {         // a particle: dot, streak, mist, or sparkle
+    vec2 p = v_local - 0.5;
+    int shape = int(v_params.w + 0.5);
+    float a;
+    if (shape == 1) a = smoothstep(0.1, 0.0, abs(p.x + p.y * 0.18)) * smoothstep(0.5, 0.2, abs(p.y));
+    else if (shape == 2) a = smoothstep(0.5, 0.0, length(p));
+    else if (shape == 3) a = max(smoothstep(0.09, 0.0, abs(p.x)) * smoothstep(0.5, 0.0, abs(p.y)), smoothstep(0.09, 0.0, abs(p.y)) * smoothstep(0.5, 0.0, abs(p.x))) + smoothstep(0.16, 0.0, length(p));
+    else a = smoothstep(0.5, 0.2, length(p));
+    c = vec4(v_colour.rgb, v_colour.a * min(a, 1.0));
+  } else if (effect == 12) {         // a wall's front face, and the light on its top edge
+    float face = v_colour.x > 0.5 && px.y >= 11.0 ? 0.42 + (px.y - 11.0) * 0.05 : 0.0;
+    float edge = v_colour.y > 0.5 && px.y == 0.0 ? 1.0 : 0.0;
+    c = edge > 0.0 ? vec4(1.0, 1.0, 1.0, 0.13) : vec4(0.0, 0.0, 0.0, face);
+  } else {                           // shade on the floor beside walls: north, east, south, west
+    float n = v_colour.x * (1.0 - smoothstep(0.0, 6.0, px.y)) * 0.42;
+    float e = v_colour.y * (1.0 - smoothstep(0.0, 3.0, 15.0 - px.x)) * 0.22;
+    float s = v_colour.z * (1.0 - smoothstep(0.0, 2.0, 15.0 - px.y)) * 0.16;
+    float w = v_colour.w * (1.0 - smoothstep(0.0, 3.0, px.x)) * 0.22;
+    c = vec4(0.0, 0.0, 0.0, max(max(n, e), max(s, w)));
   }
+  if ((flags & 2) == 0) c.rgb = lit(c.rgb);
   colour = vec4(c.rgb, c.a * alpha);
   if (colour.a <= 0.003) discard;
   colour.rgb *= colour.a;
 }`;
 
-const EFFECT = { sprite: 0, water: 1, mountain: 2, glow: 3, dark: 4, circle: 5, diamond: 6, square: 7, ring: 8, me: 9, shadow: 10 } as const;
+const EFFECT = { sprite: 0, water: 1, mountain: 2, glow: 3, dark: 4, circle: 5, diamond: 6, square: 7, ring: 8, me: 9, shadow: 10, particle: 11, face: 12, shade: 13 } as const;
+const GREY = 1;
+const UNLIT = 2;
+/// What blocks light and casts shade: walls (and doors, which sit in them).
+const WALLS = new Set(["#", "+"]);
+/// How long a hit flashes and shakes, and newly seen ground takes to fade in.
+const HIT_MS = 420;
+const REVEAL_MS = 700;
 const FLOATS = 16;
 /// Matches the CSS transition on the labels over the map.
 export const TWEEN_MS = 650;
@@ -123,6 +173,10 @@ interface Shown {
   /// When it appeared, or when it was removed and started to fade.
   born: number;
   gone: number | null;
+  /// When it was last hurt or healed, for the flash.
+  hit?: { at: number; colour: number[]; shake: boolean };
+  /// Sets its breathing apart from the others'.
+  seed: number;
 }
 
 export class MapRenderer {
@@ -141,6 +195,16 @@ export class MapRenderer {
   #visible = true;
   /// The squares in view, or null for the whole map.
   #view: { x: number; y: number; width: number; height: number } | null = null;
+  #tone: string | null = null;
+  #lightTexture!: WebGLTexture;
+  #lightMap: LightMap | null = null;
+  /// The light texture's size on the GPU, to know when it must be made again.
+  #lightSize = "";
+  #lightDrawn = -1;
+  #particles = new Particles();
+  #lastFrame = 0;
+  /// When each square first came into sight, for its fade from the dark.
+  #revealed = new Map<number, number>();
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -168,7 +232,7 @@ export class MapRenderer {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link failed");
     this.#program = program;
-    for (const name of ["u_view", "u_atlas", "u_time", "u_water", "u_ripple", "u_rock", "u_snow", "u_rock_shade", "u_dark", "u_glow"]) {
+    for (const name of ["u_view", "u_atlas", "u_light", "u_size", "u_time", "u_water", "u_ripple", "u_rock", "u_snow", "u_rock_shade", "u_dark", "u_glow"]) {
       this.#uniforms[name] = gl.getUniformLocation(program, name);
     }
 
@@ -190,8 +254,21 @@ export class MapRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+    // The light map, smoothed between texels so light spreads softly.
+    this.#lightTexture = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.#lightTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
+    this.#lightSize = "";
+    this.#lightDrawn = -1;
+
     gl.useProgram(program);
     gl.uniform1i(this.#uniforms.u_atlas!, 0);
+    gl.uniform1i(this.#uniforms.u_light!, 1);
     for (const [key, hex] of Object.entries(this.tileset.manifest.palette)) {
       const location = this.#uniforms[`u_${key}`];
       if (location) gl.uniform3fv(location, rgb(hex));
@@ -200,21 +277,31 @@ export class MapRenderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
 
-  /// Shows a new state of the world, moving what moved.
-  update(state: GameState, me: string) {
+  /// Shows a new state of the world, moving what moved, in a game of `tone`.
+  update(state: GameState, me: string, tone: string | null = null) {
     const now = performance.now();
+    const before = this.#state;
+    const changed = before !== state || tone !== this.#tone;
     // A new area isn't a move: everything appears where it now is.
-    const resized = this.#state !== null && this.#state.rows.join("\n") !== state.rows.join("\n");
-    const first = this.#state === null;
+    const resized = before !== null && newArea(before, state);
+    const first = before === null;
     this.#state = state;
     this.#me = me;
+    this.#tone = tone;
+    if (changed) {
+      this.#lightMap = new LightMap(state, tone);
+      this.#lightDrawn = -1;
+      this.#particles.place(state, tone);
+      this.#noteRevealed(before, state, now, first || resized);
+      if (!this.#still && before !== state) for (const happening of happenings(before, state)) this.#happen(happening, now);
+    }
     const seen = new Set<string>();
     for (const entity of state.entities) {
       seen.add(entity.id);
       const shown = this.#shown.get(entity.id);
       const at = { x: entity.x, y: entity.y };
       if (!shown || shown.gone !== null) {
-        this.#shown.set(entity.id, { entity, from: at, to: at, moved: 0, born: first || this.#still ? 0 : now, gone: null });
+        this.#shown.set(entity.id, { entity, from: at, to: at, moved: 0, born: first || this.#still ? 0 : now, gone: null, seed: Math.random() * 10, hit: shown?.hit });
         continue;
       }
       const current = this.#position(shown, now);
@@ -230,8 +317,44 @@ export class MapRenderer {
         else shown.gone = now;
       }
     }
+    for (const [id, hit] of this.#pendingHits) {
+      const shown = this.#shown.get(id);
+      if (shown) shown.hit = hit;
+    }
+    this.#pendingHits.clear();
     this.#resize();
     this.#loop();
+  }
+
+  /// A round's happening: a burst, and a flash and shake for hits and heals.
+  #happen(happening: Happening, now: number) {
+    this.#particles.burst(happening, now);
+    const shown = this.#shown.get(happening.entity.id);
+    if (happening.kind === "hurt") {
+      const hit = { at: now, colour: [1, 0.2, 0.15, 0.75], shake: true };
+      if (shown) shown.hit = hit;
+      else this.#pendingHits.set(happening.entity.id, hit);
+    }
+    if (happening.kind === "healed") {
+      const hit = { at: now, colour: [0.5, 1, 0.55, 0.5], shake: false };
+      if (shown) shown.hit = hit;
+      else this.#pendingHits.set(happening.entity.id, hit);
+    }
+  }
+  #pendingHits = new Map<string, NonNullable<Shown["hit"]>>();
+
+  /// Notes the squares that have just come into sight, to fade them in. A new map
+  /// fades in whole; the first look doesn't fade at all.
+  #noteRevealed(before: GameState | null, state: GameState, now: number, fresh: boolean) {
+    if (this.#still || !state.explored?.length) return;
+    if (fresh) this.#revealed.clear();
+    if (before === null) return;
+    const wasKnown = (x: number, y: number) => !fresh && before.explored?.length && exploredCount(before) > 0 && known(before, x, y) > 0;
+    for (let y = 0; y < state.height; y++) {
+      for (let x = 0; x < state.width; x++) {
+        if (known(state, x, y) > 0 && !wasKnown(x, y)) this.#revealed.set(y * state.width + x, now);
+      }
+    }
   }
 
   #position(shown: Shown, now: number) {
@@ -296,15 +419,20 @@ export class MapRenderer {
     this.#resize();
     const quads: number[] = [];
     const atlas = this.tileset.atlas;
-    const push = (x: number, y: number, w: number, h: number, effect: number, options: { tile?: TileRef; index?: number; alpha?: number; grey?: boolean; seed?: number; colour?: number[] } = {}) => {
+    const push = (x: number, y: number, w: number, h: number, effect: number, options: { tile?: TileRef; index?: number; alpha?: number; grey?: boolean; unlit?: boolean; seed?: number; colour?: number[] } = {}) => {
       let src = [0, 0, 0, 0];
       if (options.tile) {
         const r = this.tileset.rect(options.tile, options.index);
         const inset = 0.01;
         src = [(r.x + inset) / atlas.width, (r.y + inset) / atlas.height, (r.x + r.w - inset) / atlas.width, (r.y + r.h - inset) / atlas.height];
       }
-      quads.push(x, y, w, h, ...src, effect, options.alpha ?? 1, options.grey ? 1 : 0, options.seed ?? 0, ...(options.colour ?? [1, 1, 1, 1]));
+      const flags = (options.grey ? GREY : 0) | (options.unlit ? UNLIT : 0);
+      // A sprite's colour is a flash over it, none unless it's hit.
+      const fallback = effect === EFFECT.sprite ? [0, 0, 0, 0] : [1, 1, 1, 1];
+      quads.push(x, y, w, h, ...src, effect, options.alpha ?? 1, flags, options.seed ?? 0, ...(options.colour ?? fallback));
     };
+    const tileAt = (x: number, y: number) => state.rows[y]?.[x] ?? " ";
+    const seconds = this.#still ? 0 : (now - this.#start) / 1000;
 
     // The ground, then what stands on it, like trees.
     const overs: [number, number, TileRef][] = [];
@@ -312,8 +440,25 @@ export class MapRenderer {
       for (let x = 0; x < state.width; x++) {
         const ground = this.tileset.ground(state.rows[y]?.[x] ?? " ", x, y);
         for (const layer of ground.layers) push(x, y, 1, 1, EFFECT.sprite, { tile: layer });
-        if (ground.effect) push(x, y, 1, 1, EFFECT[ground.effect], { seed: ((x * 31 + y * 17) % 13) / 13 });
+        if (ground.effect) push(x, y, 1, 1, EFFECT[ground.effect], { seed: ((x * 31 + y * 17) % 13) / 13, unlit: ground.effect === "glow" || ground.effect === "dark" });
         if (ground.over) overs.push([x, y, ground.over]);
+      }
+    }
+    // Depth: a wall has a front face where open ground lies below it and a lit top
+    // edge where it lies above, and open ground beside walls is in their shade.
+    for (let y = 0; y < state.height; y++) {
+      for (let x = 0; x < state.width; x++) {
+        const here = tileAt(x, y);
+        if (here === " ") continue;
+        const wall = (dx: number, dy: number) => (WALLS.has(tileAt(x + dx, y + dy)) ? 1 : 0);
+        if (here === "#") {
+          const face = y + 1 < state.height && !wall(0, 1) && tileAt(x, y + 1) !== " ";
+          const top = y > 0 && !wall(0, -1) && tileAt(x, y - 1) !== " ";
+          if (face || top) push(x, y, 1, 1, EFFECT.face, { colour: [face ? 1 : 0, top ? 1 : 0, 0, 0] });
+        } else if (!WALLS.has(here)) {
+          const sides = [wall(0, -1), wall(1, 0), wall(0, 1), wall(-1, 0)];
+          if (sides.some(Boolean)) push(x, y, 1, 1, EFFECT.shade, { colour: sides });
+        }
       }
     }
     for (const [x, y, tile] of overs) push(x, y, 1, 1, EFFECT.sprite, { tile });
@@ -335,17 +480,54 @@ export class MapRenderer {
       const tint = rgba(colour(state, entity), 1);
       const look = this.tileset.lookOf(state, entity);
       const living = entity.kind === "player" || entity.kind === "monster" || entity.kind === "npc";
+      // The living breathe, a pixel up and down, unless they're moving or down.
+      const still = this.#still || down || !living || now - shown.moved < TWEEN_MS;
+      const bob = still ? 0 : -Math.max(0, Math.round(Math.sin(seconds * 2.2 + shown.seed))) / 16;
+      // A hit flashes, and shakes what was hurt.
+      let flash: number[] | undefined;
+      let shake = 0;
+      const hit = shown.hit;
+      if (hit && now - hit.at < HIT_MS) {
+        const t = (now - hit.at) / HIT_MS;
+        flash = [hit.colour[0]!, hit.colour[1]!, hit.colour[2]!, hit.colour[3]! * (1 - t)];
+        if (hit.shake) shake = Math.round(Math.sin((now - hit.at) / 22) * 1.5 * (1 - t)) / 16;
+      }
+      const sx = at.x + shake;
+      const sy = at.y + bob;
       if (living) push(at.x, at.y, 1, 1, EFFECT.shadow, { alpha });
-      if (entity.kind === "player") push(at.x, at.y, 1, 1, EFFECT.ring, { alpha, colour: tint });
-      if (entity.id === this.#me && !down) push(at.x, at.y, 1, 1, EFFECT.me, { alpha });
+      if (entity.kind === "player") push(at.x, at.y, 1, 1, EFFECT.ring, { alpha, colour: tint, unlit: true });
+      if (entity.id === this.#me && !down) push(at.x, at.y, 1, 1, EFFECT.me, { alpha, unlit: true });
       if (look) {
-        if (look.top !== undefined) push(at.x, at.y - 1, 1, 1, EFFECT.sprite, { tile: look, index: look.top, alpha, grey: down });
-        push(at.x, at.y, 1, 1, EFFECT.sprite, { tile: look, alpha, grey: down });
+        if (look.top !== undefined) push(sx, sy - 1, 1, 1, EFFECT.sprite, { tile: look, index: look.top, alpha, grey: down, colour: flash });
+        push(sx, sy, 1, 1, EFFECT.sprite, { tile: look, alpha, grey: down, colour: flash });
       } else {
         const shape = entity.kind === "feature" ? EFFECT.diamond : entity.kind === "item" ? EFFECT.square : EFFECT.circle;
-        push(at.x, at.y, 1, 1, shape, { alpha, colour: tint });
+        push(sx, sy, 1, 1, shape, { alpha, colour: flash ? [Math.min(1, tint[0]! + flash[3]!), tint[1]!, tint[2]!, 1] : tint });
       }
     }
+
+    // Ground just come into sight, fading in from the dark.
+    for (const [index, at] of this.#revealed) {
+      const t = (now - at) / REVEAL_MS;
+      if (t >= 1) {
+        this.#revealed.delete(index);
+        continue;
+      }
+      push(index % state.width, Math.floor(index / state.width), 1, 1, EFFECT.dark, { alpha: 1 - t * t, unlit: true });
+    }
+
+    // Particles, over everything.
+    if (!this.#still) {
+      this.#particles.step(now, this.#lastFrame ? now - this.#lastFrame : 0);
+      for (const p of this.#particles.list) {
+        const a = Particles.alpha(p, now);
+        if (a <= 0) continue;
+        const x = p.x + Particles.offset(p, now);
+        push(x - p.size / 2, p.y - p.size / 2, p.size, p.size, EFFECT.particle, { unlit: true, seed: p.shape, colour: [p.colour[0], p.colour[1], p.colour[2], p.colour[3] * a] });
+      }
+    }
+    this.#lastFrame = now;
+    this.#drawLight(seconds);
 
     const data = quads.length > this.#data.length ? (this.#data = new Float32Array(quads.length * 2)) : this.#data;
     data.set(quads);
@@ -355,10 +537,33 @@ export class MapRenderer {
     gl.useProgram(this.#program);
     const view = this.#view ?? { x: 0, y: 0, width: state.width, height: state.height };
     gl.uniform4f(this.#uniforms.u_view!, view.x, view.y, view.width, view.height);
+    gl.uniform2f(this.#uniforms.u_size!, state.width, state.height);
     gl.uniform1f(this.#uniforms.u_time!, this.#still ? 0 : (now - this.#start) / 1000);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.#buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, quads.length), gl.DYNAMIC_DRAW);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, quads.length / FLOATS);
+  }
+
+  /// Brings the light texture up to the moment. Lights that don't move are drawn
+  /// once a state.
+  #drawLight(seconds: number) {
+    const map = this.#lightMap;
+    if (!map) return;
+    const gl = this.#gl;
+    const moving = map.moving && !this.#still;
+    if (!moving && this.#lightDrawn >= 0) return;
+    const data = map.frame(seconds, this.#still);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.#lightTexture);
+    const size = `${map.width}x${map.height}`;
+    if (size !== this.#lightSize) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, map.width, map.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      this.#lightSize = size;
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    this.#lightDrawn = seconds;
   }
 
   /// After the context is lost and restored, everything on the GPU is gone.

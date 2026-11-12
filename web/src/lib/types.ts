@@ -95,6 +95,8 @@ export interface GameState {
   /// a bit per square in each row's number. Missing in worlds from before fog.
   explored?: number[];
   visible?: number[];
+  /// Rain, storm, snow, or fog outdoors; missing for clear skies.
+  weather?: string;
 }
 
 export interface Action {

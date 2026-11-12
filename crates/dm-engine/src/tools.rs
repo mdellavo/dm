@@ -281,7 +281,8 @@ impl RoundTools {
                     give {{id, item, description?}}; take {{id, item}}; describe {{id, description}} for anything on the map, \
                     players included, or describe {{item, description}} for something carried; \
                     set_stat {{id, stat, value}}, for counts like gold, rations, or renown, up to 8 each, with a null value \
-                    removing one; set_quest {{quest}}; reveal {{x, y, radius}} shows the party a circle of the map they \
+                    removing one; set_quest {{quest}}; set_weather {{weather}}, one of clear, rain, storm, snow, or fog, \
+                    drawn over open ground outdoors; reveal {{x, y, radius}} shows the party a circle of the map they \
                     haven't seen, and reveal {{}} all of it, for a map, a scout's report, or a flare. Character sheets: set_sheet {{id, class?, level?, xp?, ac?, max_hp?, \
                     abilities?: {{str?, dex?, con?, int?, wis?, cha?}}}}, any of them, with class like \"Elf ranger\", level 1 to 20, \
                     and scores 1 to 30; add_condition {{id, condition}} and remove_condition {{id, condition}}, like poisoned, \

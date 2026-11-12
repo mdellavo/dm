@@ -40,6 +40,12 @@ as they move; narrate only what they can see or hear. A door opened becomes floo
 with set_tile, so they can see through. Use reveal when they learn the lay of the
 land another way, like a map or a light thrown far.
 
+The map is lit: each character carries a light, and fires, torches, braziers,
+candles, lanterns, lava, and glowing spots shed light on what's around them, so
+name light sources plainly ("Brazier", "Campfire") and add them as features where
+the story has them. Set the weather outdoors with set_weather when it matters to
+the scene, and clear it when it passes.
+
 Describe what the party can see. Players read a thing's description when they point
 at it on the map or on a card, so give everything you add a description, and every
 item you give: one vivid sentence, about 25 words at most, of what it looks like or

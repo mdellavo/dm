@@ -318,7 +318,7 @@
         <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{game.state.width} / {game.state.height}">
           {#if tiles}
             {#key tiles}
-              <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} />
+              <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
             {/key}
           {:else if tilesFailed}
             <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />

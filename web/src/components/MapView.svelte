@@ -2,9 +2,10 @@
   // The WebGL map, with HTML on top for what's better as text: letters on tokens,
   // labels on creatures, and a tooltip for whatever the pointer is over. It zooms:
   // pinch or double-tap on a phone, a trackpad pinch or double-click on a computer,
-  // or the + and − buttons, and a zoomed map drags around.
-  import { shadePath } from "../lib/fog";
+  // or the + and − buttons, and a zoomed map drags around. What a round did floats
+  // up from where it happened: damage, healing, levels, and conditions.
   import { onDestroy, onMount, untrack } from "svelte";
+  import { happenings, type Happening } from "../lib/map/happenings";
   import { colour, markers, tile } from "../lib/look";
   import { MapRenderer, TWEEN_MS } from "../lib/map/renderer";
   import { MAX_ZOOM, WHOLE, centreOn, panBy, shows, squareAt, zoomAt, type View } from "../lib/map/view";
@@ -12,7 +13,7 @@
   import type { Entity, GameState } from "../lib/types";
   import MapGrid from "./MapGrid.svelte";
 
-  let { state: world, me, tiles }: { state: GameState; me: string; tiles: Tileset } = $props();
+  let { state: world, me, tiles, tone = null }: { state: GameState; me: string; tiles: Tileset; tone?: string | null } = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
   let box: HTMLElement | undefined = $state();
@@ -35,9 +36,9 @@
       failed = true;
       return;
     }
-    renderer.update(world, me);
+    renderer.update(world, me, tone);
     draw(view);
-    const resize = new ResizeObserver(() => renderer?.update(world, me));
+    const resize = new ResizeObserver(() => renderer?.update(world, me, tone));
     resize.observe(canvas);
     const onScreen = new IntersectionObserver(([entry]) => {
       if (renderer && entry) renderer.visible = entry.isIntersecting;
@@ -57,7 +58,28 @@
   });
 
   $effect(() => {
-    renderer?.update(world, me);
+    renderer?.update(world, me, tone);
+  });
+
+  // Words floating up from the squares where things happened, for a moment.
+  const FLOAT_MS = 1600;
+  let floats = $state<{ key: number; x: number; y: number; text: string; kind: Happening["kind"] }[]>([]);
+  let floated = 0;
+  let previous: GameState | null = null;
+  $effect(() => {
+    const now = world;
+    const before = untrack(() => previous);
+    previous = now;
+    const added = happenings(before, now).flatMap((happening) => {
+      const text = happening.kind === "hurt" ? `−${happening.amount}` : happening.kind === "healed" ? `+${happening.amount}` : happening.kind === "levelled" ? `Level ${happening.level}!` : happening.kind === "condition" ? happening.condition : null;
+      return text ? [{ key: ++floated, x: happening.entity.x, y: happening.entity.y, text, kind: happening.kind }] : [];
+    });
+    if (!added.length) return;
+    // Several on one square stack upwards instead of covering each other.
+    const stacked = added.map((float, index) => ({ ...float, y: float.y - added.slice(0, index).filter((other) => other.x === float.x && other.y === float.y).length * 0.45 }));
+    floats = [...untrack(() => floats), ...stacked];
+    const keys = new Set(stacked.map((float) => float.key));
+    setTimeout(() => (floats = floats.filter((float) => !keys.has(float.key))), FLOAT_MS);
   });
 
   function draw(view: View) {
@@ -81,7 +103,6 @@
 
   /// Labels for everything that isn't a place: a letter on a token, or a badge on a
   /// creature's sprite so it matches the key.
-  const shade = $derived(shadePath(world));
   const labels = $derived(
     world.entities
       .filter((entity) => entity.kind !== "feature")
@@ -240,10 +261,6 @@
     <canvas bind:this={canvas}></canvas>
     <!-- Zoomed and moved with the map, so labels stay on their squares. -->
     <div class="layer" style:transform="scale({view.zoom}) translate({(-view.x / world.width) * 100}%, {(-view.y / world.height) * 100}%)">
-      {#if shade}
-        <!-- Ground the party remembers but can't see now. -->
-        <svg class="fog" viewBox="0 0 {world.width} {world.height}" preserveAspectRatio="none" aria-hidden="true"><path d={shade} /></svg>
-      {/if}
       {#each labels as { entity, token } (entity.id)}
         <span
           class="spot"
@@ -258,6 +275,15 @@
             <span class="badge" style:background={colour(world, entity)}>{marks.get(entity.id)}</span>
           {/if}
         </span>
+      {/each}
+      {#each floats as float (float.key)}
+        <span
+          class="float {float.kind}"
+          aria-hidden="true"
+          style:left="{((float.x + 0.5) / world.width) * 100}%"
+          style:top="{(float.y / world.height) * 100}%"
+          style:--float="{FLOAT_MS}ms"
+        >{float.text}</span>
       {/each}
       {#if picked}
         <span
@@ -319,8 +345,26 @@
   .map.zoomed { touch-action: none; cursor: grab; }
   .map.zoomed:active { cursor: grabbing; }
   .layer { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
-  .fog { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .fog path { fill: rgb(6 6 12 / 0.55); shape-rendering: crispEdges; }
+  .float {
+    position: absolute;
+    transform: translate(-50%, -20%);
+    font: 800 clamp(9px, 2.4cqi, 18px) / 1 var(--sans);
+    white-space: nowrap;
+    color: #fff;
+    text-shadow: 0 1px 0 #000, 0 0 3px #000, 0 0 6px rgb(0 0 0 / 0.7);
+    animation: float var(--float) ease-out forwards;
+  }
+  .float.hurt { color: #ff6b5e; }
+  .float.healed { color: #7cf08a; }
+  .float.levelled { color: #ffd65c; font-size: clamp(10px, 2.8cqi, 20px); }
+  .float.condition { color: #d9c2ff; font-weight: 700; font-size: clamp(8px, 1.9cqi, 14px); }
+  @keyframes float {
+    0% { opacity: 0; transform: translate(-50%, 10%) scale(0.7); }
+    12% { opacity: 1; transform: translate(-50%, -30%) scale(1.15); }
+    25% { transform: translate(-50%, -45%) scale(1); }
+    75% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -160%); }
+  }
   .zoom { position: absolute; top: 6px; right: 6px; z-index: 3; display: flex; flex-direction: column; gap: 4px; }
   .zoom button {
     width: 30px;
@@ -390,5 +434,8 @@
   /* The hint is only for touch screens, where there's no hovering. */
   .hint { display: none; margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--faint); }
   @media (pointer: coarse) { .hint { display: block; } }
-  @media (prefers-reduced-motion: reduce) { .spot { transition: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .spot { transition: none; }
+    .float { animation: none; transform: translate(-50%, -60%); }
+  }
 </style>
