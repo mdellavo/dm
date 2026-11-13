@@ -86,15 +86,17 @@ pub fn prompts(dir: Option<&Path>) -> anyhow::Result<Vec<crate::prompts::Prompt>
 /// How long a browser may keep a file before checking it again:
 /// - Vite's bundles have their content's hash in their names, so they never change:
 ///   a year.
-/// - Tilesets and audio only change with a deploy, and a stale sprite sheet or
-///   tune for a day is harmless: a day.
+/// - Audio only changes with a deploy, and a stale tune for a day is harmless: a day.
+/// - Tilesets aren't. Their list says which there are, and a manifest must match its
+///   sheets, so a browser holding last deploy's copy can't offer a new tileset or
+///   draws the wrong sprites. They're checked on every load like the page.
 /// - Everything else, the page above all, is checked on every load (cheaply, with
 ///   its ETag), so a deploy shows up straight away.
 #[cfg_attr(not(feature = "embed"), allow(dead_code))]
 fn cache_control(path: &str) -> &'static str {
     if path.starts_with("assets/") {
         "public, max-age=31536000, immutable"
-    } else if path.starts_with("tilesets/") || path.starts_with("audio/") {
+    } else if path.starts_with("audio/") {
         "public, max-age=86400"
     } else {
         "no-cache"
@@ -130,7 +132,8 @@ mod tests {
     #[test]
     fn caches_each_kind_of_file_for_as_long_as_it_can() {
         assert_eq!(cache_control("assets/index-D4pFhOFX.js"), "public, max-age=31536000, immutable");
-        assert_eq!(cache_control("tilesets/kenney-1bit/onebit.png"), "public, max-age=86400");
+        assert_eq!(cache_control("tilesets/kenney-1bit/onebit.png"), "no-cache");
+        assert_eq!(cache_control("tilesets/index.json"), "no-cache");
         assert_eq!(cache_control("audio/music/bards-tale.mp3"), "public, max-age=86400");
         assert_eq!(cache_control("index.html"), "no-cache");
     }
@@ -173,7 +176,7 @@ mod embedded_tests {
 
     #[tokio::test]
     async fn revalidates_with_etags_and_caches_by_kind() {
-        for (path, cache) in [("/", "no-cache"), ("/g/some-game", "no-cache"), ("/tilesets/kenney-tiny/manifest.json", "public, max-age=86400")] {
+        for (path, cache) in [("/", "no-cache"), ("/g/some-game", "no-cache"), ("/tilesets/kenney-tiny/manifest.json", "no-cache"), ("/audio/README.md", "public, max-age=86400")] {
             let (status, headers, length) = get(path, None).await;
             assert_eq!(status, StatusCode::OK, "{path}");
             assert!(length > 0, "{path}");
