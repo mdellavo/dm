@@ -6,7 +6,7 @@
 // sends them less, and turning the link off ends it.
 
 import { ApiError, get, post } from "./api";
-import type { ChatMessage, Draft, GameEvent, GameView, LobbyView, Pending, WatchView } from "./types";
+import type { ChatMessage, Draft, GameEvent, GameView, LobbyView, Pending, PlayedRound, WatchView } from "./types";
 
 /// Event kinds that change so much it's simplest to fetch the game again.
 const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "game_over", "join_requested", "request_decided", "watch_changed"]);
@@ -216,11 +216,21 @@ export class LiveGame {
           game.pending = [];
         }
         break;
-      case "round_played":
+      case "round_played": {
+        // The event carries the round and the world after it, so they're shown at
+        // once, in the same update that clears the round being played. Waiting for
+        // the refetch left the story without either for a moment.
+        const played: PlayedRound | undefined = event.payload.round;
+        if (game && played && !game.rounds.some((round) => round.round === played.round)) {
+          game.rounds = [...game.rounds, played];
+          if (event.payload.state) game.state = event.payload.state;
+          game.round = Math.max(game.round, played.round + 1);
+        }
         this.thinking = null;
         this.draft = null;
         this.playing = [];
         break;
+      }
       case "round_failed":
       case "paused":
         // A failed round's actions go back to waiting, and come with the refetch.
