@@ -14,7 +14,7 @@
   "sprites": {
    "src": "sprites.png",
    "columns": 16,
-   "rows": 8,
+   "rows": 9,
    "spacing": 2
   }
  },
@@ -122,22 +122,22 @@
    "over": [
     {
      "sheet": "sprites",
-     "index": 111,
+     "index": 133,
      "weight": 4
     },
     {
      "sheet": "sprites",
-     "index": 112,
+     "index": 134,
      "weight": 3
     },
     {
      "sheet": "sprites",
-     "index": 113,
+     "index": 135,
      "weight": 1
     },
     {
      "sheet": "sprites",
-     "index": 114,
+     "index": 136,
      "weight": 2
     }
    ]
@@ -185,391 +185,473 @@
    "sheet": "sprites",
    "index": 0
   },
+  "alien-brute": {
+   "sheet": "sprites",
+   "index": 1,
+   "top": 2
+  },
   "alien-flyer": {
-   "sheet": "sprites",
-   "index": 1
-  },
-  "bat": {
-   "sheet": "sprites",
-   "index": 2
-  },
-  "bear": {
    "sheet": "sprites",
    "index": 3
   },
-  "beetle": {
+  "alien-tentacled": {
    "sheet": "sprites",
-   "index": 4
+   "index": 4,
+   "top": 5
   },
-  "boar": {
-   "sheet": "sprites",
-   "index": 5
-  },
-  "bog-monster": {
+  "bat": {
    "sheet": "sprites",
    "index": 6
   },
-  "cultist": {
+  "bear": {
    "sheet": "sprites",
    "index": 7
   },
-  "cyclops": {
+  "beetle": {
    "sheet": "sprites",
    "index": 8
   },
-  "demon": {
+  "boar": {
    "sheet": "sprites",
    "index": 9
   },
-  "dragon": {
+  "bog-monster": {
    "sheet": "sprites",
    "index": 10
   },
-  "floating-eye": {
+  "cultist": {
    "sheet": "sprites",
    "index": 11
   },
-  "ghost": {
+  "cyclops": {
    "sheet": "sprites",
    "index": 12
   },
-  "giant-bee": {
+  "demon": {
    "sheet": "sprites",
    "index": 13
   },
-  "goblin": {
+  "dragon": {
    "sheet": "sprites",
    "index": 14
   },
-  "golem": {
+  "floating-eye": {
    "sheet": "sprites",
    "index": 15
   },
-  "imp": {
+  "ghost": {
    "sheet": "sprites",
    "index": 16
   },
-  "mech": {
+  "giant-bee": {
    "sheet": "sprites",
-   "index": 17,
-   "top": 18
+   "index": 17
   },
-  "minotaur": {
+  "goblin": {
+   "sheet": "sprites",
+   "index": 18
+  },
+  "golem": {
    "sheet": "sprites",
    "index": 19
   },
-  "mushroom": {
+  "imp": {
    "sheet": "sprites",
    "index": 20
   },
-  "ogre": {
+  "mech": {
    "sheet": "sprites",
-   "index": 21
+   "index": 21,
+   "top": 22
   },
-  "orc": {
-   "sheet": "sprites",
-   "index": 22
-  },
-  "rat": {
+  "minotaur": {
    "sheet": "sprites",
    "index": 23
   },
-  "robot": {
+  "mushroom": {
    "sheet": "sprites",
    "index": 24
   },
-  "scorpion": {
+  "ogre": {
    "sheet": "sprites",
    "index": 25
   },
-  "skeleton": {
+  "orc": {
    "sheet": "sprites",
    "index": 26
   },
-  "slime": {
+  "rat": {
    "sheet": "sprites",
    "index": 27
   },
-  "snake": {
+  "robot": {
    "sheet": "sprites",
    "index": 28
   },
-  "spider": {
+  "scorpion": {
    "sheet": "sprites",
    "index": 29
   },
-  "treant": {
+  "skeleton": {
    "sheet": "sprites",
    "index": 30
   },
-  "troll": {
+  "slime": {
    "sheet": "sprites",
    "index": 31
   },
-  "vampire": {
+  "snake": {
    "sheet": "sprites",
    "index": 32
   },
-  "werewolf": {
+  "spider": {
    "sheet": "sprites",
    "index": 33
   },
-  "wolf": {
+  "treant": {
    "sheet": "sprites",
    "index": 34
   },
-  "wraith": {
+  "troll": {
    "sheet": "sprites",
    "index": 35
   },
-  "yeti": {
+  "vampire": {
    "sheet": "sprites",
    "index": 36
   },
-  "zombie": {
+  "werewolf": {
    "sheet": "sprites",
    "index": 37
   },
+  "wolf": {
+   "sheet": "sprites",
+   "index": 38
+  },
+  "wraith": {
+   "sheet": "sprites",
+   "index": 39
+  },
+  "yeti": {
+   "sheet": "sprites",
+   "index": 40
+  },
+  "zombie": {
+   "sheet": "sprites",
+   "index": 41
+  },
   "astronaut": {
-   "sheet": "sprites",
-   "index": 38,
-   "top": 39
-  },
-  "builder": {
-   "sheet": "sprites",
-   "index": 40,
-   "top": 41
-  },
-  "chef": {
    "sheet": "sprites",
    "index": 42,
    "top": 43
   },
-  "civilian": {
+  "builder": {
    "sheet": "sprites",
    "index": 44,
    "top": 45
   },
+  "chef": {
+   "sheet": "sprites",
+   "index": 46,
+   "top": 47
+  },
+  "civilian": {
+   "sheet": "sprites",
+   "index": 48,
+   "top": 49
+  },
   "detective": {
    "sheet": "sprites",
-   "index": 46
+   "index": 50
   },
   "doctor": {
    "sheet": "sprites",
-   "index": 47,
-   "top": 48
+   "index": 51,
+   "top": 52
   },
   "dwarf": {
    "sheet": "sprites",
-   "index": 49
+   "index": 53
   },
   "firefighter": {
    "sheet": "sprites",
-   "index": 50,
-   "top": 51
+   "index": 54,
+   "top": 55
   },
   "guard": {
    "sheet": "sprites",
-   "index": 52,
-   "top": 53
+   "index": 56,
+   "top": 57
   },
   "knight": {
    "sheet": "sprites",
-   "index": 54
+   "index": 58
   },
   "medic": {
    "sheet": "sprites",
-   "index": 55,
-   "top": 56
+   "index": 59,
+   "top": 60
   },
   "monk": {
    "sheet": "sprites",
-   "index": 57
+   "index": 61
   },
   "officer": {
-   "sheet": "sprites",
-   "index": 58,
-   "top": 59
-  },
-  "official": {
-   "sheet": "sprites",
-   "index": 60,
-   "top": 61
-  },
-  "old-man": {
    "sheet": "sprites",
    "index": 62,
    "top": 63
   },
-  "old-woman": {
+  "official": {
    "sheet": "sprites",
-   "index": 64
+   "index": 64,
+   "top": 65
   },
-  "peasant": {
-   "sheet": "sprites",
-   "index": 65
-  },
-  "pilot": {
+  "old-man": {
    "sheet": "sprites",
    "index": 66,
    "top": 67
   },
-  "police": {
+  "old-woman": {
    "sheet": "sprites",
-   "index": 68,
-   "top": 69
+   "index": 68
   },
-  "priest": {
+  "peasant": {
+   "sheet": "sprites",
+   "index": 69
+  },
+  "pilot": {
    "sheet": "sprites",
    "index": 70,
    "top": 71
   },
+  "police": {
+   "sheet": "sprites",
+   "index": 72,
+   "top": 73
+  },
+  "priest": {
+   "sheet": "sprites",
+   "index": 74,
+   "top": 75
+  },
   "ranger": {
-   "sheet": "sprites",
-   "index": 72
-  },
-  "soldier": {
-   "sheet": "sprites",
-   "index": 73,
-   "top": 74
-  },
-  "space-marine": {
-   "sheet": "sprites",
-   "index": 75
-  },
-  "villager": {
    "sheet": "sprites",
    "index": 76
   },
-  "wizard": {
+  "soldier": {
    "sheet": "sprites",
-   "index": 77
+   "index": 77,
+   "top": 78
   },
-  "woman": {
-   "sheet": "sprites",
-   "index": 78
-  },
-  "axe": {
+  "space-marine": {
    "sheet": "sprites",
    "index": 79
   },
-  "bomb": {
+  "trooper": {
    "sheet": "sprites",
    "index": 80
   },
-  "bottle": {
+  "villager": {
    "sheet": "sprites",
    "index": 81
   },
-  "bow": {
+  "wizard": {
    "sheet": "sprites",
    "index": 82
   },
-  "bucket": {
+  "woman": {
    "sheet": "sprites",
    "index": 83
   },
-  "chest": {
+  "ammo": {
    "sheet": "sprites",
    "index": 84
   },
-  "coin": {
+  "armor-vest": {
    "sheet": "sprites",
    "index": 85
   },
-  "dagger": {
+  "axe": {
    "sheet": "sprites",
    "index": 86
   },
-  "hammer": {
+  "baton": {
    "sheet": "sprites",
    "index": 87
   },
-  "key": {
+  "blaster": {
    "sheet": "sprites",
    "index": 88
   },
-  "mana-potion": {
+  "bomb": {
    "sheet": "sprites",
    "index": 89
   },
-  "mimic": {
+  "bottle": {
    "sheet": "sprites",
    "index": 90
   },
-  "potion": {
+  "bow": {
    "sheet": "sprites",
    "index": 91
   },
-  "shield": {
+  "briefcase": {
    "sheet": "sprites",
    "index": 92
   },
-  "spear": {
+  "bucket": {
    "sheet": "sprites",
    "index": 93
   },
-  "sword": {
+  "chest": {
    "sheet": "sprites",
    "index": 94
   },
-  "wand": {
+  "coin": {
    "sheet": "sprites",
    "index": 95
   },
-  "altar": {
+  "crowbar": {
    "sheet": "sprites",
    "index": 96
   },
-  "anvil": {
+  "dagger": {
    "sheet": "sprites",
    "index": 97
   },
-  "bookshelf": {
+  "grenade": {
    "sheet": "sprites",
    "index": 98
   },
-  "computer": {
+  "hammer": {
    "sheet": "sprites",
-   "index": 99,
-   "top": 100
+   "index": 99
   },
-  "cryo-pod": {
+  "helmet": {
    "sheet": "sprites",
-   "index": 101,
-   "top": 102
+   "index": 100
   },
-  "crystal": {
+  "katana": {
+   "sheet": "sprites",
+   "index": 101
+  },
+  "key": {
+   "sheet": "sprites",
+   "index": 102
+  },
+  "mana-potion": {
    "sheet": "sprites",
    "index": 103
   },
-  "grave": {
+  "mimic": {
    "sheet": "sprites",
    "index": 104
   },
-  "gravestone": {
+  "pistol": {
    "sheet": "sprites",
    "index": 105
   },
-  "server": {
+  "potion": {
    "sheet": "sprites",
    "index": 106
   },
-  "sign": {
+  "rifle": {
    "sheet": "sprites",
    "index": 107
   },
-  "table": {
+  "rocket-launcher": {
    "sheet": "sprites",
    "index": 108
   },
-  "terminal": {
+  "shield": {
    "sheet": "sprites",
    "index": 109
   },
-  "well": {
+  "shotgun": {
    "sheet": "sprites",
    "index": 110
+  },
+  "smg": {
+   "sheet": "sprites",
+   "index": 111
+  },
+  "sniper-rifle": {
+   "sheet": "sprites",
+   "index": 112
+  },
+  "spear": {
+   "sheet": "sprites",
+   "index": 113
+  },
+  "stimpack": {
+   "sheet": "sprites",
+   "index": 114
+  },
+  "sword": {
+   "sheet": "sprites",
+   "index": 115
+  },
+  "wand": {
+   "sheet": "sprites",
+   "index": 116
+  },
+  "wrench": {
+   "sheet": "sprites",
+   "index": 117
+  },
+  "altar": {
+   "sheet": "sprites",
+   "index": 118
+  },
+  "anvil": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "bookshelf": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "computer": {
+   "sheet": "sprites",
+   "index": 121,
+   "top": 122
+  },
+  "cryo-pod": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "crystal": {
+   "sheet": "sprites",
+   "index": 125
+  },
+  "grave": {
+   "sheet": "sprites",
+   "index": 126
+  },
+  "gravestone": {
+   "sheet": "sprites",
+   "index": 127
+  },
+  "server": {
+   "sheet": "sprites",
+   "index": 128
+  },
+  "sign": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "table": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "terminal": {
+   "sheet": "sprites",
+   "index": 131
+  },
+  "well": {
+   "sheet": "sprites",
+   "index": 132
   }
  },
  "solid": {

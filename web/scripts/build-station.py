@@ -4,10 +4,14 @@
 #
 #   python3 web/scripts/build-station.py <repo> <downloads>
 #
-# <downloads> holds three CC0 packs from OpenGameArt:
+# <downloads> holds these CC0 packs from OpenGameArt:
 #   sbs/        "Top Down Dungeon Pack" by Screaming Brain Studios, unzipped
 #   ansimuz/    "Sideview Sci-Fi - Patreon Collection" by ansimuz, unzipped
 #   background6.png   "NPC Characters (20)" by Chasersgaming
+#   knekko/     the nine sheets of "Futuristic Guns, Weapons and Items" by knekko
+#   races/      alonian_race.png and alteirian_race.png from "Two alien races"
+#               by Reemax (after surt), unzipped
+#   M484SpaceSoldier.png   "Space Soldier" by Master484
 #
 # Looks it has no art of its own for (dragons, goblins, swords...) are copied from
 # the stone-soup-iso sprites, and water, stairs and trees from its sheets, so the
@@ -20,6 +24,9 @@ SOUP = f"{REPO}/web/public/tilesets/stone-soup-iso"
 SBS = f"{DL}/sbs/Tiles"
 ANS = f"{DL}/ansimuz/Sideview Sci-Fi - Patreon Collection"
 NPCS = f"{DL}/background6.png"
+GUNS = f"{DL}/knekko"
+RACES = f"{DL}/races"
+TROOPER = f"{DL}/M484SpaceSoldier.png"
 WORK = tempfile.mkdtemp()
 SPACING = 2
 SIZE = 32
@@ -78,9 +85,27 @@ def fit(src, tall=False, crop=None, scale=None):
     return bottom, top
 
 
+def item(sheet, box, turn=False):
+    """One of knekko's items, cut from its sheet by its box and fitted to a cell.
+    Long ones (rifles, blades) are drawn 64 to 128 pixels long, so they're `turn`ed
+    corner to corner first, or they'd shrink to a line."""
+    if not turn:
+        return fit(f"{GUNS}/{sheet}.png", crop=box)
+    path = tmp()
+    magick(f"{GUNS}/{sheet}.png", "-crop", box, "+repage", "-background", "none", "-rotate", "-45", path)
+    return fit(path)
+
+
 def person(column, row):
     """One of Chasersgaming's people (96x96 cells, five to a row), at 40%."""
     return fit(NPCS, tall=True, crop=f"96x96+{column * 96}+{row * 96}", scale=40)
+
+
+def cleared(src, box):
+    """A box of a sheet drawn on solid black, with the black made clear."""
+    path = tmp()
+    magick(src, "-crop", box, "+repage", "-fuzz", "1%", "-transparent", "#000000", path)
+    return path
 
 
 def sheet(name, tiles, columns):
@@ -142,6 +167,29 @@ sprites = {
     "priest": person(0, 3),
     "officer": person(1, 3),
     "soldier": person(2, 3),
+    # Two painted aliens, from Reemax's races (after surt), two cells high.
+    "alien-brute": fit(f"{RACES}/alonian_race.png", tall=True),
+    "alien-tentacled": fit(f"{RACES}/alteirian_race.png", tall=True),
+    # Master484's armoured soldier, in its green colours, on a black background.
+    "trooper": fit(cleared(TROOPER, "50x50+8+400")),
+    # Weapons and gear, from knekko.
+    "pistol": item("pistols", "34x28+2+35"),
+    "blaster": item("pistols", "34x29+38+1"),
+    "rifle": item("military", "98x32+3+34", turn=True),
+    "rocket-launcher": item("military", "87x26+105+37", turn=True),
+    "smg": item("machine_guns", "66x34+136+3"),
+    "sniper-rifle": item("sniper_0", "128x27+1+1", turn=True),
+    "shotgun": item("shotguns_3", "98x28+2+4", turn=True),
+    "armor-vest": item("armor_1", "32x41+71+5"),
+    "helmet": item("armor_1", "28x25+108+56"),
+    "grenade": item("misc_3", "19x23+2+6"),
+    "ammo": item("misc_3", "23x28+28+2"),
+    "briefcase": item("misc_3", "32x25+60+37"),
+    "stimpack": item("misc_3", "18x25+98+6"),
+    "crowbar": item("melee_0", "66x20+70+31", turn=True),
+    "wrench": item("melee_0", "15x54+19+9"),
+    "katana": item("melee_0", "97x12+69+10", turn=True),
+    "baton": item("melee_0", "66x8+70+73", turn=True),
     # Places, from ansimuz's cyberpunk props.
     "cryo-pod": fit(f"{ANS}/Environments/cyberpunk-detective-prop-files/PNG/cryo-pod.png", tall=True),
     "computer": fit(f"{ANS}/Environments/cyberpunk-detective-prop-files/PNG/big-computer.png", tall=True),

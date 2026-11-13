@@ -173,9 +173,17 @@
    "sheet": "dungeon",
    "index": 122
   },
+  "alien-brute": {
+   "sheet": "creatures",
+   "index": 125
+  },
   "alien-flyer": {
    "sheet": "creatures",
    "index": 140
+  },
+  "alien-tentacled": {
+   "sheet": "creatures",
+   "index": 120
   },
   "bat": {
    "sheet": "dungeon",
@@ -409,6 +417,10 @@
    "sheet": "dungeon",
    "index": 96
   },
+  "trooper": {
+   "sheet": "dungeon",
+   "index": 96
+  },
   "villager": {
    "sheet": "dungeon",
    "index": 85
@@ -421,9 +433,25 @@
    "sheet": "dungeon",
    "index": 99
   },
+  "ammo": {
+   "sheet": "roguelike",
+   "index": 615
+  },
+  "armor-vest": {
+   "sheet": "dungeon",
+   "index": 102
+  },
   "axe": {
    "sheet": "dungeon",
    "index": 118
+  },
+  "baton": {
+   "sheet": "dungeon",
+   "index": 117
+  },
+  "blaster": {
+   "sheet": "dungeon",
+   "index": 129
   },
   "bomb": {
    "sheet": "town",
@@ -437,6 +465,10 @@
    "sheet": "town",
    "index": 118
   },
+  "briefcase": {
+   "sheet": "roguelike",
+   "index": 550
+  },
   "bucket": {
    "sheet": "roguelike",
    "index": 25
@@ -449,13 +481,29 @@
    "sheet": "roguelike",
    "index": 615
   },
+  "crowbar": {
+   "sheet": "dungeon",
+   "index": 117
+  },
   "dagger": {
    "sheet": "dungeon",
    "index": 103
   },
+  "grenade": {
+   "sheet": "town",
+   "index": 105
+  },
   "hammer": {
    "sheet": "dungeon",
    "index": 117
+  },
+  "helmet": {
+   "sheet": "dungeon",
+   "index": 102
+  },
+  "katana": {
+   "sheet": "dungeon",
+   "index": 104
   },
   "key": {
    "sheet": "town",
@@ -469,17 +517,45 @@
    "sheet": "dungeon",
    "index": 92
   },
+  "pistol": {
+   "sheet": "dungeon",
+   "index": 129
+  },
   "potion": {
    "sheet": "roguelike",
    "index": 682
+  },
+  "rifle": {
+   "sheet": "town",
+   "index": 118
+  },
+  "rocket-launcher": {
+   "sheet": "town",
+   "index": 118
   },
   "shield": {
    "sheet": "dungeon",
    "index": 102
   },
+  "shotgun": {
+   "sheet": "town",
+   "index": 118
+  },
+  "smg": {
+   "sheet": "town",
+   "index": 118
+  },
+  "sniper-rifle": {
+   "sheet": "town",
+   "index": 118
+  },
   "spear": {
    "sheet": "dungeon",
    "index": 131
+  },
+  "stimpack": {
+   "sheet": "roguelike",
+   "index": 682
   },
   "sword": {
    "sheet": "dungeon",
@@ -488,6 +564,10 @@
   "wand": {
    "sheet": "dungeon",
    "index": 129
+  },
+  "wrench": {
+   "sheet": "dungeon",
+   "index": 117
   },
   "altar": {
    "sheet": "roguelike",

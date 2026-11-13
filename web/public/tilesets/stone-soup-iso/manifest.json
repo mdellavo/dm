@@ -277,9 +277,17 @@
    "sheet": "sprites",
    "index": 24
   },
+  "alien-brute": {
+   "sheet": "sprites",
+   "index": 26
+  },
   "alien-flyer": {
    "sheet": "sprites",
    "index": 11
+  },
+  "alien-tentacled": {
+   "sheet": "sprites",
+   "index": 9
   },
   "bat": {
    "sheet": "sprites",
@@ -513,6 +521,10 @@
    "sheet": "sprites",
    "index": 33
   },
+  "trooper": {
+   "sheet": "sprites",
+   "index": 33
+  },
   "villager": {
    "sheet": "sprites",
    "index": 38
@@ -525,9 +537,25 @@
    "sheet": "sprites",
    "index": 41
   },
+  "ammo": {
+   "sheet": "sprites",
+   "index": 48
+  },
+  "armor-vest": {
+   "sheet": "sprites",
+   "index": 55
+  },
   "axe": {
    "sheet": "sprites",
    "index": 42
+  },
+  "baton": {
+   "sheet": "sprites",
+   "index": 50
+  },
+  "blaster": {
+   "sheet": "sprites",
+   "index": 58
   },
   "bomb": {
    "sheet": "sprites",
@@ -541,6 +569,10 @@
    "sheet": "sprites",
    "index": 45
   },
+  "briefcase": {
+   "sheet": "sprites",
+   "index": 47
+  },
   "bucket": {
    "sheet": "sprites",
    "index": 46
@@ -553,13 +585,29 @@
    "sheet": "sprites",
    "index": 48
   },
+  "crowbar": {
+   "sheet": "sprites",
+   "index": 50
+  },
   "dagger": {
    "sheet": "sprites",
    "index": 49
   },
+  "grenade": {
+   "sheet": "sprites",
+   "index": 43
+  },
   "hammer": {
    "sheet": "sprites",
    "index": 50
+  },
+  "helmet": {
+   "sheet": "sprites",
+   "index": 55
+  },
+  "katana": {
+   "sheet": "sprites",
+   "index": 57
   },
   "key": {
    "sheet": "sprites",
@@ -573,17 +621,45 @@
    "sheet": "sprites",
    "index": 53
   },
+  "pistol": {
+   "sheet": "sprites",
+   "index": 58
+  },
   "potion": {
    "sheet": "sprites",
    "index": 54
+  },
+  "rifle": {
+   "sheet": "sprites",
+   "index": 45
+  },
+  "rocket-launcher": {
+   "sheet": "sprites",
+   "index": 45
   },
   "shield": {
    "sheet": "sprites",
    "index": 55
   },
+  "shotgun": {
+   "sheet": "sprites",
+   "index": 45
+  },
+  "smg": {
+   "sheet": "sprites",
+   "index": 45
+  },
+  "sniper-rifle": {
+   "sheet": "sprites",
+   "index": 45
+  },
   "spear": {
    "sheet": "sprites",
    "index": 56
+  },
+  "stimpack": {
+   "sheet": "sprites",
+   "index": 54
   },
   "sword": {
    "sheet": "sprites",
@@ -592,6 +668,10 @@
   "wand": {
    "sheet": "sprites",
    "index": 58
+  },
+  "wrench": {
+   "sheet": "sprites",
+   "index": 50
   },
   "altar": {
    "sheet": "sprites",
