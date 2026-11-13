@@ -182,6 +182,8 @@ const GREY = 1;
 const UNLIT = 2;
 /// What blocks light and casts shade: walls (and doors, which sit in them).
 const WALLS = new Set(["#", "+"]);
+/// How much a tree or wall in front of a creature fades: to 35% at most.
+const SEE_THROUGH = 0.65;
 /// How long a hit flashes and shakes, and newly seen ground takes to fade in.
 const HIT_MS = 420;
 const REVEAL_MS = 700;
@@ -483,7 +485,8 @@ export class MapRenderer {
       return { w: (w / this.tileset.size) * scale, h: (h / this.tileset.size) * scale };
     };
     // Isometric: what stands up is drawn back to front, once the ground is down.
-    const standing: { depth: number; draw: () => void }[] = [];
+    // Trees and walls (`hides`) fade where they stand in front of the living.
+    const standing: { depth: number; draw: (alpha: number) => void; box?: Box; hides?: boolean; living?: boolean }[] = [];
 
     // The ground, then what stands on it, like trees.
     const overs: [number, number, TileRef][] = [];
@@ -508,13 +511,13 @@ export class MapRenderer {
           const size = sizeOf(block);
           // Its foot fills the square's diamond; the rest rises above it.
           const box = { x: square.x + (square.w - size.w) / 2, y: square.y + square.h - size.h, w: size.w, h: size.h };
-          standing.push({ depth: x + y, draw: () => pushBox(box, EFFECT.sprite, { tile: block, ground: [x + 0.5, y + 0.5, MODE.block] }) });
+          standing.push({ depth: x + y, box, hides: true, draw: (alpha) => pushBox(box, EFFECT.sprite, { tile: block, alpha, ground: [x + 0.5, y + 0.5, MODE.block] }) });
         }
         if (ground.over) {
           const over = ground.over;
           const size = sizeOf(over);
           const box = drawing.standing(x, y, size.w, size.h);
-          standing.push({ depth: x + y, draw: () => pushBox(box, EFFECT.sprite, { tile: over, ground: [x + 0.5, y + 0.5, MODE.standing] }) });
+          standing.push({ depth: x + y, box, hides: true, draw: (alpha) => pushBox(box, EFFECT.sprite, { tile: over, alpha, ground: [x + 0.5, y + 0.5, MODE.standing] }) });
         }
       }
     }
@@ -590,6 +593,8 @@ export class MapRenderer {
       standing.push({
         // In front of what else stands on its square, like a door; the living in front of things.
         depth: at.x + at.y + 0.01 + rank(entity) * 0.001,
+        box: look?.top !== undefined ? { ...box, y: box.y - box.h, h: box.h * 2 } : box,
+        living: living && alpha > 0,
         draw: () => {
           if (look) {
             if (look.top !== undefined) pushBox({ ...box, y: box.y - box.h }, EFFECT.sprite, { tile: look, index: look.top, alpha, grey: down, colour: flash, ground: upright });
@@ -601,7 +606,8 @@ export class MapRenderer {
       });
     }
     standing.sort((a, b) => a.depth - b.depth);
-    for (const thing of standing) thing.draw();
+    const behind = standing.filter((thing) => thing.living);
+    for (const thing of standing) thing.draw(thing.hides && thing.box ? seeThrough(thing.box, thing.depth, behind) : 1);
 
     // Ground just come into sight, fading in from the dark.
     if (!iso) this.#reveal(state, now, (x, y, alpha) => push(x, y, 1, 1, EFFECT.dark, { alpha, unlit: true }));
@@ -730,6 +736,21 @@ function rank(entity: Entity): number {
 function rgb(hex: string): number[] {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+/// How solid a tree or wall is drawn: faded by how much of the most hidden creature
+/// behind it it covers, so a character walking behind one shows through, and the
+/// fade comes and goes as they move.
+function seeThrough(box: Box, depth: number, living: { depth: number; box?: Box }[]): number {
+  let covered = 0;
+  for (const creature of living) {
+    if (creature.depth >= depth || !creature.box) continue;
+    const c = creature.box;
+    const w = Math.min(box.x + box.w, c.x + c.w) - Math.max(box.x, c.x);
+    const h = Math.min(box.y + box.h, c.y + c.h) - Math.max(box.y, c.y);
+    if (w > 0 && h > 0) covered = Math.max(covered, (w * h) / (c.w * c.h));
+  }
+  return 1 - SEE_THROUGH * Math.min(1, covered / 0.25);
 }
 
 function rgba(hex: string, alpha: number): number[] {
