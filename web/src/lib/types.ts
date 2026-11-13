@@ -263,6 +263,8 @@ export interface Prompt {
   id: string;
   title: string;
   blurb: string;
+  /// The kind of story, like "fantasy" or "sci-fi".
+  genre: string | null;
   tone: string;
   tileset: string | null;
   party: string | null;

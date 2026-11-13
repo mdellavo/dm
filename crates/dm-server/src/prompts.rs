@@ -5,6 +5,7 @@
 //! ---
 //! title: The Lighthouse
 //! blurb: The keeper has gone silent, and the lamp is dark.
+//! genre: horror
 //! tone: eerie
 //! tileset: kenney-1bit
 //! party: 2-4
@@ -23,6 +24,9 @@ pub struct Prompt {
     pub id: String,
     pub title: String,
     pub blurb: String,
+    /// The kind of story, like "fantasy", "sci-fi" or "present day", for picking
+    /// from the library by.
+    pub genre: Option<String>,
     pub tone: String,
     /// The tileset it looks best with, offered as the game's default.
     pub tileset: Option<String>,
@@ -30,6 +34,9 @@ pub struct Prompt {
     pub party: Option<String>,
     pub premise: String,
 }
+
+/// The library's genres, in the order it's listed in.
+pub const GENRES: &[&str] = &["fantasy", "horror", "sci-fi", "present day", "history", "other worlds"];
 
 /// The tones the web app has music for, with words in a premise that suggest each.
 /// Checked in order, so the darker tones win a premise with words from several.
@@ -76,10 +83,12 @@ pub fn load(dir: &Path) -> Result<Vec<Prompt>> {
     from_files(files)
 }
 
-/// Prompts from (ID, file text) pairs, by title.
+/// Prompts from (ID, file text) pairs, by genre (in `GENRES` order, others last) and
+/// then title.
 pub fn from_files(files: Vec<(String, String)>) -> Result<Vec<Prompt>> {
     let mut prompts = files.iter().map(|(id, text)| parse(id, text).with_context(|| format!("the prompt {id}.md is broken"))).collect::<Result<Vec<_>>>()?;
-    prompts.sort_by(|a, b| a.title.cmp(&b.title));
+    let rank = |prompt: &Prompt| prompt.genre.as_deref().and_then(|genre| GENRES.iter().position(|known| *known == genre)).unwrap_or(GENRES.len());
+    prompts.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.title.cmp(&b.title)));
     Ok(prompts)
 }
 
@@ -100,6 +109,7 @@ fn parse(id: &str, text: &str) -> Result<Prompt> {
         id: id.to_string(),
         title: field("title").context("it has no title")?,
         blurb: field("blurb").context("it has no blurb")?,
+        genre: field("genre"),
         tone: field("tone").unwrap_or_default(),
         tileset: field("tileset"),
         party: field("party"),
@@ -146,7 +156,11 @@ mod tests {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let prompts = load(&Path::new(root).join("prompts")).unwrap();
         assert!(prompts.len() >= 6, "{} prompts", prompts.len());
+        let tones: Vec<&str> = TONE_WORDS.iter().map(|(tone, _)| *tone).chain(["adventure"]).collect();
         for prompt in &prompts {
+            let genre = prompt.genre.as_deref().unwrap_or_default();
+            assert!(GENRES.contains(&genre), "{} has the genre {genre:?}, which the library doesn't list", prompt.id);
+            assert!(tones.contains(&prompt.tone.as_str()), "{} has the tone {:?}, which has no music", prompt.id, prompt.tone);
             if let Some(tileset) = &prompt.tileset {
                 let manifest = Path::new(root).join("web/public/tilesets").join(tileset).join("manifest.json");
                 assert!(manifest.exists(), "{} wants a tileset called {tileset}, which there isn't", prompt.id);

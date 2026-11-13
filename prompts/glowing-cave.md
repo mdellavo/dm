@@ -1,6 +1,7 @@
 ---
 title: The Light in the Woods
 blurb: Villagers say a cold light glows from a cave at night. Nobody who went to look has come back.
+genre: fantasy
 tone: mystery
 tileset: stone-soup-iso
 party: 1-4

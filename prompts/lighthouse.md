@@ -1,6 +1,7 @@
 ---
 title: Gullrock Light
 blurb: The keeper of a storm-battered lighthouse has gone silent, and the lamp has been dark for three nights.
+genre: horror
 tone: eerie
 tileset: stone-soup-iso
 party: 2-4

@@ -1,6 +1,7 @@
 ---
 title: Off the Chart
 blurb: Your ship ran aground on an island that isn't on any map. Find water, find the crew, find a way off.
+genre: fantasy
 tone: survival
 tileset: stone-soup-iso
 party: 2-6

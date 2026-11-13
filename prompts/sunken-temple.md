@@ -1,6 +1,7 @@
 ---
 title: The Sunken Temple
 blurb: The drought has dropped the lake, and the drowned temple at its heart has surfaced for the first time in a century.
+genre: fantasy
 tone: dungeon crawl
 tileset: stone-soup-iso
 party: 2-5

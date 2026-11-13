@@ -13,6 +13,11 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let details: HTMLElement | undefined = $state();
+  /// The genre the library is showing, or all of them.
+  let genre = $state<string | null>(null);
+  // In the server's order, which lists the library by genre.
+  const genres = $derived([...new Set(prompts.map((prompt) => prompt.genre).filter((genre): genre is string => !!genre))]);
+  const shown = $derived(genre ? prompts.filter((prompt) => prompt.genre === genre) : prompts);
 
   onMount(async () => {
     try {
@@ -54,11 +59,20 @@
     {#if prompts.length}
       <section>
         <h2>Pick a beginning</h2>
+        {#if genres.length > 1}
+          <div class="genres" role="group" aria-label="Kind of story">
+            <button type="button" class="genre" aria-pressed={genre === null} onclick={() => (genre = null)}>All</button>
+            {#each genres as each (each)}
+              <button type="button" class="genre" aria-pressed={genre === each} onclick={() => (genre = each)}>{each}</button>
+            {/each}
+          </div>
+        {/if}
         <div class="library">
-          {#each prompts as prompt (prompt.id)}
+          {#each shown as prompt (prompt.id)}
             <button type="button" class="prompt card" class:chosen={picked?.id === prompt.id} aria-pressed={picked?.id === prompt.id} onclick={() => pick(prompt)}>
               <span class="row tags">
-                {#if prompt.tone}<span class="tag">{prompt.tone}</span>{/if}
+                {#if prompt.genre && !genre}<span class="tag">{prompt.genre}</span>{/if}
+                {#if prompt.tone && prompt.tone !== prompt.genre}<span class="tag">{prompt.tone}</span>{/if}
                 {#if prompt.party}<span class="faint">{prompt.party} players</span>{/if}
               </span>
               <strong class="title">{prompt.title}</strong>
@@ -89,6 +103,13 @@
 <style>
   .new { max-width: 900px; }
   h2 { font-size: 1.1rem; }
+  .genres { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
+  .genre {
+    min-height: 0; padding: 0.3em 0.8em; border-radius: 99px; font: inherit; font-size: 0.85rem;
+    background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+  }
+  .genre::first-letter { text-transform: uppercase; }
+  .genre[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); }
   .library { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
   .prompt { text-align: left; display: flex; flex-direction: column; gap: 0.35rem; padding: 1rem; font: inherit; color: inherit; background: var(--surface); }
   .prompt:hover { border-color: var(--muted); }

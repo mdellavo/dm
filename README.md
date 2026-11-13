@@ -370,15 +370,22 @@ Each file in `prompts/` is one beginning:
 ---
 title: Gullrock Light
 blurb: The keeper of a storm-battered lighthouse has gone silent.
+genre: horror
 tone: eerie
-tileset: kenney-1bit
+tileset: stone-soup-iso
 party: 2-4
 ---
 A lighthouse keeper has gone silent on a storm-wracked island...
 ```
 
-The file name is the ID. `cargo test -p dm-server` checks that they all load and name
-tilesets that exist.
+The file name is the ID.
+- `genre` is one of `GENRES` in `crates/dm-server/src/prompts.rs` (fantasy, horror,
+  sci-fi, present day, history, other worlds). The library is listed and filtered
+  by it.
+- `tone` picks the music, so it must be one the web app has a track for.
+
+`cargo test -p dm-server` checks that they all load, use a known genre and tone,
+and name tilesets that exist.
 
 ## Configuration
 

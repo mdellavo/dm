@@ -1,6 +1,7 @@
 ---
 title: The Baron's Feast
 blurb: Someone means to poison the baron tonight. You have until the last course to find out who.
+genre: fantasy
 tone: intrigue
 tileset: stone-soup-iso
 party: 2-5

@@ -1,6 +1,7 @@
 ---
 title: The Goblin Market
 blurb: A market that appears once a year under the old bridge sells anything. Prices are not always paid in coin.
+genre: fantasy
 tone: whimsical
 tileset: stone-soup-iso
 party: 1-4

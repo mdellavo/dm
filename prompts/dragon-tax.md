@@ -1,6 +1,7 @@
 ---
 title: The Dragon's Tax Collectors
 blurb: The local dragon has hired you to collect its taxes. The villagers would rather you didn't.
+genre: fantasy
 tone: comedy
 tileset: stone-soup-iso
 party: 2-6
