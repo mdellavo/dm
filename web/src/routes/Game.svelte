@@ -320,7 +320,13 @@
     <div class="layout view-{panel}">
       <section class="world">
         <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{drawn.width} / {drawn.height}">
-          {#if tiles}
+          {#if game.rounds.length === 0}
+            <!-- Until the opening is played, the world is only the server's blank
+                 starting field, so the map waits for the DM's. -->
+            <div class="map-loading map-waiting" style:aspect-ratio="{drawn.width} / {drawn.height}">
+              <p>{game.status === "lobby" ? "The map appears when the story begins." : "The DM is setting the scene…"}</p>
+            </div>
+          {:else if tiles}
             {#key tiles}
               {#if tiles.solid && mapMode.three}
                 <!-- three.js loads only for those who pick 3D. -->
@@ -340,7 +346,7 @@
           {:else}
             <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
           {/if}
-          <MapKey state={game.state} {tiles} />
+          {#if game.rounds.length > 0}<MapKey state={game.state} {tiles} />{/if}
           <div class="map-tools">
             {#if canFullscreen}
               <button class="quiet" onclick={toggleFullscreen}>{fullscreen ? "Exit full screen" : "⛶ Full screen"}</button>
@@ -470,6 +476,8 @@
   .play { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
   .over { text-align: center; }
   .map-loading { width: 100%; border-radius: 6px; background: #0e0e10; }
+  .map-waiting { display: grid; place-items: center; padding: 1rem; text-align: center; }
+  .map-waiting p { margin: 0; color: var(--muted); font-family: var(--serif); font-size: 1.05rem; }
   .map-tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; margin: 0.75rem 0 0; flex-wrap: wrap; }
   .map-tools > button { font-size: 0.8rem; margin-right: auto; padding-left: 0; }
   .tileset-choice { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8rem; }
