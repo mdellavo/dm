@@ -182,7 +182,7 @@ const GREY = 1;
 const UNLIT = 2;
 /// What blocks light and casts shade: walls (and doors, which sit in them).
 const WALLS = new Set(["#", "+"]);
-/// How much a tree or wall in front of a creature fades: to 35% at most.
+/// How much a tree or wall in front of something on the map fades: to 35% at most.
 const SEE_THROUGH = 0.65;
 /// How long a hit flashes and shakes, and newly seen ground takes to fade in.
 const HIT_MS = 420;
@@ -485,8 +485,11 @@ export class MapRenderer {
       return { w: (w / this.tileset.size) * scale, h: (h / this.tileset.size) * scale };
     };
     // Isometric: what stands up is drawn back to front, once the ground is down.
-    // Trees and walls (`hides`) fade where they stand in front of the living.
-    const standing: { depth: number; draw: (alpha: number) => void; box?: Box; hides?: boolean; living?: boolean }[] = [];
+    // Trees and walls (`hides`) fade where they stand in front of what's on the map
+    // (`seen`): creatures, items, and places with a picture.
+    const standing: { depth: number; draw: (alpha: number) => void; box?: Box; hides?: boolean; seen?: boolean }[] = [];
+    // Places drawn as a mark on the ground, which a tree in front can hide as well.
+    const marks: { depth: number; box: Box }[] = [];
 
     // The ground, then what stands on it, like trees.
     const overs: [number, number, TileRef][] = [];
@@ -582,7 +585,9 @@ export class MapRenderer {
       if (entity.id === this.#me && !down) pushBox(floor, EFFECT.me, { alpha, unlit: true, ground: lying });
       // A place without a picture is a mark on the ground, under whoever stands there.
       if (!look && entity.kind === "feature") {
-        pushBox({ x: floor.x + floor.w * 0.15, y: floor.y + floor.h * 0.15, w: floor.w * 0.7, h: floor.h * 0.7 }, token, { alpha, colour: tokenColour, ground: lying });
+        const mark = { x: floor.x + floor.w * 0.15, y: floor.y + floor.h * 0.15, w: floor.w * 0.7, h: floor.h * 0.7 };
+        pushBox(mark, token, { alpha, colour: tokenColour, ground: lying });
+        if (alpha > 0) marks.push({ depth: at.x + at.y + 0.01, box: mark });
         continue;
       }
       const size = look ? sizeOf(look) : { w: SPRITE, h: SPRITE };
@@ -594,7 +599,7 @@ export class MapRenderer {
         // In front of what else stands on its square, like a door; the living in front of things.
         depth: at.x + at.y + 0.01 + rank(entity) * 0.001,
         box: look?.top !== undefined ? { ...box, y: box.y - box.h, h: box.h * 2 } : box,
-        living: living && alpha > 0,
+        seen: alpha > 0,
         draw: () => {
           if (look) {
             if (look.top !== undefined) pushBox({ ...box, y: box.y - box.h }, EFFECT.sprite, { tile: look, index: look.top, alpha, grey: down, colour: flash, ground: upright });
@@ -606,7 +611,7 @@ export class MapRenderer {
       });
     }
     standing.sort((a, b) => a.depth - b.depth);
-    const behind = standing.filter((thing) => thing.living);
+    const behind = [...standing.filter((thing) => thing.seen), ...marks];
     for (const thing of standing) thing.draw(thing.hides && thing.box ? seeThrough(thing.box, thing.depth, behind) : 1);
 
     // Ground just come into sight, fading in from the dark.
@@ -738,14 +743,14 @@ function rgb(hex: string): number[] {
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
-/// How solid a tree or wall is drawn: faded by how much of the most hidden creature
-/// behind it it covers, so a character walking behind one shows through, and the
+/// How solid a tree or wall is drawn: faded by how much of the most hidden thing
+/// behind it it covers (a creature, an item, a place), so it shows through, and the
 /// fade comes and goes as they move.
-function seeThrough(box: Box, depth: number, living: { depth: number; box?: Box }[]): number {
+function seeThrough(box: Box, depth: number, behind: { depth: number; box?: Box }[]): number {
   let covered = 0;
-  for (const creature of living) {
-    if (creature.depth >= depth || !creature.box) continue;
-    const c = creature.box;
+  for (const thing of behind) {
+    if (thing.depth >= depth || !thing.box) continue;
+    const c = thing.box;
     const w = Math.min(box.x + box.w, c.x + c.w) - Math.max(box.x, c.x);
     const h = Math.min(box.y + box.h, c.y + c.h) - Math.max(box.y, c.y);
     if (w > 0 && h > 0) covered = Math.max(covered, (w * h) / (c.w * c.h));

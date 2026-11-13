@@ -66,8 +66,9 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     - Ground is drawn first. Then walls (`block`, or `half` where a full block would
       hide the ground behind it), trees and creatures stand up, drawn back to front
       by `x + y`. Shadows, rings and places without a picture lie on the ground.
-    - A tree or wall in front of a creature fades (`seeThrough`), down to 35%, by
-      how much of the creature's sprite it covers, so nobody is lost behind one.
+    - A tree or wall in front of anything on the map (creatures, items, places,
+      even those drawn as a mark on the ground) fades (`seeThrough`), down to
+      35%, by how much of it it covers, so nothing is lost behind one.
     - Each quad says which square it's on and how (`MODE`), so the light map
       still works: ground by its own point, things standing by their square, each
       face of a block by the square it faces.
