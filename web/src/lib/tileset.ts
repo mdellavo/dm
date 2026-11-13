@@ -94,7 +94,9 @@ export class Tileset {
 
   static async load(id: string): Promise<Tileset> {
     const base = `/tilesets/${id}/`;
-    const response = await fetch(`${base}manifest.json`);
+    // Always asked of the server (cheaply, with the ETag): a browser may still
+    // hold a copy from before tilesets stopped being cached for a day.
+    const response = await fetch(`${base}manifest.json`, { cache: "no-cache" });
     if (!response.ok) throw new Error(`There's no tileset called ${id}.`);
     const manifest: Manifest = await response.json();
     const images: Record<string, HTMLImageElement> = {};
@@ -214,7 +216,7 @@ let index: Promise<{ default: string; tilesets: TilesetInfo[] }> | null = null;
 
 /// The tilesets there are to choose from.
 export function tilesets(): Promise<{ default: string; tilesets: TilesetInfo[] }> {
-  index ??= fetch("/tilesets/index.json").then((response) => {
+  index ??= fetch("/tilesets/index.json", { cache: "no-cache" }).then((response) => {
     if (!response.ok) throw new Error("Couldn't load the list of tilesets.");
     return response.json();
   });
