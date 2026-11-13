@@ -389,3 +389,9 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   indices blind gets about one in seven wrong.
   - `stone-soup-iso` is built by `web/scripts/build-stone-soup-iso.py`, which names
     each tile by its file in the downloaded packs. Change a look there and rebuild.
+  - `station` is built by `web/scripts/build-station.py`, which borrows Stone Soup's
+    sprites for the looks it has no art for, so build Stone Soup first.
+  - **Adding a look** to `assets/looks.json` means every tileset must draw it. Add
+    its nearest existing look to `FALLBACKS` in `web/scripts/add-look-fallbacks.py`
+    and run it on the hand-made manifests (the Kenney ones); the build scripts run
+    it themselves. Then give the look its real art where a tileset has some.

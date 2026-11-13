@@ -273,6 +273,14 @@
   }
  },
  "looks": {
+  "alien": {
+   "sheet": "sprites",
+   "index": 24
+  },
+  "alien-flyer": {
+   "sheet": "sprites",
+   "index": 11
+  },
   "bat": {
    "sheet": "sprites",
    "index": 0
@@ -333,6 +341,10 @@
    "sheet": "sprites",
    "index": 14
   },
+  "mech": {
+   "sheet": "sprites",
+   "index": 13
+  },
   "minotaur": {
    "sheet": "sprites",
    "index": 15
@@ -352,6 +364,10 @@
   "rat": {
    "sheet": "sprites",
    "index": 19
+  },
+  "robot": {
+   "sheet": "sprites",
+   "index": 13
   },
   "scorpion": {
    "sheet": "sprites",
@@ -405,27 +421,63 @@
    "sheet": "sprites",
    "index": 32
   },
-  "knight": {
+  "astronaut": {
    "sheet": "sprites",
    "index": 33
   },
-  "wizard": {
+  "builder": {
    "sheet": "sprites",
-   "index": 34
+   "index": 40
   },
-  "ranger": {
+  "chef": {
+   "sheet": "sprites",
+   "index": 38
+  },
+  "civilian": {
+   "sheet": "sprites",
+   "index": 38
+  },
+  "detective": {
    "sheet": "sprites",
    "index": 35
+  },
+  "doctor": {
+   "sheet": "sprites",
+   "index": 37
   },
   "dwarf": {
    "sheet": "sprites",
    "index": 36
   },
+  "firefighter": {
+   "sheet": "sprites",
+   "index": 38
+  },
+  "guard": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "knight": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "medic": {
+   "sheet": "sprites",
+   "index": 37
+  },
   "monk": {
    "sheet": "sprites",
    "index": 37
   },
-  "villager": {
+  "officer": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "official": {
+   "sheet": "sprites",
+   "index": 38
+  },
+  "old-man": {
    "sheet": "sprites",
    "index": 38
   },
@@ -436,6 +488,38 @@
   "peasant": {
    "sheet": "sprites",
    "index": 40
+  },
+  "pilot": {
+   "sheet": "sprites",
+   "index": 35
+  },
+  "police": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "priest": {
+   "sheet": "sprites",
+   "index": 37
+  },
+  "ranger": {
+   "sheet": "sprites",
+   "index": 35
+  },
+  "soldier": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "space-marine": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "villager": {
+   "sheet": "sprites",
+   "index": 38
+  },
+  "wizard": {
+   "sheet": "sprites",
+   "index": 34
   },
   "woman": {
    "sheet": "sprites",
@@ -521,6 +605,14 @@
    "sheet": "sprites",
    "index": 61
   },
+  "computer": {
+   "sheet": "sprites",
+   "index": 61
+  },
+  "cryo-pod": {
+   "sheet": "sprites",
+   "index": 63
+  },
   "crystal": {
    "sheet": "sprites",
    "index": 62
@@ -533,11 +625,19 @@
    "sheet": "sprites",
    "index": 64
   },
+  "server": {
+   "sheet": "sprites",
+   "index": 61
+  },
   "sign": {
    "sheet": "sprites",
    "index": 65
   },
   "table": {
+   "sheet": "sprites",
+   "index": 66
+  },
+  "terminal": {
    "sheet": "sprites",
    "index": 66
   },

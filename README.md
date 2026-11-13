@@ -347,7 +347,8 @@ these to tiles on its sprite sheets, or to a shader effect: `water`, `mountain`,
 
 | ID | Name | Art |
 | --- | --- | --- |
-| `stone-soup-iso` | Stone Soup (isometric) | Screaming Brain Studios' Isometric Stone Soup for ground and walls, and Dungeon Crawl Stone Soup's sprites standing on it. Isometric, and the default. |
+| `stone-soup-iso` | Stone Soup (isometric) | Screaming Brain Studios' Isometric Stone Soup for ground and walls, and Dungeon Crawl Stone Soup's sprites standing on it. Isometric, and the default. Also 3D. |
+| `station` | Station (sci-fi and modern) | Screaming Brain Studios' Top Down Dungeon Pack for steel walls and deck plate, Chasersgaming's modern people, and ansimuz's aliens, robots and computers, with Stone Soup's art for fantasy looks. Top-down, and also 3D. The sci-fi and present-day prompts start with it. |
 | `kenney-tiny` | Tiny Town & Dungeon | Kenney's Tiny Town and Tiny Dungeon, and Clint Bellanger's Tiny Creatures. |
 | `kenney-1bit` | 1-Bit | Kenney's 1-Bit Pack, in its dark-purple palette. |
 | `kenney-roguelike` | Roguelike | Kenney's Roguelike/RPG Pack for terrain and items, with creatures and people from the Tiny sheets. |
@@ -358,6 +359,9 @@ To add a tileset:
    `tile_width` and `tile_height` if its tiles aren't `tile_size` square.
    An isometric tileset says `"projection": "iso"`; its ground tiles are diamonds,
    and walls and rock are `block` and `half` tiles that stand on them.
+   For the 3D map, add a `solid` section: each kind of ground's `top`, `side`,
+   `height` and `door` textures (see the two that have one). A sprite two cells
+   high names the cell above in `top`, and stands twice as tall.
 2. List it in `index.json`.
 3. Run `cargo test -p dm-engine`, which checks that every tileset draws every look
    and every kind of ground with tiles that exist on its sheets.

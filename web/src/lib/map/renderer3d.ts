@@ -54,6 +54,8 @@ interface Shown {
   /// The same picture drawn faintly through walls, so nobody is lost behind one.
   ghost: THREE.Mesh;
   size: number;
+  /// How tall its picture stands: its size, or twice that for a two-cell sprite.
+  height: number;
   /// What its picture was made from, to know when to make it again.
   key: string;
 }
@@ -285,6 +287,28 @@ export class Map3D {
     return texture;
   }
 
+  /// A texture for a sprite two cells high: its top cell over its bottom one.
+  #tallTexture(tile: TileRef): THREE.Texture {
+    const key = `${tile.sheet}:${tile.index}+${tile.top}`;
+    let texture = this.#textures.get(key);
+    if (!texture) {
+      const bottom = this.tileset.rect(tile);
+      const top = this.tileset.rect(tile, tile.top);
+      const canvas = document.createElement("canvas");
+      canvas.width = bottom.w;
+      canvas.height = bottom.h + top.h;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(this.tileset.atlas, top.x, top.y, top.w, top.h, 0, 0, top.w, top.h);
+      context.drawImage(this.tileset.atlas, bottom.x, bottom.y, bottom.w, bottom.h, 0, top.h, bottom.w, bottom.h);
+      texture = new THREE.CanvasTexture(canvas);
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.anisotropy = 4;
+      this.#textures.set(key, texture);
+    }
+    return texture;
+  }
+
   /// A material lit by the light texture: at each point's own square, or, for a
   /// picture standing up, at the square it stands on (`at`).
   #lit(parameters: THREE.MeshBasicMaterialParameters, at?: { x: number; y: number }): THREE.MeshBasicMaterial {
@@ -462,11 +486,14 @@ export class Map3D {
   #make(state: GameState, entity: Entity, look: TileRef | null, letter: string, key: string, at: { x: number; y: number }, born: number): Shown {
     const living = entity.kind === "player" || entity.kind === "monster" || entity.kind === "npc";
     const size = living ? CREATURE : ITEM;
-    const texture = look ? this.#texture(look) : token(entity, colour(state, entity), letter);
+    // A sprite two cells high, like a person or a cryo pod, stands twice as tall.
+    const tall = look?.top !== undefined;
+    const height = tall ? size * 2 : size;
+    const texture = look ? (tall ? this.#tallTexture(look) : this.#texture(look)) : token(entity, colour(state, entity), letter);
     const material = this.#lit({ map: texture, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }, at);
     // A place without a picture is a mark lying on the ground; the rest stand.
     const flat = !look && entity.kind === "feature";
-    const geometry = flat ? new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2).translate(0, 0.015, 0) : new THREE.PlaneGeometry(size, size).translate(0, size / 2, 0);
+    const geometry = flat ? new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2).translate(0, 0.015, 0) : new THREE.PlaneGeometry(size, height).translate(0, height / 2, 0);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = 2;
     this.#things.add(mesh);
@@ -481,7 +508,7 @@ export class Map3D {
       ring = new THREE.Mesh(new THREE.RingGeometry(me ? 0.36 : 0.38, 0.45, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour(state, entity)), transparent: true, opacity: me ? 0.95 : 0.6, depthWrite: false }));
       this.#things.add(ring);
     }
-    return { entity, from: at, to: at, moved: 0, born, gone: null, hit: null, seed: Math.random() * 10, mesh, material, shadow, ring, ghost, size: flat ? 0 : size, key };
+    return { entity, from: at, to: at, moved: 0, born, gone: null, hit: null, seed: Math.random() * 10, mesh, material, shadow, ring, ghost, size: flat ? 0 : size, height: flat ? 0 : height, key };
   }
 
   #remove(shown: Shown) {
@@ -611,7 +638,7 @@ export class Map3D {
     // they lean back so they still show.
     const yaw = Math.atan2(this.#camera.position.x - this.#controls.target.x, this.#camera.position.z - this.#controls.target.z);
     const lean = Math.max(0, 0.95 - this.#controls.getPolarAngle()) * 0.95;
-    const living = [] as { x: number; z: number; size: number }[];
+    const living = [] as { x: number; z: number; size: number; height: number }[];
     for (const shown of [...this.#shown.values()]) {
       const at = this.#position(shown, now);
       let alpha = Math.min(1, (now - shown.born) / FADE_MS);
@@ -650,7 +677,7 @@ export class Map3D {
           shown.hit = null;
         }
       }
-      if (shown.size > 0) living.push({ x, z, size: shown.size });
+      if (shown.size > 0) living.push({ x, z, size: shown.size, height: shown.height });
       if (moving || bob) busy = true;
     }
 
@@ -666,7 +693,7 @@ export class Map3D {
       const reach = Math.abs(v.set(tree.x, TREE, tree.z).project(this.#camera).y - middle.y) * 2;
       let covered = false;
       for (const someone of living) {
-        w.set(someone.x, someone.size / 2, someone.z).project(this.#camera);
+        w.set(someone.x, someone.height / 2, someone.z).project(this.#camera);
         if (Math.abs(middle.x - w.x) * aspect < reach * 0.5 && Math.abs(middle.y - w.y) < reach * 0.6 && toCamera(tree.x, tree.z) < toCamera(someone.x, someone.z)) covered = true;
       }
       const goal = covered ? SEE_THROUGH : 1;
@@ -683,7 +710,7 @@ export class Map3D {
 
     // Walls and rock between the camera and someone are cut down to stubs, so a
     // room shows from any side.
-    const boxes = living.map((someone) => ({ ...screenBox(this.#camera, someone.x, someone.z, someone.size), distance: toCamera(someone.x, someone.z) }));
+    const boxes = living.map((someone) => ({ ...screenBox(this.#camera, someone.x, someone.z, someone.size, someone.height), distance: toCamera(someone.x, someone.z) }));
     const changed = new Set<THREE.InstancedMesh>();
     for (const block of this.#blocks) {
       const x = block.x + 0.5;
@@ -722,7 +749,7 @@ export class Map3D {
     const shown = this.#shown.get(id);
     if (!shown) return null;
     const at = this.#position(shown, performance.now());
-    return { x: at.x + 0.5, y: at.y + 0.5, height: shown.size };
+    return { x: at.x + 0.5, y: at.y + 0.5, height: shown.height };
   };
 }
 

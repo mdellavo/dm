@@ -289,5 +289,7 @@ manifest = {
     },
 }
 json.dump(manifest, open(f"{OUT}/manifest.json", "w"), indent=1)
+# Looks without art here (sci-fi and modern ones) borrow the nearest that has some.
+subprocess.run([sys.executable, f"{REPO}/web/scripts/add-look-fallbacks.py", f"{OUT}/manifest.json"], cwd=REPO, check=True)
 print("sprites:", len(sprite_list), "floors:", len(floor_list), "blocks:", len(block_list), "solid:", len(solid_list))
 shutil.rmtree(WORK)

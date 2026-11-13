@@ -1,13 +1,17 @@
 {
   "_comment": "What things can look like, shared by the engine (which tells Claude) and the web app (whose tilesets draw each look). Grouped as monsters, people, items, then places.",
   "looks": [
-    "bat", "bear", "beetle", "boar", "bog-monster", "cultist", "cyclops", "demon", "dragon", "floating-eye", "ghost",
-    "giant-bee", "goblin", "golem", "imp", "minotaur", "mushroom", "ogre", "orc", "rat", "scorpion", "skeleton", "slime",
-    "snake", "spider", "treant", "troll", "vampire", "werewolf", "wolf", "wraith", "yeti", "zombie",
-    "dwarf", "knight", "monk", "old-woman", "peasant", "ranger", "villager", "wizard", "woman",
-    "axe", "bomb", "bottle", "bow", "bucket", "chest", "coin", "dagger", "hammer", "key", "mana-potion", "mimic", "potion",
-    "shield", "spear", "sword", "wand",
-    "altar", "anvil", "bookshelf", "crystal", "grave", "gravestone", "sign", "table", "well"
+    "alien", "alien-flyer", "bat", "bear", "beetle", "boar", "bog-monster", "cultist", "cyclops", "demon", "dragon",
+    "floating-eye", "ghost", "giant-bee", "goblin", "golem", "imp", "mech", "minotaur", "mushroom", "ogre", "orc",
+    "rat", "robot", "scorpion", "skeleton", "slime", "snake", "spider", "treant", "troll", "vampire", "werewolf",
+    "wolf", "wraith", "yeti", "zombie",
+    "astronaut", "builder", "chef", "civilian", "detective", "doctor", "dwarf", "firefighter", "guard", "knight",
+    "medic", "monk", "officer", "official", "old-man", "old-woman", "peasant", "pilot", "police", "priest", "ranger",
+    "soldier", "space-marine", "villager", "wizard", "woman",
+    "axe", "bomb", "bottle", "bow", "bucket", "chest", "coin", "dagger", "hammer", "key", "mana-potion", "mimic",
+    "potion", "shield", "spear", "sword", "wand",
+    "altar", "anvil", "bookshelf", "computer", "cryo-pod", "crystal", "grave", "gravestone", "server", "sign", "table",
+    "terminal", "well"
   ],
   "player_looks": ["knight", "wizard", "ranger", "dwarf", "monk", "villager"],
   "item_words": {

@@ -1,0 +1,782 @@
+{
+ "id": "station",
+ "name": "Station (sci-fi and modern)",
+ "tile_size": 32,
+ "credit": "Screaming Brain Studios (Top Down Dungeon Pack), ansimuz (Sideview Sci-Fi), Chasersgaming (NPC Characters), and the Dungeon Crawl Stone Soup artists; all CC0",
+ "background": "#0b0d10",
+ "sheets": {
+  "ground": {
+   "src": "ground.png",
+   "columns": 8,
+   "rows": 3,
+   "spacing": 2
+  },
+  "sprites": {
+   "src": "sprites.png",
+   "columns": 16,
+   "rows": 8,
+   "spacing": 2
+  }
+ },
+ "palette": {
+  "water": "#24508f",
+  "ripple": "#5f8fd0",
+  "rock": "#5a5d63",
+  "snow": "#eceef0",
+  "rock_shade": "#7d8188",
+  "dark": "#0b0d10",
+  "glow": "#9fe8ff",
+  "grass": "#3f6b2d"
+ },
+ "ground": {
+  ".": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 11
+    },
+    {
+     "sheet": "ground",
+     "index": 12
+    },
+    {
+     "sheet": "ground",
+     "index": 13
+    }
+   ]
+  },
+  ",": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 14
+    },
+    {
+     "sheet": "ground",
+     "index": 15
+    },
+    {
+     "sheet": "ground",
+     "index": 16
+    }
+   ]
+  },
+  "_": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ]
+  },
+  "#": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 0
+    },
+    {
+     "sheet": "ground",
+     "index": 1
+    },
+    {
+     "sheet": "ground",
+     "index": 2
+    },
+    {
+     "sheet": "ground",
+     "index": 3
+    }
+   ]
+  },
+  "^": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 8
+    },
+    {
+     "sheet": "ground",
+     "index": 9
+    },
+    {
+     "sheet": "ground",
+     "index": 10
+    }
+   ]
+  },
+  "T": {
+   "base": ".",
+   "over": [
+    {
+     "sheet": "sprites",
+     "index": 111,
+     "weight": 4
+    },
+    {
+     "sheet": "sprites",
+     "index": 112,
+     "weight": 3
+    },
+    {
+     "sheet": "sprites",
+     "index": 113,
+     "weight": 1
+    },
+    {
+     "sheet": "sprites",
+     "index": 114,
+     "weight": 2
+    }
+   ]
+  },
+  "~": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 17
+    },
+    {
+     "sheet": "ground",
+     "index": 18
+    }
+   ],
+   "effect": "water"
+  },
+  "+": {
+   "base": "_",
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 20
+    }
+   ]
+  },
+  "c": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 19
+    }
+   ]
+  },
+  "*": {
+   "base": "_",
+   "effect": "glow"
+  },
+  " ": {
+   "effect": "dark"
+  }
+ },
+ "looks": {
+  "alien": {
+   "sheet": "sprites",
+   "index": 0
+  },
+  "alien-flyer": {
+   "sheet": "sprites",
+   "index": 1
+  },
+  "bat": {
+   "sheet": "sprites",
+   "index": 2
+  },
+  "bear": {
+   "sheet": "sprites",
+   "index": 3
+  },
+  "beetle": {
+   "sheet": "sprites",
+   "index": 4
+  },
+  "boar": {
+   "sheet": "sprites",
+   "index": 5
+  },
+  "bog-monster": {
+   "sheet": "sprites",
+   "index": 6
+  },
+  "cultist": {
+   "sheet": "sprites",
+   "index": 7
+  },
+  "cyclops": {
+   "sheet": "sprites",
+   "index": 8
+  },
+  "demon": {
+   "sheet": "sprites",
+   "index": 9
+  },
+  "dragon": {
+   "sheet": "sprites",
+   "index": 10
+  },
+  "floating-eye": {
+   "sheet": "sprites",
+   "index": 11
+  },
+  "ghost": {
+   "sheet": "sprites",
+   "index": 12
+  },
+  "giant-bee": {
+   "sheet": "sprites",
+   "index": 13
+  },
+  "goblin": {
+   "sheet": "sprites",
+   "index": 14
+  },
+  "golem": {
+   "sheet": "sprites",
+   "index": 15
+  },
+  "imp": {
+   "sheet": "sprites",
+   "index": 16
+  },
+  "mech": {
+   "sheet": "sprites",
+   "index": 17,
+   "top": 18
+  },
+  "minotaur": {
+   "sheet": "sprites",
+   "index": 19
+  },
+  "mushroom": {
+   "sheet": "sprites",
+   "index": 20
+  },
+  "ogre": {
+   "sheet": "sprites",
+   "index": 21
+  },
+  "orc": {
+   "sheet": "sprites",
+   "index": 22
+  },
+  "rat": {
+   "sheet": "sprites",
+   "index": 23
+  },
+  "robot": {
+   "sheet": "sprites",
+   "index": 24
+  },
+  "scorpion": {
+   "sheet": "sprites",
+   "index": 25
+  },
+  "skeleton": {
+   "sheet": "sprites",
+   "index": 26
+  },
+  "slime": {
+   "sheet": "sprites",
+   "index": 27
+  },
+  "snake": {
+   "sheet": "sprites",
+   "index": 28
+  },
+  "spider": {
+   "sheet": "sprites",
+   "index": 29
+  },
+  "treant": {
+   "sheet": "sprites",
+   "index": 30
+  },
+  "troll": {
+   "sheet": "sprites",
+   "index": 31
+  },
+  "vampire": {
+   "sheet": "sprites",
+   "index": 32
+  },
+  "werewolf": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "wolf": {
+   "sheet": "sprites",
+   "index": 34
+  },
+  "wraith": {
+   "sheet": "sprites",
+   "index": 35
+  },
+  "yeti": {
+   "sheet": "sprites",
+   "index": 36
+  },
+  "zombie": {
+   "sheet": "sprites",
+   "index": 37
+  },
+  "astronaut": {
+   "sheet": "sprites",
+   "index": 38,
+   "top": 39
+  },
+  "builder": {
+   "sheet": "sprites",
+   "index": 40,
+   "top": 41
+  },
+  "chef": {
+   "sheet": "sprites",
+   "index": 42,
+   "top": 43
+  },
+  "civilian": {
+   "sheet": "sprites",
+   "index": 44,
+   "top": 45
+  },
+  "detective": {
+   "sheet": "sprites",
+   "index": 46
+  },
+  "doctor": {
+   "sheet": "sprites",
+   "index": 47,
+   "top": 48
+  },
+  "dwarf": {
+   "sheet": "sprites",
+   "index": 49
+  },
+  "firefighter": {
+   "sheet": "sprites",
+   "index": 50,
+   "top": 51
+  },
+  "guard": {
+   "sheet": "sprites",
+   "index": 52,
+   "top": 53
+  },
+  "knight": {
+   "sheet": "sprites",
+   "index": 54
+  },
+  "medic": {
+   "sheet": "sprites",
+   "index": 55,
+   "top": 56
+  },
+  "monk": {
+   "sheet": "sprites",
+   "index": 57
+  },
+  "officer": {
+   "sheet": "sprites",
+   "index": 58,
+   "top": 59
+  },
+  "official": {
+   "sheet": "sprites",
+   "index": 60,
+   "top": 61
+  },
+  "old-man": {
+   "sheet": "sprites",
+   "index": 62,
+   "top": 63
+  },
+  "old-woman": {
+   "sheet": "sprites",
+   "index": 64
+  },
+  "peasant": {
+   "sheet": "sprites",
+   "index": 65
+  },
+  "pilot": {
+   "sheet": "sprites",
+   "index": 66,
+   "top": 67
+  },
+  "police": {
+   "sheet": "sprites",
+   "index": 68,
+   "top": 69
+  },
+  "priest": {
+   "sheet": "sprites",
+   "index": 70,
+   "top": 71
+  },
+  "ranger": {
+   "sheet": "sprites",
+   "index": 72
+  },
+  "soldier": {
+   "sheet": "sprites",
+   "index": 73,
+   "top": 74
+  },
+  "space-marine": {
+   "sheet": "sprites",
+   "index": 75
+  },
+  "villager": {
+   "sheet": "sprites",
+   "index": 76
+  },
+  "wizard": {
+   "sheet": "sprites",
+   "index": 77
+  },
+  "woman": {
+   "sheet": "sprites",
+   "index": 78
+  },
+  "axe": {
+   "sheet": "sprites",
+   "index": 79
+  },
+  "bomb": {
+   "sheet": "sprites",
+   "index": 80
+  },
+  "bottle": {
+   "sheet": "sprites",
+   "index": 81
+  },
+  "bow": {
+   "sheet": "sprites",
+   "index": 82
+  },
+  "bucket": {
+   "sheet": "sprites",
+   "index": 83
+  },
+  "chest": {
+   "sheet": "sprites",
+   "index": 84
+  },
+  "coin": {
+   "sheet": "sprites",
+   "index": 85
+  },
+  "dagger": {
+   "sheet": "sprites",
+   "index": 86
+  },
+  "hammer": {
+   "sheet": "sprites",
+   "index": 87
+  },
+  "key": {
+   "sheet": "sprites",
+   "index": 88
+  },
+  "mana-potion": {
+   "sheet": "sprites",
+   "index": 89
+  },
+  "mimic": {
+   "sheet": "sprites",
+   "index": 90
+  },
+  "potion": {
+   "sheet": "sprites",
+   "index": 91
+  },
+  "shield": {
+   "sheet": "sprites",
+   "index": 92
+  },
+  "spear": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "sword": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "wand": {
+   "sheet": "sprites",
+   "index": 95
+  },
+  "altar": {
+   "sheet": "sprites",
+   "index": 96
+  },
+  "anvil": {
+   "sheet": "sprites",
+   "index": 97
+  },
+  "bookshelf": {
+   "sheet": "sprites",
+   "index": 98
+  },
+  "computer": {
+   "sheet": "sprites",
+   "index": 99,
+   "top": 100
+  },
+  "cryo-pod": {
+   "sheet": "sprites",
+   "index": 101,
+   "top": 102
+  },
+  "crystal": {
+   "sheet": "sprites",
+   "index": 103
+  },
+  "grave": {
+   "sheet": "sprites",
+   "index": 104
+  },
+  "gravestone": {
+   "sheet": "sprites",
+   "index": 105
+  },
+  "server": {
+   "sheet": "sprites",
+   "index": 106
+  },
+  "sign": {
+   "sheet": "sprites",
+   "index": 107
+  },
+  "table": {
+   "sheet": "sprites",
+   "index": 108
+  },
+  "terminal": {
+   "sheet": "sprites",
+   "index": 109
+  },
+  "well": {
+   "sheet": "sprites",
+   "index": 110
+  }
+ },
+ "solid": {
+  ".": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 11
+    },
+    {
+     "sheet": "ground",
+     "index": 12
+    },
+    {
+     "sheet": "ground",
+     "index": 13
+    }
+   ]
+  },
+  ",": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 14
+    },
+    {
+     "sheet": "ground",
+     "index": 15
+    },
+    {
+     "sheet": "ground",
+     "index": 16
+    }
+   ]
+  },
+  "_": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ]
+  },
+  "#": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 0
+    },
+    {
+     "sheet": "ground",
+     "index": 1
+    },
+    {
+     "sheet": "ground",
+     "index": 2
+    },
+    {
+     "sheet": "ground",
+     "index": 3
+    }
+   ],
+   "side": [
+    {
+     "sheet": "ground",
+     "index": 0
+    },
+    {
+     "sheet": "ground",
+     "index": 1
+    },
+    {
+     "sheet": "ground",
+     "index": 2
+    },
+    {
+     "sheet": "ground",
+     "index": 3
+    }
+   ],
+   "height": 1.1
+  },
+  "^": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 8
+    },
+    {
+     "sheet": "ground",
+     "index": 9
+    },
+    {
+     "sheet": "ground",
+     "index": 10
+    }
+   ],
+   "side": [
+    {
+     "sheet": "ground",
+     "index": 8
+    },
+    {
+     "sheet": "ground",
+     "index": 9
+    },
+    {
+     "sheet": "ground",
+     "index": 10
+    }
+   ],
+   "height": 0.7
+  },
+  "T": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 11
+    },
+    {
+     "sheet": "ground",
+     "index": 12
+    },
+    {
+     "sheet": "ground",
+     "index": 13
+    }
+   ]
+  },
+  "~": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 17
+    },
+    {
+     "sheet": "ground",
+     "index": 18
+    }
+   ]
+  },
+  "+": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ],
+   "door": [
+    {
+     "sheet": "ground",
+     "index": 20
+    }
+   ]
+  },
+  "c": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 19
+    }
+   ]
+  },
+  "*": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ]
+  },
+  " ": {}
+ }
+}

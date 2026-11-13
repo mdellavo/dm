@@ -169,6 +169,14 @@
   }
  },
  "looks": {
+  "alien": {
+   "sheet": "dungeon",
+   "index": 122
+  },
+  "alien-flyer": {
+   "sheet": "creatures",
+   "index": 140
+  },
   "bat": {
    "sheet": "dungeon",
    "index": 120
@@ -229,6 +237,10 @@
    "sheet": "creatures",
    "index": 39
   },
+  "mech": {
+   "sheet": "creatures",
+   "index": 47
+  },
   "minotaur": {
    "sheet": "creatures",
    "index": 20
@@ -248,6 +260,10 @@
   "rat": {
    "sheet": "dungeon",
    "index": 123
+  },
+  "robot": {
+   "sheet": "creatures",
+   "index": 47
   },
   "scorpion": {
    "sheet": "creatures",
@@ -301,17 +317,65 @@
    "sheet": "creatures",
    "index": 0
   },
+  "astronaut": {
+   "sheet": "dungeon",
+   "index": 96
+  },
+  "builder": {
+   "sheet": "dungeon",
+   "index": 88
+  },
+  "chef": {
+   "sheet": "dungeon",
+   "index": 85
+  },
+  "civilian": {
+   "sheet": "dungeon",
+   "index": 85
+  },
+  "detective": {
+   "sheet": "dungeon",
+   "index": 112
+  },
+  "doctor": {
+   "sheet": "dungeon",
+   "index": 111
+  },
   "dwarf": {
    "sheet": "dungeon",
    "index": 87
+  },
+  "firefighter": {
+   "sheet": "dungeon",
+   "index": 85
+  },
+  "guard": {
+   "sheet": "dungeon",
+   "index": 96
   },
   "knight": {
    "sheet": "dungeon",
    "index": 96
   },
+  "medic": {
+   "sheet": "dungeon",
+   "index": 111
+  },
   "monk": {
    "sheet": "dungeon",
    "index": 111
+  },
+  "officer": {
+   "sheet": "dungeon",
+   "index": 96
+  },
+  "official": {
+   "sheet": "dungeon",
+   "index": 85
+  },
+  "old-man": {
+   "sheet": "dungeon",
+   "index": 85
   },
   "old-woman": {
    "sheet": "dungeon",
@@ -321,9 +385,29 @@
    "sheet": "dungeon",
    "index": 88
   },
+  "pilot": {
+   "sheet": "dungeon",
+   "index": 112
+  },
+  "police": {
+   "sheet": "dungeon",
+   "index": 96
+  },
+  "priest": {
+   "sheet": "dungeon",
+   "index": 111
+  },
   "ranger": {
    "sheet": "dungeon",
    "index": 112
+  },
+  "soldier": {
+   "sheet": "dungeon",
+   "index": 96
+  },
+  "space-marine": {
+   "sheet": "dungeon",
+   "index": 96
   },
   "villager": {
    "sheet": "dungeon",
@@ -417,6 +501,14 @@
    "sheet": "roguelike",
    "index": 732
   },
+  "computer": {
+   "sheet": "roguelike",
+   "index": 732
+  },
+  "cryo-pod": {
+   "sheet": "dungeon",
+   "index": 64
+  },
   "crystal": {
    "sheet": "roguelike",
    "index": 546
@@ -429,11 +521,19 @@
    "sheet": "roguelike",
    "index": 678
   },
+  "server": {
+   "sheet": "roguelike",
+   "index": 732
+  },
   "sign": {
    "sheet": "roguelike",
    "index": 19
   },
   "table": {
+   "sheet": "roguelike",
+   "index": 362
+  },
+  "terminal": {
    "sheet": "roguelike",
    "index": 362
   },
