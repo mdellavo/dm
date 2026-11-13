@@ -10,6 +10,7 @@
   import { MapRenderer, TWEEN_MS } from "../lib/map/renderer";
   import { projection, type Box } from "../lib/map/projection";
   import { MAX_ZOOM, WHOLE, centreOn, panBy, shows, pointAt, zoomAt, type View } from "../lib/map/view";
+  import { showIn3d } from "../lib/map/mode.svelte";
   import type { Tileset } from "../lib/tileset";
   import type { Entity, GameState } from "../lib/types";
   import MapGrid from "./MapGrid.svelte";
@@ -330,6 +331,7 @@
       <button aria-label="Zoom in" disabled={view.zoom >= MAX_ZOOM} onclick={() => zoomBy(1.5)}>+</button>
       <button aria-label="Zoom out" disabled={view.zoom <= 1} onclick={() => zoomBy(1 / 1.5)}>−</button>
       {#if view.zoom > 1}<button aria-label="Show the whole map" onclick={() => (view = WHOLE)}>⤢</button>{/if}
+      {#if tiles.solid}<button class="mode" title="Show the map in 3D, to turn it around" onclick={() => showIn3d(true)}>3D</button>{/if}
     </div>
   </div>
   {#if pickedHere}
@@ -403,6 +405,7 @@
     color: var(--text);
   }
   .zoom button:disabled { opacity: 0.35; }
+  .zoom .mode { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; }
   @media (pointer: coarse) { .zoom button { width: 36px; height: 36px; } }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
   .spot {

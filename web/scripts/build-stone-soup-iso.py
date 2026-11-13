@@ -1,5 +1,5 @@
-# Builds the stone-soup-iso tileset: three sheets (floors, blocks, sprites) and a
-# manifest, from Isometric Stone Soup, Dungeon Crawl Stone Soup and a few Kenney
+# Builds the stone-soup-iso tileset: four sheets (floors, blocks, sprites, and the
+# flat textures the 3D map builds its ground and walls from) and a manifest, from Isometric Stone Soup, Dungeon Crawl Stone Soup and a few Kenney
 # props already in the repo. Needs ImageMagick (`magick`).
 #
 #   python3 web/scripts/build-stone-soup-iso.py <repo> <downloads>
@@ -212,6 +212,30 @@ extras = {
 missing = [name for name, path in {**looks, **extras}.items() if not path or not os.path.exists(path)]
 if missing:
     sys.exit(f"missing: {missing}")
+# Flat 32x32 textures for the 3D map: the tops of floors, and the sides of walls and
+# rock, from Dungeon Crawl. The floors match the isometric ones: limestone, and
+# pebbles brightened to read as a path.
+def brighter(src, amount):
+    path = f"{WORK}/{len(os.listdir(WORK)):04d}.png"
+    magick(src, "-modulate", f"{amount},100,100", path)
+    return path
+
+
+solids = {
+    "grass": [dc(f"dungeon/floor/grass/grass_{i}_new.png") for i in range(3)],
+    "dirt": [brighter(dc(f"dungeon/floor/pebble_brown_{i}_new.png"), 170) for i in range(3)],
+    "stone": [dc(f"dungeon/floor/limestone_{i}.png") for i in range(4)],
+    "water": [dc("dungeon/water/deep_water.png"), dc("dungeon/water/deep_water_2.png")],
+    "cave": [dc("dungeon/gateways/stone_stairs_down.png")],
+    "brick": [dc(f"dungeon/wall/brick_gray_{i}.png") for i in range(4)],
+    "rock": [dc(f"dungeon/wall/lab-rock_{i}.png") for i in range(4)],
+    "door": [dc("dungeon/doors/closed_door.png")],
+}
+solid_list, solid_at = [], {}
+for name, tiles in solids.items():
+    solid_at[name] = [{"sheet": "solid", "index": i} for i in range(len(solid_list), len(solid_list) + len(tiles))]
+    solid_list += tiles
+
 sprite_names = list(looks) + list(extras)
 sprite_list = [{**looks, **extras}[name] for name in sprite_names]
 sprite_at = {name: i for i, name in enumerate(sprite_names)}
@@ -227,6 +251,7 @@ manifest = {
         "floors": sheet("floors", floor_list, 64, 32, 8),
         "blocks": sheet("blocks", block_list, 64, 64, 8),
         "sprites": sheet("sprites", sprite_list, 32, 32, 16),
+        "solid": sheet("solid", solid_list, 32, 32, 8),
     },
     "palette": {"water": "#24508f", "ripple": "#5f8fd0", "rock": "#6d655c", "snow": "#eceef0", "rock_shade": "#8d857a", "dark": "#0c0d10", "glow": "#fae88c", "grass": "#3f6b2d"},
     "ground": {
@@ -247,7 +272,22 @@ manifest = {
         " ": {"effect": "dark"},
     },
     "looks": {name: {"sheet": "sprites", "index": sprite_at[name]} for name in looks},
+    # The 3D map: each kind of ground's top, the sides of what stands up and how tall
+    # (in squares), and a door's face. Trees and the like come from "over" above.
+    "solid": {
+        ".": {"top": solid_at["grass"]},
+        ",": {"top": solid_at["dirt"]},
+        "_": {"top": solid_at["stone"]},
+        "#": {"top": solid_at["brick"], "side": solid_at["brick"], "height": 1.1},
+        "^": {"top": solid_at["rock"], "side": solid_at["rock"], "height": 0.7},
+        "T": {"top": solid_at["grass"]},
+        "~": {"top": solid_at["water"]},
+        "+": {"top": solid_at["stone"], "door": solid_at["door"]},
+        "c": {"top": solid_at["cave"]},
+        "*": {"top": solid_at["stone"]},
+        " ": {},
+    },
 }
 json.dump(manifest, open(f"{OUT}/manifest.json", "w"), indent=1)
-print("sprites:", len(sprite_list), "floors:", len(floor_list), "blocks:", len(block_list))
+print("sprites:", len(sprite_list), "floors:", len(floor_list), "blocks:", len(block_list), "solid:", len(solid_list))
 shutil.rmtree(WORK)

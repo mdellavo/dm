@@ -3,13 +3,17 @@
 The map's default tileset. It draws squares as diamonds, with walls, trees and
 creatures standing up on them (`"projection": "iso"` in `manifest.json`).
 
-Three sheets, each with its own tile size and a 2-pixel gap between tiles:
+Four sheets, each with its own tile size and a 2-pixel gap between tiles:
 
 - `floors.png`: 64×32 ground diamonds (grass, dirt, stone, water, stairs for cave
   mouths), cut from Isometric Stone Soup.
 - `blocks.png`: 64×64 blocks for walls and rock, a full-height and a half-height
   version of each, from Isometric Stone Soup. The half-height ones are drawn where a
   full block would hide the ground behind it.
+- `solid.png`: 32×32 flat textures for the 3D map (the `solid` section of the
+  manifest): grass, path, limestone, water and stairs for floors, and gray brick,
+  rock and a door for what stands up. All Dungeon Crawl tiles; the path is
+  brightened.
 - `sprites.png`: 32×32 creatures, people, items, places, trees and the door. Most are
   Dungeon Crawl Stone Soup tiles as they are. The six player looks and the
   townsfolk are put together from its layered player parts (body, armour, hair,

@@ -29,6 +29,15 @@ export interface Ground {
   half?: TileRef[];
 }
 
+/// How a kind of ground is built on the 3D map, from flat square textures: its top,
+/// the sides of anything that stands up, how tall that is (in squares), and a door.
+export interface Solid {
+  top?: TileRef[];
+  side?: TileRef[];
+  height?: number;
+  door?: TileRef[];
+}
+
 export interface Manifest {
   id: string;
   name: string;
@@ -46,6 +55,8 @@ export interface Manifest {
   palette: Record<string, string>;
   ground: Record<string, Ground>;
   looks: Record<string, TileRef>;
+  /// For the 3D map. A tileset without it is drawn in 2D only.
+  solid?: Record<string, Solid>;
 }
 
 export interface Sheet {
@@ -117,6 +128,26 @@ export class Tileset {
 
   get iso(): boolean {
     return this.manifest.projection === "iso";
+  }
+
+  /// Whether the 3D map can be built from this tileset.
+  get solid(): boolean {
+    return !!this.manifest.solid;
+  }
+
+  /// A square on the 3D map: the textures of its top and sides (picked as the 2D
+  /// map picks, so a wall keeps its look), how tall it stands, a door's face, and
+  /// anything standing on it, like a tree.
+  solidAt(char: string, x: number, y: number): { top: TileRef | null; side: TileRef | null; height: number; door: TileRef | null; over: TileRef | null } {
+    const solid = this.manifest.solid?.[char] ?? {};
+    const ground = this.manifest.ground[char];
+    return {
+      top: solid.top?.length ? pick(solid.top, x, y, 0) : null,
+      side: solid.side?.length ? pick(solid.side, x, y, 2) : null,
+      height: solid.height ?? 0,
+      door: solid.door?.length ? pick(solid.door, x, y, 1) : null,
+      over: ground?.over?.length && !solid.door ? pick(ground.over, x, y, 1) : null,
+    };
   }
 
   /// A sheet's tiles' width and height, in pixels.

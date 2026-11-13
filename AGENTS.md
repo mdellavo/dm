@@ -78,6 +78,25 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
       started, so rain still falls straight down.
     - Top-down tilesets still work and can be picked per player. Their walls get
       the drawn front face and shade instead (`#depth`).
+  - **3D** (`lib/map/renderer3d.ts`, `MapView3D.svelte`): a tileset with a
+    `solid` section can also be drawn in 3D with three.js. Each player switches
+    with the 2D/3D button on the map; the choice is per browser
+    (`lib/map/mode.svelte.ts`, `dm.map` in `localStorage`).
+    - `MapView3D` is imported dynamically in `Game.svelte`, so three.js stays out
+      of the main bundle. Keep it that way: nothing else should import three.
+    - Floors are flat squares and walls and rock are boxes, both instanced by
+      texture. Trees and things are pictures turned to face the camera, leaning
+      back when it's high. `solid` in the manifest names each ground's `top`,
+      `side`, `height` and `door` textures (32×32, on the `solid` sheet).
+    - Light is the 2D light texture, sampled by a few lines added to three's
+      shaders (`#lit`): a top at its own square, a side at the square it faces, a
+      picture at the square it stands on. So light, fog and memory match 2D.
+    - Nobody is lost from view: trees in front of someone fade, walls and rock
+      in front of them are cut down to stubs, and everyone is also drawn faintly
+      through walls.
+    - The HTML over the map (badges, floating words) is placed after each frame
+      through `onFrame`, which projects map points to the screen.
+    - A plain wheel scrolls the page; Ctrl or a trackpad pinch zooms, as in 2D.
   - **Light** (`lib/map/lighting.ts`) is a texture, two texels a square, that
     everything is multiplied by. The sky lights open ground by the game's `tone`
     and `weather`; floors, walls, doors and caves are roofed and dark. Each

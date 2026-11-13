@@ -5,6 +5,7 @@
   import Lobby from "../components/Lobby.svelte";
   import MapGrid from "../components/MapGrid.svelte";
   import MapView from "../components/MapView.svelte";
+  import { mapMode } from "../lib/map/mode.svelte";
   import { projection } from "../lib/map/projection";
   import { DEFAULT_TILESET, tileset, tilesets, type Tileset, type TilesetInfo } from "../lib/tileset";
   import MapKey from "../components/MapKey.svelte";
@@ -321,7 +322,18 @@
         <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{drawn.width} / {drawn.height}">
           {#if tiles}
             {#key tiles}
-              <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
+              {#if tiles.solid && mapMode.three}
+                <!-- three.js loads only for those who pick 3D. -->
+                {#await import("../components/MapView3D.svelte")}
+                  <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
+                {:then { default: MapView3D }}
+                  <MapView3D state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
+                {:catch}
+                  <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
+                {/await}
+              {:else}
+                <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
+              {/if}
             {/key}
           {:else if tilesFailed}
             <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
