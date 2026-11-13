@@ -28,6 +28,8 @@
   .option {
     display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
     border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.75rem; cursor: pointer; margin: 0; color: var(--text); font-size: 0.95rem;
+    /* Holds its hidden radio button, which would otherwise widen the page. */
+    position: relative;
   }
   .option.chosen { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
   .option input { position: absolute; opacity: 0; pointer-events: none; }
