@@ -204,6 +204,12 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   `Played::cost_usd`). `Tables::pause_reason` checks the game's and the owner's budgets
   before each round. A new way of calling Claude must record its spend too, or the
   budgets won't see it.
+- **Pauses:** a paused round keeps its actions, and `Tables` remembers the reason
+  (in memory) until a round plays. The game view sends it as `paused`, so a page
+  opened after the `paused` event still says why. `retry_paused` checks each
+  paused game every minute and plays its round once the reason has passed (a
+  day's spend aging out, a rate limit), so a paused opening doesn't wait for
+  someone to act.
 - **Shutdown** (`main.rs`):
   1. `tables.close()` stops new rounds.
   2. `hub.shut_down()` ends event streams and long polls; anything new that waits on

@@ -132,7 +132,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": true, "me": me, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
-        "playing": state.tables.is_playing(game.id).then_some(game.round),
+        "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id),
         "requests": store::pending_requests(&state.db, game.id)?,
         "chat": store::chat(&state.db, game.id, None, CHAT_PAGE)?,
         "watch_url": store::watch_token(&state.db, game.id)?.map(|token| watch_url(state, &token)), "watching": state.hub.watching(game.id),
@@ -631,7 +631,8 @@ pub async fn watch_game(State(state): State<AppState>, Path(token): Path<String>
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": false, "spectator": true, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
-        "playing": state.tables.is_playing(game.id).then_some(game.round), "watching": state.hub.watching(game.id),
+        "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id),
+        "watching": state.hub.watching(game.id),
     })))
 }
 

@@ -201,6 +201,8 @@ export interface GameView {
   last_seq: number;
   /// The round being played right now, if one is.
   playing: number | null;
+  /// Why the next round is waiting, if the last try at it was paused.
+  paused: string | null;
   /// People waiting to be let in.
   requests: JoinRequest[];
   /// The latest chat messages, oldest first.
@@ -228,6 +230,7 @@ export interface WatchView {
   rounds: PlayedRound[];
   last_seq: number;
   playing: number | null;
+  paused: string | null;
   watching: number;
 }
 

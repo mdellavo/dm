@@ -102,6 +102,9 @@ export class LiveGame {
       this.#seq = Math.max(this.#seq, view.last_seq);
       this.thinking = view.playing;
       if (view.playing === null) this.draft = null;
+      // A pause from before the page opened, whose event it never saw. A failed
+      // round's notice comes only as an event, so this doesn't clear it.
+      if (view.paused && view.playing === null) this.notice = view.paused;
       this.online = view.members.filter((member) => member.online).map((member) => member.user_id);
       this.watching = view.watching;
       if (view.member) {

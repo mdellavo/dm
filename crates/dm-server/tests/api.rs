@@ -124,6 +124,7 @@ async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
     std::fs::write(web_dir.join("index.html"), "<!doctype html><title>app</title>").unwrap();
     let outbox = Arc::new(Outbox::default());
     let state = AppState::new(config, Database::open_in_memory().unwrap(), outbox.clone(), Some(anthropic)).unwrap();
+    state.tables.retry_paused(Duration::from_millis(100));
     let app = router(state.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Server { base, outbox, claude, state }
@@ -703,6 +704,44 @@ async fn an_owners_games_pause_at_their_daily_budget() {
     alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I walk on"})).await;
     let (paused, _) = alice.wait_for(&slug, "paused", seq).await;
     assert!(paused["payload"]["reason"].as_str().unwrap().contains("for the last day"), "{paused}");
+}
+
+#[tokio::test]
+async fn a_paused_opening_says_why_and_plays_once_the_budget_frees_up() {
+    let server = serve_with(|config| config.user_daily_cost_usd = Some(0.002)).await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let (_, game) = alice.post("/api/games", json!({"premise": "a quiet road"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+    // Alice's other games have spent today's budget.
+    let spend = |created_at: i64| {
+        let slug = slug.clone();
+        server
+            .state
+            .db
+            .with(move |connection| {
+                connection.execute(
+                    "INSERT INTO spend (game_id, owner_id, round, cost_usd, created_at) SELECT id, owner_id, 0, 1.0, ?2 FROM games WHERE slug = ?1",
+                    rusqlite::params![slug, created_at],
+                )
+            })
+            .unwrap();
+    };
+    spend(4_102_444_800_000);
+    alice.post(&format!("/api/games/{slug}/start"), json!({})).await;
+    let (_, seq) = alice.wait_for(&slug, "paused", 0).await;
+
+    // A page opened after the pause still says why.
+    let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["round"], 0);
+    assert!(game["paused"].as_str().unwrap().contains("for the last day"), "{game}");
+    assert!(server.claude.lock().unwrap().is_empty());
+
+    // Once that spend is a day old, the opening plays without anyone acting.
+    server.state.db.with(|connection| connection.execute("UPDATE spend SET created_at = 0", [])).unwrap();
+    alice.wait_for(&slug, "round_played", seq).await;
+    let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["round"], 1);
+    assert!(game["paused"].is_null(), "{game}");
 }
 
 #[tokio::test]

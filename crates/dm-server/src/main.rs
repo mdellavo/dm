@@ -54,6 +54,7 @@ async fn main() -> Result<()> {
     };
     let state = AppState::new(config, db, mailer, anthropic)?;
     state.tables.resume()?;
+    state.tables.retry_paused(Duration::from_secs(60));
     tokio::spawn(clean_up_hourly(Arc::clone(&state.db)));
 
     let listener = tokio::net::TcpListener::bind(listen).await.with_context(|| format!("couldn't listen on {listen}"))?;

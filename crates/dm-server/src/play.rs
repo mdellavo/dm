@@ -1,8 +1,9 @@
 //! When rounds are played. A round starts once everyone in the party who has the
 //! game open has acted, or a while after the first action, or when someone says go.
 //! One round runs at a time per game; one that fails keeps its actions for another
-//! try, and the cost limits or a rate limit pause play the same way. Every attempt's
-//! cost is recorded, against the game and against its owner.
+//! try, and the cost limits or a rate limit pause play the same way. A paused game
+//! is tried again once its reason has passed (`retry_paused`), opening included.
+//! Every attempt's cost is recorded, against the game and against its owner.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -52,6 +53,8 @@ pub struct Tables {
     locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
     /// Games with a round being played right now.
     playing: Mutex<HashSet<i64>>,
+    /// Games whose last try at a round was paused, and why, until one plays.
+    paused: Mutex<HashMap<i64, String>>,
     budgets: Budgets,
     /// Set when the server is shutting down: no new rounds start.
     closing: AtomicBool,
@@ -87,6 +90,7 @@ impl Tables {
             timers: Mutex::default(),
             locks: Mutex::default(),
             playing: Mutex::default(),
+            paused: Mutex::default(),
             budgets,
             closing: AtomicBool::new(false),
             in_flight: AtomicUsize::new(0),
@@ -228,16 +232,67 @@ impl Tables {
         self.playing.lock().expect("playing mutex poisoned").contains(&game_id)
     }
 
+    /// Why the game's next round is waiting, if its last try was paused, so a page
+    /// opened afterwards can say so.
+    pub fn paused(&self, game_id: i64) -> Option<String> {
+        self.paused.lock().expect("paused mutex poisoned").get(&game_id).cloned()
+    }
+
+    fn set_paused(&self, game_id: i64, reason: Option<String>) {
+        let mut paused = self.paused.lock().expect("paused mutex poisoned");
+        match reason {
+            Some(reason) => paused.insert(game_id, reason),
+            None => paused.remove(&game_id),
+        };
+    }
+
+    /// Every `every`, plays the waiting round of each paused game whose reason has
+    /// passed: a day's budget freed up as spend ages, or a rate limit run out. Without
+    /// this, a paused opening would wait for someone to act.
+    pub fn retry_paused(self: &Arc<Self>, every: Duration) {
+        let tables = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(every);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            while !tables.closing() {
+                ticks.tick().await;
+                let games: Vec<i64> = tables.paused.lock().expect("paused mutex poisoned").keys().copied().collect();
+                for game_id in games {
+                    match tables.ready_again(game_id) {
+                        Ok(true) => tables.play_soon(game_id),
+                        Ok(false) => {}
+                        Err(err) => warn!(err = format!("{err:#}"), game = game_id, "couldn't check a paused game"),
+                    }
+                }
+            }
+        });
+    }
+
+    /// Whether a paused game can play now. One that's gone or over stops being paused.
+    fn ready_again(&self, game_id: i64) -> Result<bool> {
+        let game = store::by_id(&self.db, game_id)?.filter(|game| game.status == store::ACTIVE);
+        let Some(game) = game else {
+            self.set_paused(game_id, None);
+            return Ok(false);
+        };
+        Ok(self.pause_reason(&game)?.is_none())
+    }
+
     async fn play_locked(&self, game_id: i64, only_round: Option<u32>) -> Result<()> {
         if self.closing() {
             return Ok(());
         }
         let Some(game) = store::by_id(&self.db, game_id)? else { return Ok(()) };
-        if game.status != store::ACTIVE || only_round.is_some_and(|round| round != game.round) {
+        if game.status != store::ACTIVE {
+            self.set_paused(game.id, None);
+            return Ok(());
+        }
+        if only_round.is_some_and(|round| round != game.round) {
             return Ok(());
         }
         let actions = store::take_actions(&self.db, game.id)?;
         if actions.is_empty() && game.round > 0 {
+            self.set_paused(game.id, None);
             return Ok(());
         }
         // A new round makes any timer for the last one pointless.
@@ -255,9 +310,11 @@ impl Tables {
             let reason = paused.unwrap_or_default();
             self.log(&game, "paused", json!({"reason": reason, "actions": actions}));
             store::restore_actions(&self.db, game.id, &actions)?;
+            self.set_paused(game.id, Some(reason.clone()));
             self.hub.publish(game.id, "paused", json!({"round": game.round, "reason": reason}))?;
             return Ok(());
         };
+        self.set_paused(game.id, None);
 
         self.playing.lock().expect("playing mutex poisoned").insert(game.id);
         let result = self.play_round(&game, actions, anthropic).await;
