@@ -79,9 +79,10 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     - Top-down tilesets still work and can be picked per player. Their walls get
       the drawn front face and shade instead (`#depth`).
   - **3D** (`lib/map/renderer3d.ts`, `MapView3D.svelte`): a tileset with a
-    `solid` section can also be drawn in 3D with three.js. Each player switches
-    with the 2D/3D button on the map; the choice is per browser
-    (`lib/map/mode.svelte.ts`, `dm.map` in `localStorage`).
+    `solid` section is drawn in 3D with three.js, by default. Each player can
+    switch with the 2D/3D button on the map; the choice is per browser
+    (`lib/map/mode.svelte.ts`, `dm.map` in `localStorage`). If 3D can't start
+    (no WebGL), that browser is switched to 2D.
     - `MapView3D` is imported dynamically in `Game.svelte`, so three.js stays out
       of the main bundle. Keep it that way: nothing else should import three.
     - Floors are flat squares and walls and rock are boxes, both instanced by

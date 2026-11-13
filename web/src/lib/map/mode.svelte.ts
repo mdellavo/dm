@@ -1,13 +1,14 @@
 // Whether this browser shows the map in 3D, where the tileset can be built in 3D.
-// Kept in `localStorage`, so the choice holds across games and visits.
+// It does unless the player switched to 2D, or 3D couldn't start here. Kept in
+// `localStorage`, so the choice holds across games and visits.
 
 const KEY = "dm.map";
 
 function read(): boolean {
   try {
-    return localStorage.getItem(KEY) === "3d";
+    return localStorage.getItem(KEY) !== "2d";
   } catch {
-    return false;
+    return true;
   }
 }
 
