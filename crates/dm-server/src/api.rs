@@ -112,6 +112,7 @@ pub async fn get_game(State(state): State<AppState>, user: User, Path(slug): Pat
 }
 
 fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> {
+    let (game, last_seq) = &fresh(state, game)?;
     let members = store::members(&state.db, game.id)?;
     let online = state.hub.online(game.id);
     let Some(me) = members.iter().find(|member| member.user_id == user.id) else {
@@ -131,7 +132,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": true, "me": me, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
-        "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
+        "rounds": store::rounds(&state.db, game.id)?, "last_seq": last_seq,
         "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id),
         "requests": store::pending_requests(&state.db, game.id)?,
         "chat": store::chat(&state.db, game.id, None, CHAT_PAGE)?,
@@ -147,9 +148,19 @@ fn members_view(members: &[Member], online: &[i64]) -> Vec<Value> {
         .collect()
 }
 
+/// The game as it is now, and the number of the last event already in it. The number
+/// is read first, so anything that happens partway through is in the game, sent
+/// again as an event after that number, or both, but never neither. A page that
+/// gets an event twice must cope (`sent_at` tells actions apart).
+fn fresh(state: &AppState, game: &GameRow) -> ApiResult<(GameRow, i64)> {
+    let last_seq = state.hub.last_seq(game.id)?;
+    let game = store::by_id(&state.db, game.id)?.ok_or(ApiError::NotFound)?;
+    Ok((game, last_seq))
+}
+
 fn pending_view(action: &Action, members: &[Member]) -> Value {
     let name = members.iter().find(|member| member.user_id.to_string() == action.user_id).map(|member| member.name.as_str());
-    json!({"user_id": action.user_id.parse::<i64>().ok(), "name": name, "text": action.text})
+    json!({"user_id": action.user_id.parse::<i64>().ok(), "name": name, "text": action.text, "sent_at": action.sent_at_ms})
 }
 
 fn find(state: &AppState, slug: &str) -> ApiResult<GameRow> {
@@ -622,7 +633,7 @@ fn watched(state: &AppState, token: &str) -> ApiResult<GameRow> {
 
 /// A game as spectators see it.
 pub async fn watch_game(State(state): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<Value>> {
-    let game = watched(&state, &token)?;
+    let (game, last_seq) = &fresh(&state, &watched(&state, &token)?)?;
     let members = store::members(&state.db, game.id)?;
     let online = state.hub.online(game.id);
     let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| pending_view(action, &members)).collect();
@@ -630,7 +641,7 @@ pub async fn watch_game(State(state): State<AppState>, Path(token): Path<String>
         "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": false, "spectator": true, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
-        "rounds": store::rounds(&state.db, game.id)?, "last_seq": state.hub.last_seq(game.id)?,
+        "rounds": store::rounds(&state.db, game.id)?, "last_seq": last_seq,
         "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id),
         "watching": state.hub.watching(game.id),
     })))

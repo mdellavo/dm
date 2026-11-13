@@ -51,6 +51,12 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **`web`** keeps one `LiveGame` per open game (`lib/game.svelte.ts`). It loads the
   game, applies small events in place (actions, chat, presence) and refetches on big
   ones (rounds, joins, requests).
+  - The game view reads `last_seq` before the game (`fresh` in `api.rs`), so a
+    page may get an event it already has, but never misses one. Events applied in
+    place must cope with repeats: actions are told apart by `sent_at`, and a
+    `round_started` the view already shows is skipped.
+  - A refetch asked for during another runs once that one's done, and a fetch
+    whose `last_seq` is behind events already applied fetches again.
   - The map is `lib/map/renderer.ts`: WebGL2, one atlas texture, instanced quads.
     Effects live in the fragment shader.
   - **Isometric:** a tileset with `"projection": "iso"` (the default,
@@ -219,8 +225,9 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   (`web.rs`), and needs `npm run build` first. Tests and development run without it
   and read from disk. Without `DM_WEB_DIR`, an embed build serves its own copy.
   - Embedded files get an `ETag` (answering `If-None-Match` with a `304`) and a cache
-    time from `cache_control`: a year for hashed `/assets/*`, a day for `/tilesets/*`,
-    and `no-cache` for everything else.
+    time from `cache_control`: a year for hashed `/assets/*`, a day for `/audio/*`,
+    and `no-cache` for everything else, tilesets included (their list and
+    manifests must be current, or a browser misses a new tileset for a day).
   - Anything served from a new top-level folder that changes without changing its
     name must not be cached long.
   - `cargo test -p dm-server --features embed` tests the embedded server against the
@@ -284,8 +291,7 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - Browsers allow sound only after a click or key press, so nothing plays before.
     Choices are kept in `localStorage` (`dm.sound`), per browser.
   - Files in `web/public/audio` are MP3 (every browser plays it) and must be CC0 or
-    similarly free, credited in its README. Audio is cached for a day, like
-    tilesets.
+    similarly free, credited in its README. Audio is cached for a day.
 - **The admin panel** (`admin.rs`, `routes/Admin.svelte`, at `/admin`) shows
   totals, the last 30 days (UTC) and the latest games with their cost.
   - Admins are the emails in `DM_ADMINS_FILE`, read on every request, so editing

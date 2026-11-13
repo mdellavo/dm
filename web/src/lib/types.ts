@@ -147,6 +147,8 @@ export interface Pending {
   user_id: number | null;
   name: string | null;
   text: string;
+  /// When it was sent, in milliseconds: with the player and text, what tells it apart.
+  sent_at: number;
 }
 
 export interface GameSummary {

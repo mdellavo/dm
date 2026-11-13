@@ -63,6 +63,9 @@ export class LiveGame {
   #closed = false;
   #failures = 0;
   #refetching: Promise<void> | null = null;
+  /// Set when a refetch is asked for while one is under way, which may have read
+  /// the game too early to include what it was asked for.
+  #again = false;
   #polling = false;
 
   constructor(following: Following) {
@@ -99,6 +102,9 @@ export class LiveGame {
   #take(view: GameView | LobbyView | WatchView) {
     this.view = view;
     if (view.member || "spectator" in view) {
+      // Events after the view's last were applied to the old one, and the new one
+      // may have been read before them, so it could be missing them.
+      if (view.last_seq < this.#seq) this.#refetch();
       this.#seq = Math.max(this.#seq, view.last_seq);
       this.thinking = view.playing;
       if (view.playing === null) this.draft = null;
@@ -192,10 +198,17 @@ export class LiveGame {
       case "chat":
         this.#mergeChat([event.payload.message]);
         break;
-      case "action":
-        if (game) game.pending = [...game.pending, event.payload.action];
+      case "action": {
+        // The view may already have it: it's read after its last event's number.
+        const action = event.payload.action;
+        const known = game?.pending.some((p) => p.sent_at === action.sent_at && p.user_id === action.user_id && p.text === action.text);
+        if (game && !known && event.payload.round === game.round) game.pending = [...game.pending, action];
         break;
+      }
       case "round_started":
+        // Already known from the view, which says which round is being played, or
+        // already played: its pending actions are for the next round.
+        if (game && (game.round > event.payload.round || this.thinking === event.payload.round)) break;
         this.thinking = event.payload.round;
         this.notice = null;
         if (game) {
@@ -220,9 +233,20 @@ export class LiveGame {
     if (REFETCH.has(event.kind)) this.#refetch();
   }
 
-  /// Fetches the game again, at most one fetch at a time.
+  /// Fetches the game again, one fetch at a time. One asked for during another runs
+  /// once that's done.
   #refetch() {
-    this.#refetching ??= this.load().finally(() => (this.#refetching = null));
+    if (this.#refetching) {
+      this.#again = true;
+      return;
+    }
+    this.#refetching = this.load().finally(() => {
+      this.#refetching = null;
+      if (this.#again && !this.#closed) {
+        this.#again = false;
+        this.#refetch();
+      }
+    });
   }
 
   #mergeChat(messages: ChatMessage[]) {

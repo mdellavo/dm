@@ -692,6 +692,7 @@ async fn a_game_pauses_when_it_has_used_its_budget() {
     // The action waits for the budget to be raised.
     let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
     assert_eq!(game["pending"].as_array().unwrap().len(), 1);
+    assert!(game["pending"][0]["sent_at"].as_i64().unwrap() > 0, "pending actions say when they were sent: {game}");
     let (status, log) = alice.get(&format!("/api/games/{slug}/log")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(log.as_str().unwrap().contains("\"kind\":\"cost\""), "each round's cost is logged");
