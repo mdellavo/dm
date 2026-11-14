@@ -4,10 +4,8 @@
   import { link, router } from "../lib/router.svelte";
   import Lobby from "../components/Lobby.svelte";
   import MapGrid from "../components/MapGrid.svelte";
-  import MapView from "../components/MapView.svelte";
-  import { mapMode } from "../lib/map/mode.svelte";
   import { projection } from "../lib/map/projection";
-  import { DEFAULT_TILESET, tileset, tilesets, type Tileset, type TilesetInfo } from "../lib/tileset";
+  import { drawnWith, tileset, type Tileset } from "../lib/tileset";
   import MapKey from "../components/MapKey.svelte";
   import PartyCards from "../components/PartyCards.svelte";
   import Story from "../components/Story.svelte";
@@ -30,29 +28,14 @@
   const game = $derived(live.game ?? live.watched);
   let joinError = $state<string | null>(null);
   let tiles = $state<Tileset | null>(null);
-  let tilesFailed = $state(false);
-  // The map's shape as drawn: an isometric tileset draws it wider than it is tall.
+  // The map in 3D, or, where that can't load or start, drawn plainly.
+  let plain = $state(false);
+  // The map's shape as drawn: wider than it is tall, as its tileset says.
   const drawn = $derived(game ? projection({ projection: tiles?.manifest.projection }, game.state.width, game.state.height) : { width: 1, height: 1 });
   let joining = $state(false);
 
-  // Each player can draw the map their own way; the game's choice is the default.
-  const choiceKey = `dm.tileset.${untrack(() => slug ?? "watching")}`;
-  let chosen = $state<string | null>(readChoice());
-  let tilesetOptions = $state<TilesetInfo[]>([]);
-  function readChoice(): string | null {
-    try {
-      return localStorage.getItem(choiceKey);
-    } catch {
-      return null;
-    }
-  }
-  function choose(id: string) {
-    chosen = id;
-    try {
-      localStorage.setItem(choiceKey, id);
-    } catch {}
-  }
-  const tilesetId = $derived(chosen ?? game?.tileset ?? null);
+  // Every game is drawn with models, by the tileset its story set.
+  const tilesetId = $derived(game ? drawnWith(game.tileset) : null);
   $effect(() => {
     const id = tilesetId;
     if (!id) return;
@@ -60,12 +43,11 @@
       (loaded) => {
         if (tilesetId === id) tiles = loaded;
       },
-      () => (id === DEFAULT_TILESET ? (tilesFailed = true) : choose(DEFAULT_TILESET)),
+      () => (plain = true),
     );
   });
 
   onMount(async () => {
-    tilesets().then((index) => (tilesetOptions = index.tilesets), () => {});
     await live.load();
     if (!slug) return;
     if (invite && live.view && !live.view.member) await join();
@@ -326,23 +308,19 @@
             <div class="map-loading map-waiting" style:aspect-ratio="{drawn.width} / {drawn.height}">
               <p>{game.status === "lobby" ? "The map appears when the story begins." : "The DM is setting the scene…"}</p>
             </div>
+          {:else if plain}
+            <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
           {:else if tiles}
             {#key tiles}
-              {#if tiles.solid && mapMode.three}
-                <!-- three.js loads only for those who pick 3D. -->
-                {#await import("../components/MapView3D.svelte")}
-                  <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
-                {:then { default: MapView3D }}
-                  <MapView3D state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
-                {:catch}
-                  <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
-                {/await}
-              {:else}
-                <MapView state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} />
-              {/if}
+              <!-- three.js loads on its own, after the rest of the page. -->
+              {#await import("../components/MapView3D.svelte")}
+                <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
+              {:then { default: MapView3D }}
+                <MapView3D state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} onfail={() => (plain = true)} />
+              {:catch}
+                <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
+              {/await}
             {/key}
-          {:else if tilesFailed}
-            <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
           {:else}
             <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
           {/if}
@@ -350,16 +328,6 @@
           <div class="map-tools">
             {#if canFullscreen}
               <button class="quiet" onclick={toggleFullscreen}>{fullscreen ? "Exit full screen" : "⛶ Full screen"}</button>
-            {/if}
-            {#if tilesetOptions.length > 1 && !fullscreen}
-              <label class="tileset-choice">
-                <span>Tiles</span>
-                <select value={tilesetId} onchange={(event) => choose(event.currentTarget.value)}>
-                  {#each tilesetOptions as option (option.id)}
-                    <option value={option.id}>{option.name}{option.id === game.tileset ? " (the game's)" : ""}</option>
-                  {/each}
-                </select>
-              </label>
             {/if}
           </div>
         </div>
@@ -480,8 +448,6 @@
   .map-waiting p { margin: 0; color: var(--muted); font-family: var(--serif); font-size: 1.05rem; }
   .map-tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; margin: 0.75rem 0 0; flex-wrap: wrap; }
   .map-tools > button { font-size: 0.8rem; margin-right: auto; padding-left: 0; }
-  .tileset-choice { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8rem; }
-  .tileset-choice select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.4rem; font: inherit; }
   [hidden] { display: none !important; }
   .story-panel { position: relative; }
   .latest {
@@ -513,7 +479,6 @@
   /* On a phone, centred just above the docked action box. */
   .docked .latest { position: fixed; bottom: calc(var(--act-bottom) + 9.25rem); left: 50%; transform: translateX(-50%); float: none; margin: 0; }
   .docked .premise { font-size: 1.02rem; }
-  .docked .tileset-choice select { font-size: 16px; }
   .docked .layout:not(.view-map) .map-card:not(.fullscreen) { display: none; }
   .docked .layout:not(.view-party) .world > :global(.party) { display: none; }
   .docked .layout.view-party .play { display: none; }

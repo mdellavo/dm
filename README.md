@@ -81,7 +81,6 @@ Not tied to a milestone:
 
 - ~~A command palette of actions for the round~~ (done: the DM suggests next moves,
   and the map, your pack and the party fill in the rest).
-- Owners changing a game's default tileset after it's made.
 - Owner controls: removing a player, handing the game to someone else, renaming it.
 - Emailing a player when the party is waiting on them, which they can turn off. Needs
   SES production access.
@@ -207,7 +206,8 @@ Then open <http://localhost:5173>.
    signs in to the same account for that address. The first time, you pick a display
    name (Google's sign-in fills in your first name). Sessions last 30 days.
 2. **Start a game.** Pick a beginning from the library (`prompts/`) or write your own
-   premise, and choose a default tileset. The game starts in a lobby.
+   premise. Its story decides how its map looks: fantasy, sci-fi or the present
+   day. The game starts in a lobby.
 3. **Gather the party** (up to 6 players), in any of three ways:
    - **Invite link:** good for 5 joins over a week.
    - **Email invite:** whoever signs in with that address joins without asking.
@@ -329,10 +329,10 @@ crates/
     tests/api.rs  end-to-end tests against a fake Claude
 web/            the frontend: Svelte 5, TypeScript, Vite 6
   src/lib/        the API client, LiveGame (events and state), router, session,
-                  tilesets, and the WebGL map renderer (map/renderer.ts)
+                  tilesets, and the 3D map (map/renderer3d.ts, map/models.ts)
   src/components/ map, key, party cards, story, action box, chat, invites, and more
   src/routes/     sign-in, home, new game, and the game screen
-  public/tilesets/  the tilesets: sheets plus manifest.json each, listed in index.json
+  public/tilesets/  the tilesets: sheets plus manifest.json each, and models/
 assets/looks.json the look names, shared by the engine and the web app
 prompts/        the library of starting prompts (Markdown with frontmatter)
 ```
@@ -341,30 +341,28 @@ prompts/        the library of starting prompts (Markdown with frontmatter)
 
 The game only ever names looks (from `assets/looks.json`) and kinds of ground (`.`
 grass, `,` path, `_` floor, `#` wall, `^` mountain, `T` tree, `~` water, `+` door,
-`c` cave, `*` glow, and space for darkness). A tileset's `manifest.json` maps each of
-these to tiles on its sprite sheets, or to a shader effect: `water`, `mountain`,
-`glow` or `dark`.
+`c` cave, `*` glow, and space for darkness). Every map is drawn in 3D from one of
+three tilesets of models, which the server picks by the game's story: its prompt's
+genre, or the premise's words.
 
-| ID | Name | Art |
+| ID | Name | Models |
 | --- | --- | --- |
-| `stone-soup-iso` | Stone Soup (isometric) | Screaming Brain Studios' Isometric Stone Soup for ground and walls, and Dungeon Crawl Stone Soup's sprites standing on it. Isometric, and the default. Also 3D. |
-| `station` | Station (sci-fi and modern) | Screaming Brain Studios' Top Down Dungeon Pack for steel walls and deck plate, Chasersgaming's modern people, and ansimuz's aliens, robots and computers, with Stone Soup's art for fantasy looks. Top-down, and also 3D. The sci-fi and present-day prompts start with it. |
-| `kenney-tiny` | Tiny Town & Dungeon | Kenney's Tiny Town and Tiny Dungeon, and Clint Bellanger's Tiny Creatures. |
-| `kenney-1bit` | 1-Bit | Kenney's 1-Bit Pack, in its dark-purple palette. |
-| `kenney-roguelike` | Roguelike | Kenney's Roguelike/RPG Pack for terrain and items, with creatures and people from the Tiny sheets. |
+| `kaykit-kenney` | KayKit & Kenney (fantasy) | KayKit's dungeon, heroes, skeletons and buildings, with Kenney's trees, folk, ships, camps, castles and holidays. Fantasy, history, horror and other worlds. |
+| `kenney-scifi` | Kenney (sci-fi) | Kenney's space station, people, aliens and robots, with KayKit's Space Base and everything modern besides. |
+| `present-day` | KayKit & Kenney (present day) | Kenney's Mini Market rooms, city streets, cars, homes, furniture, food and people, with KayKit's city and restaurant pieces. |
 
-To add a tileset:
-1. Make a folder under `web/public/tilesets/` with the sheets and a `manifest.json`.
-   A sheet can declare `spacing` if there are gaps between its tiles, and
-   `tile_width` and `tile_height` if its tiles aren't `tile_size` square.
-   An isometric tileset says `"projection": "iso"`; its ground tiles are diamonds,
-   and walls and rock are `block` and `half` tiles that stand on them.
-   For the 3D map, add a `solid` section: each kind of ground's `top`, `side`,
-   `height` and `door` textures (see the two that have one). A sprite two cells
-   high names the cell above in `top`, and stands twice as tall.
-2. List it in `index.json`.
-3. Run `cargo test -p dm-engine`, which checks that every tileset draws every look
-   and every kind of ground with tiles that exist on its sheets.
+Each borrows the pictures of a 2D tileset for the party cards, the map key, and
+anything without a model: `stone-soup-iso` (Screaming Brain Studios' Isometric
+Stone Soup and Dungeon Crawl Stone Soup's sprites) for fantasy, and `station`
+(Screaming Brain Studios' Top Down Dungeon Pack, Chasersgaming's people and
+ansimuz's aliens and machines) for the others. Their manifests map each look and
+kind of ground to tiles on their sheets; the models' kits, in
+`web/public/tilesets/models`, map them to models. See that folder's README for
+how the models and kits are built.
+
+`cargo test -p dm-engine` checks that every tileset draws every look and every
+kind of ground with tiles that exist on its sheets, and that every kit's models
+exist.
 
 ### Prompts
 
@@ -630,8 +628,11 @@ browser); `?transport=stream` switches back.
 
 All the art is CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>):
 
-- Tiny Town, Tiny Dungeon, 1-Bit Pack and Roguelike/RPG Pack by Kenney
-  (<https://kenney.nl>)
-- Tiny Creatures by Clint Bellanger (<https://clintbellanger.itch.io/tiny-creatures>)
+- 3D models by Kenney (<https://kenney.nl>) and KayKit, by Kay Lousberg
+  (<https://kaylousberg.com>), from 22 of their packs (listed in
+  `web/public/tilesets/models/README.md`)
+- Isometric Stone Soup and the Top Down Dungeon Pack by Screaming Brain Studios,
+  and Dungeon Crawl Stone Soup's sprites, by its artists
+- Modern people by Chasersgaming, and aliens and machines by ansimuz
 
 Each tileset's folder has a README saying exactly which files came from where.

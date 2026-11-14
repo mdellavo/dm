@@ -1,0 +1,1169 @@
+{
+ "id": "present-day",
+ "name": "KayKit & Kenney (present day, 3D models)",
+ "tile_size": 32,
+ "credit": "Kenney and KayKit (Kay Lousberg) 3D models, with Screaming Brain Studios (Top Down Dungeon Pack), ansimuz (Sideview Sci-Fi), Chasersgaming (NPC Characters), and the Dungeon Crawl Stone Soup artists; all CC0",
+ "background": "#0b0d10",
+ "sheets": {
+  "ground": {
+   "src": "../station/ground.png",
+   "columns": 8,
+   "rows": 3,
+   "spacing": 2
+  },
+  "sprites": {
+   "src": "../station/sprites.png",
+   "columns": 16,
+   "rows": 9,
+   "spacing": 2
+  }
+ },
+ "palette": {
+  "water": "#24508f",
+  "ripple": "#5f8fd0",
+  "rock": "#5a5d63",
+  "snow": "#eceef0",
+  "rock_shade": "#7d8188",
+  "dark": "#0b0d10",
+  "glow": "#9fe8ff",
+  "grass": "#3f6b2d"
+ },
+ "ground": {
+  ".": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 11
+    },
+    {
+     "sheet": "ground",
+     "index": 12
+    },
+    {
+     "sheet": "ground",
+     "index": 13
+    }
+   ]
+  },
+  ",": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 14
+    },
+    {
+     "sheet": "ground",
+     "index": 15
+    },
+    {
+     "sheet": "ground",
+     "index": 16
+    }
+   ]
+  },
+  "_": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ]
+  },
+  "#": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 0
+    },
+    {
+     "sheet": "ground",
+     "index": 1
+    },
+    {
+     "sheet": "ground",
+     "index": 2
+    },
+    {
+     "sheet": "ground",
+     "index": 3
+    }
+   ]
+  },
+  "^": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 8
+    },
+    {
+     "sheet": "ground",
+     "index": 9
+    },
+    {
+     "sheet": "ground",
+     "index": 10
+    }
+   ]
+  },
+  "T": {
+   "base": ".",
+   "over": [
+    {
+     "sheet": "sprites",
+     "index": 133,
+     "weight": 4
+    },
+    {
+     "sheet": "sprites",
+     "index": 134,
+     "weight": 3
+    },
+    {
+     "sheet": "sprites",
+     "index": 135,
+     "weight": 1
+    },
+    {
+     "sheet": "sprites",
+     "index": 136,
+     "weight": 2
+    }
+   ]
+  },
+  "~": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 17
+    },
+    {
+     "sheet": "ground",
+     "index": 18
+    }
+   ],
+   "effect": "water"
+  },
+  "+": {
+   "base": "_",
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 20
+    }
+   ]
+  },
+  "c": {
+   "tiles": [
+    {
+     "sheet": "ground",
+     "index": 19
+    }
+   ]
+  },
+  "*": {
+   "base": "_",
+   "effect": "glow"
+  },
+  " ": {
+   "effect": "dark"
+  }
+ },
+ "looks": {
+  "alien": {
+   "sheet": "sprites",
+   "index": 0
+  },
+  "alien-brute": {
+   "sheet": "sprites",
+   "index": 1,
+   "top": 2
+  },
+  "alien-flyer": {
+   "sheet": "sprites",
+   "index": 3
+  },
+  "alien-tentacled": {
+   "sheet": "sprites",
+   "index": 4,
+   "top": 5
+  },
+  "bat": {
+   "sheet": "sprites",
+   "index": 6
+  },
+  "bear": {
+   "sheet": "sprites",
+   "index": 7
+  },
+  "beetle": {
+   "sheet": "sprites",
+   "index": 8
+  },
+  "boar": {
+   "sheet": "sprites",
+   "index": 9
+  },
+  "bog-monster": {
+   "sheet": "sprites",
+   "index": 10
+  },
+  "cultist": {
+   "sheet": "sprites",
+   "index": 11
+  },
+  "cyclops": {
+   "sheet": "sprites",
+   "index": 12
+  },
+  "demon": {
+   "sheet": "sprites",
+   "index": 13
+  },
+  "dragon": {
+   "sheet": "sprites",
+   "index": 14
+  },
+  "floating-eye": {
+   "sheet": "sprites",
+   "index": 15
+  },
+  "ghost": {
+   "sheet": "sprites",
+   "index": 16
+  },
+  "giant-bee": {
+   "sheet": "sprites",
+   "index": 17
+  },
+  "goblin": {
+   "sheet": "sprites",
+   "index": 18
+  },
+  "golem": {
+   "sheet": "sprites",
+   "index": 19
+  },
+  "imp": {
+   "sheet": "sprites",
+   "index": 20
+  },
+  "mech": {
+   "sheet": "sprites",
+   "index": 21,
+   "top": 22
+  },
+  "minotaur": {
+   "sheet": "sprites",
+   "index": 23
+  },
+  "mushroom": {
+   "sheet": "sprites",
+   "index": 24
+  },
+  "ogre": {
+   "sheet": "sprites",
+   "index": 25
+  },
+  "orc": {
+   "sheet": "sprites",
+   "index": 26
+  },
+  "rat": {
+   "sheet": "sprites",
+   "index": 27
+  },
+  "robot": {
+   "sheet": "sprites",
+   "index": 28
+  },
+  "scorpion": {
+   "sheet": "sprites",
+   "index": 29
+  },
+  "skeleton": {
+   "sheet": "sprites",
+   "index": 30
+  },
+  "slime": {
+   "sheet": "sprites",
+   "index": 31
+  },
+  "snake": {
+   "sheet": "sprites",
+   "index": 32
+  },
+  "spider": {
+   "sheet": "sprites",
+   "index": 33
+  },
+  "treant": {
+   "sheet": "sprites",
+   "index": 34
+  },
+  "troll": {
+   "sheet": "sprites",
+   "index": 35
+  },
+  "vampire": {
+   "sheet": "sprites",
+   "index": 36
+  },
+  "werewolf": {
+   "sheet": "sprites",
+   "index": 37
+  },
+  "wolf": {
+   "sheet": "sprites",
+   "index": 38
+  },
+  "wraith": {
+   "sheet": "sprites",
+   "index": 39
+  },
+  "yeti": {
+   "sheet": "sprites",
+   "index": 40
+  },
+  "zombie": {
+   "sheet": "sprites",
+   "index": 41
+  },
+  "astronaut": {
+   "sheet": "sprites",
+   "index": 42,
+   "top": 43
+  },
+  "builder": {
+   "sheet": "sprites",
+   "index": 44,
+   "top": 45
+  },
+  "chef": {
+   "sheet": "sprites",
+   "index": 46,
+   "top": 47
+  },
+  "civilian": {
+   "sheet": "sprites",
+   "index": 48,
+   "top": 49
+  },
+  "detective": {
+   "sheet": "sprites",
+   "index": 50
+  },
+  "doctor": {
+   "sheet": "sprites",
+   "index": 51,
+   "top": 52
+  },
+  "dwarf": {
+   "sheet": "sprites",
+   "index": 53
+  },
+  "firefighter": {
+   "sheet": "sprites",
+   "index": 54,
+   "top": 55
+  },
+  "guard": {
+   "sheet": "sprites",
+   "index": 56,
+   "top": 57
+  },
+  "knight": {
+   "sheet": "sprites",
+   "index": 58
+  },
+  "medic": {
+   "sheet": "sprites",
+   "index": 59,
+   "top": 60
+  },
+  "monk": {
+   "sheet": "sprites",
+   "index": 61
+  },
+  "officer": {
+   "sheet": "sprites",
+   "index": 62,
+   "top": 63
+  },
+  "official": {
+   "sheet": "sprites",
+   "index": 64,
+   "top": 65
+  },
+  "old-man": {
+   "sheet": "sprites",
+   "index": 66,
+   "top": 67
+  },
+  "old-woman": {
+   "sheet": "sprites",
+   "index": 68
+  },
+  "peasant": {
+   "sheet": "sprites",
+   "index": 69
+  },
+  "pilot": {
+   "sheet": "sprites",
+   "index": 70,
+   "top": 71
+  },
+  "police": {
+   "sheet": "sprites",
+   "index": 72,
+   "top": 73
+  },
+  "priest": {
+   "sheet": "sprites",
+   "index": 74,
+   "top": 75
+  },
+  "ranger": {
+   "sheet": "sprites",
+   "index": 76
+  },
+  "soldier": {
+   "sheet": "sprites",
+   "index": 77,
+   "top": 78
+  },
+  "space-marine": {
+   "sheet": "sprites",
+   "index": 79
+  },
+  "trooper": {
+   "sheet": "sprites",
+   "index": 80
+  },
+  "villager": {
+   "sheet": "sprites",
+   "index": 81
+  },
+  "wizard": {
+   "sheet": "sprites",
+   "index": 82
+  },
+  "woman": {
+   "sheet": "sprites",
+   "index": 83
+  },
+  "ammo": {
+   "sheet": "sprites",
+   "index": 84
+  },
+  "apple": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "armor-vest": {
+   "sheet": "sprites",
+   "index": 85
+  },
+  "axe": {
+   "sheet": "sprites",
+   "index": 86
+  },
+  "baton": {
+   "sheet": "sprites",
+   "index": 87
+  },
+  "blaster": {
+   "sheet": "sprites",
+   "index": 88
+  },
+  "bomb": {
+   "sheet": "sprites",
+   "index": 89
+  },
+  "bottle": {
+   "sheet": "sprites",
+   "index": 90
+  },
+  "bow": {
+   "sheet": "sprites",
+   "index": 91
+  },
+  "bread": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "briefcase": {
+   "sheet": "sprites",
+   "index": 92
+  },
+  "bucket": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "burger": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "cake": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "cheese": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "chest": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "coffee": {
+   "sheet": "sprites",
+   "index": 90
+  },
+  "coin": {
+   "sheet": "sprites",
+   "index": 95
+  },
+  "crowbar": {
+   "sheet": "sprites",
+   "index": 96
+  },
+  "dagger": {
+   "sheet": "sprites",
+   "index": 97
+  },
+  "fish": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "gem": {
+   "sheet": "sprites",
+   "index": 125
+  },
+  "grenade": {
+   "sheet": "sprites",
+   "index": 98
+  },
+  "hammer": {
+   "sheet": "sprites",
+   "index": 99
+  },
+  "helmet": {
+   "sheet": "sprites",
+   "index": 100
+  },
+  "katana": {
+   "sheet": "sprites",
+   "index": 101
+  },
+  "key": {
+   "sheet": "sprites",
+   "index": 102
+  },
+  "lantern": {
+   "sheet": "sprites",
+   "index": 90
+  },
+  "mana-potion": {
+   "sheet": "sprites",
+   "index": 103
+  },
+  "meat": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "mimic": {
+   "sheet": "sprites",
+   "index": 104
+  },
+  "pickaxe": {
+   "sheet": "sprites",
+   "index": 99
+  },
+  "pistol": {
+   "sheet": "sprites",
+   "index": 105
+  },
+  "potion": {
+   "sheet": "sprites",
+   "index": 106
+  },
+  "present": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "rifle": {
+   "sheet": "sprites",
+   "index": 107
+  },
+  "rocket-launcher": {
+   "sheet": "sprites",
+   "index": 108
+  },
+  "shield": {
+   "sheet": "sprites",
+   "index": 109
+  },
+  "shotgun": {
+   "sheet": "sprites",
+   "index": 110
+  },
+  "shovel": {
+   "sheet": "sprites",
+   "index": 99
+  },
+  "smg": {
+   "sheet": "sprites",
+   "index": 111
+  },
+  "sniper-rifle": {
+   "sheet": "sprites",
+   "index": 112
+  },
+  "spear": {
+   "sheet": "sprites",
+   "index": 113
+  },
+  "stimpack": {
+   "sheet": "sprites",
+   "index": 114
+  },
+  "sword": {
+   "sheet": "sprites",
+   "index": 115
+  },
+  "wand": {
+   "sheet": "sprites",
+   "index": 116
+  },
+  "wrench": {
+   "sheet": "sprites",
+   "index": 117
+  },
+  "altar": {
+   "sheet": "sprites",
+   "index": 118
+  },
+  "ambulance": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "anvil": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "barrel": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "barrier": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "bathtub": {
+   "sheet": "sprites",
+   "index": 126
+  },
+  "bed": {
+   "sheet": "sprites",
+   "index": 126
+  },
+  "bench": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "boat": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "bookshelf": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "campfire": {
+   "sheet": "sprites",
+   "index": 118
+  },
+  "cannon": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "car": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "cart": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "cash-register": {
+   "sheet": "sprites",
+   "index": 121,
+   "top": 122
+  },
+  "castle": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "catapult": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "chair": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "christmas-tree": {
+   "sheet": "sprites",
+   "index": 34
+  },
+  "church": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "computer": {
+   "sheet": "sprites",
+   "index": 121,
+   "top": 122
+  },
+  "crate": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "cryo-pod": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "crystal": {
+   "sheet": "sprites",
+   "index": 125
+  },
+  "desk": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "dumpster": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "factory": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "fire-hydrant": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "firetruck": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "flag": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "fountain": {
+   "sheet": "sprites",
+   "index": 132
+  },
+  "fridge": {
+   "sheet": "sprites",
+   "index": 128
+  },
+  "grave": {
+   "sheet": "sprites",
+   "index": 126
+  },
+  "gravestone": {
+   "sheet": "sprites",
+   "index": 127
+  },
+  "haystack": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "house": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "lamp": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "lander": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "palm-tree": {
+   "sheet": "sprites",
+   "index": 34
+  },
+  "pirate-ship": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "police-car": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "rover": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "rowboat": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "satellite-dish": {
+   "sheet": "sprites",
+   "index": 131
+  },
+  "server": {
+   "sheet": "sprites",
+   "index": 128
+  },
+  "ship": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "shipping-container": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "shop": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "shop-shelf": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "shopping-cart": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "sign": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "skyscraper": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "sled": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "snowman": {
+   "sheet": "sprites",
+   "index": 40
+  },
+  "sofa": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "solar-panel": {
+   "sheet": "sprites",
+   "index": 131
+  },
+  "spaceship": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "stall": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "stove": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "streetlight": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "table": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "tavern": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "taxi": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "tent": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "terminal": {
+   "sheet": "sprites",
+   "index": 131
+  },
+  "tower": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "tractor": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "truck": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "tv": {
+   "sheet": "sprites",
+   "index": 121,
+   "top": 122
+  },
+  "water-tower": {
+   "sheet": "sprites",
+   "index": 132
+  },
+  "well": {
+   "sheet": "sprites",
+   "index": 132
+  },
+  "windmill": {
+   "sheet": "sprites",
+   "index": 120
+  }
+ },
+ "solid": {
+  ".": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 11
+    },
+    {
+     "sheet": "ground",
+     "index": 12
+    },
+    {
+     "sheet": "ground",
+     "index": 13
+    }
+   ]
+  },
+  ",": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 14
+    },
+    {
+     "sheet": "ground",
+     "index": 15
+    },
+    {
+     "sheet": "ground",
+     "index": 16
+    }
+   ]
+  },
+  "_": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ]
+  },
+  "#": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 0
+    },
+    {
+     "sheet": "ground",
+     "index": 1
+    },
+    {
+     "sheet": "ground",
+     "index": 2
+    },
+    {
+     "sheet": "ground",
+     "index": 3
+    }
+   ],
+   "side": [
+    {
+     "sheet": "ground",
+     "index": 0
+    },
+    {
+     "sheet": "ground",
+     "index": 1
+    },
+    {
+     "sheet": "ground",
+     "index": 2
+    },
+    {
+     "sheet": "ground",
+     "index": 3
+    }
+   ],
+   "height": 1.1
+  },
+  "^": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 8
+    },
+    {
+     "sheet": "ground",
+     "index": 9
+    },
+    {
+     "sheet": "ground",
+     "index": 10
+    }
+   ],
+   "side": [
+    {
+     "sheet": "ground",
+     "index": 8
+    },
+    {
+     "sheet": "ground",
+     "index": 9
+    },
+    {
+     "sheet": "ground",
+     "index": 10
+    }
+   ],
+   "height": 0.7
+  },
+  "T": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 11
+    },
+    {
+     "sheet": "ground",
+     "index": 12
+    },
+    {
+     "sheet": "ground",
+     "index": 13
+    }
+   ]
+  },
+  "~": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 17
+    },
+    {
+     "sheet": "ground",
+     "index": 18
+    }
+   ]
+  },
+  "+": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ],
+   "door": [
+    {
+     "sheet": "ground",
+     "index": 20
+    }
+   ]
+  },
+  "c": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 19
+    }
+   ]
+  },
+  "*": {
+   "top": [
+    {
+     "sheet": "ground",
+     "index": 4
+    },
+    {
+     "sheet": "ground",
+     "index": 5
+    },
+    {
+     "sheet": "ground",
+     "index": 6
+    },
+    {
+     "sheet": "ground",
+     "index": 7
+    }
+   ]
+  },
+  " ": {}
+ },
+ "models": "../models/present.json"
+}

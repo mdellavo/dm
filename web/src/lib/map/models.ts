@@ -16,6 +16,8 @@ export interface KitModel {
   src: string;
   /// Squares to one of its units: KayKit's dungeon is built 4 units to a square.
   scale?: number;
+  /// Or scaled so its footprint is this many squares across, whatever its units.
+  fit?: number;
   /// Raised (or lowered) this many squares, after scaling.
   lift?: number;
   /// Turned this much (radians) to face the camera's way, +z.
@@ -51,7 +53,8 @@ export interface Kit {
   rigs?: Record<string, Partial<Record<Move, string>>>;
   models: Record<string, KitModel>;
   ground: Record<string, KitGround>;
-  looks: Record<string, string>;
+  /// Each look's model, or several to vary among, picked by what's drawn.
+  looks: Record<string, string | string[]>;
 }
 
 /// A loaded model, ready to place: `object` stands on the ground at the origin, a
@@ -91,10 +94,15 @@ export class Models {
     return this.kit.ground[char] ?? null;
   }
 
-  /// The model for a look, once loaded; null if the kit has none, or not yet.
-  look(name: string | null): Model | null {
-    const model = name ? this.kit.looks[name] : undefined;
-    return model ? this.get(model) : null;
+  /// The model for a look, once loaded; null if the kit has none, or not yet. A
+  /// look with several is picked among by `seed`, so each thing keeps its own.
+  look(name: string | null, seed = ""): Model | null {
+    const models = name ? this.kit.looks[name] : undefined;
+    if (!models) return null;
+    const list = [models].flat();
+    let hash = 0;
+    for (const char of seed) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    return this.get(list[hash % list.length]!);
   }
 
   /// Whether the kit has a model for a look, loaded or not.
@@ -175,11 +183,22 @@ export class Models {
     });
     scene.scale.setScalar(def.scale ?? 1);
     scene.rotation.y = def.turn ?? 0;
-    scene.position.y = def.lift ?? 0;
     const object = new THREE.Group();
     object.add(scene);
     object.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(object);
+    let box = new THREE.Box3().setFromObject(object);
+    if (def.fit) {
+      // Its footprint made `fit` squares across, centred and standing on the ground.
+      const across = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 0.001);
+      scene.scale.multiplyScalar(def.fit / across);
+      object.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(object);
+      const middle = box.getCenter(new THREE.Vector3());
+      scene.position.set(-middle.x, -box.min.y, -middle.z);
+    }
+    scene.position.y += def.lift ?? 0;
+    object.updateMatrixWorld(true);
+    box = new THREE.Box3().setFromObject(object);
     const parts: Model["parts"] = [];
     if (!animated) {
       object.traverse((child) => {

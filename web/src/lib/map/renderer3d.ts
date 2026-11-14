@@ -25,8 +25,9 @@ import type { Entity, GameState } from "../types";
 import { happenings } from "./happenings";
 import { LightMap } from "./lighting";
 import { Models, shared, type KitGround, type Model, type Move } from "./models";
-import { TWEEN_MS } from "./renderer";
 
+/// How long a move takes to show.
+const TWEEN_MS = 650;
 const FADE_MS = 400;
 const HIT_MS = 420;
 /// A creature's picture, and an item's, in squares.
@@ -499,9 +500,10 @@ export class Map3D {
         const block = kit?.block && models ? models.pick(kit.block, x, y, 2) : null;
         const over = kit?.over && models ? models.pick(kit.over, x, y, 1) : null;
         if (block && this.#model(block)) {
-          // Rock is uneven.
-          const height = 0.8 + ((x * 3 + y * 5) % 4) * 0.12;
-          add(placements, block, { matrix: at(x + 0.5, y + 0.5, ((x + y) % 4) * (Math.PI / 2), height), cut: { x: x + 0.5, z: y + 0.5, width: 1, height } });
+          // Rock is uneven, and turned every which way; walls stand level and square.
+          const rock = char === "^";
+          const height = rock ? 0.8 + ((x * 3 + y * 5) % 4) * 0.12 : 1;
+          add(placements, block, { matrix: at(x + 0.5, y + 0.5, rock ? ((x + y) % 4) * (Math.PI / 2) : 0, height), cut: { x: x + 0.5, z: y + 0.5, width: 1, height } });
         } else if (square.side && square.height > 0) {
           // Rock is uneven; walls are all one height, or the kit's.
           const height = char === "^" ? square.height * (0.75 + ((x * 3 + y * 5) % 4) * 0.12) : kit?.wall && kit.height !== undefined ? kit.height : square.height;
@@ -607,7 +609,8 @@ export class Map3D {
   #across(state: GameState, x: number, y: number): boolean {
     const solid = (dx: number, dy: number) => {
       const char = state.rows[y + dy]?.[x + dx] ?? " ";
-      return char === "#" || !!this.#kitGround(char)?.wall;
+      const kit = this.#kitGround(char);
+      return char === "#" || !!kit?.wall || (!!kit?.block && char !== "^");
     };
     return solid(-1, 0) || solid(1, 0);
   }
@@ -700,7 +703,7 @@ export class Map3D {
     for (const entity of state.entities) {
       seen.add(entity.id);
       const name = lookName(state, entity);
-      const model = this.#models?.look(name) ?? null;
+      const model = this.#models?.look(name, entity.id) ?? null;
       const look = this.tileset.lookOf(state, entity);
       const drawn = model ? `model:${model.name}` : look ? `${look.sheet}:${look.index}` : `token:${entity.kind}:${colour(state, entity)}:${letters.get(entity.id) ?? ""}`;
       const key = `${drawn}|${entity.id === this.#me}`;

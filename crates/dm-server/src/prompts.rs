@@ -7,7 +7,7 @@
 //! blurb: The keeper has gone silent, and the lamp is dark.
 //! genre: horror
 //! tone: eerie
-//! tileset: kenney-1bit
+//! tileset: kaykit-kenney
 //! party: 2-4
 //! ---
 //! A lighthouse keeper has gone silent on a storm-wracked island...
@@ -28,7 +28,7 @@ pub struct Prompt {
     /// from the library by.
     pub genre: Option<String>,
     pub tone: String,
-    /// The tileset it looks best with, offered as the game's default.
+    /// The tileset its map is drawn with (`FANTASY_TILESET` and so on).
     pub tileset: Option<String>,
     /// How many players it suits, like "2-4".
     pub party: Option<String>,
@@ -64,6 +64,33 @@ pub fn tone_for(prompts: &[Prompt], prompt_id: Option<&str>, premise: &str) -> S
         .iter()
         .find(|(_, words)| words.iter().any(|word| premise.contains(word)))
         .map_or("adventure", |(tone, _)| tone)
+        .to_string()
+}
+
+/// The tilesets games are drawn with, by era. The web app draws each in 3D, from
+/// its kit of models.
+pub const FANTASY_TILESET: &str = "kaykit-kenney";
+pub const SCIFI_TILESET: &str = "kenney-scifi";
+pub const PRESENT_TILESET: &str = "present-day";
+
+/// Words in a premise that put it in the future or the present day; anything else
+/// is drawn as fantasy. The future is checked first, so "aliens in Chicago" is sci-fi.
+const ERA_WORDS: &[(&str, &[&str])] = &[
+    (SCIFI_TILESET, &["spaceship", "starship", "space station", "alien", "planet", "galaxy", "orbit", "colony", "android", "cyborg", "laser", "cyber", "robot", "asteroid", "warp", "mars"]),
+    (PRESENT_TILESET, &["city", "police", "detective", "car ", "cars", "phone", "motel", "hotel", "office", "school", "suburb", "highway", "apartment", "fbi", "agent", "mall", "hospital", "airport", "subway", "taxi", "diner", "gas station", "nightclub", "today", "modern"]),
+];
+
+/// The tileset a game is drawn with: its prompt's, or one guessed from the
+/// premise's words.
+pub fn tileset_for(prompts: &[Prompt], prompt_id: Option<&str>, premise: &str) -> String {
+    if let Some(tileset) = prompt_id.and_then(|id| prompts.iter().find(|prompt| prompt.id == id)).and_then(|prompt| prompt.tileset.clone()) {
+        return tileset;
+    }
+    let premise = premise.to_lowercase();
+    ERA_WORDS
+        .iter()
+        .find(|(_, words)| words.iter().any(|word| premise.contains(word)))
+        .map_or(FANTASY_TILESET, |(tileset, _)| tileset)
         .to_string()
 }
 
@@ -148,6 +175,19 @@ mod tests {
         assert!(parse("mill", "no frontmatter").is_err());
         assert!(parse("mill", "---\nblurb: b\n---\npremise").is_err(), "needs a title");
         assert!(parse("Mill!", "---\ntitle: t\nblurb: b\n---\npremise").is_err());
+    }
+
+    #[test]
+    fn guesses_a_tileset_from_a_premise() {
+        for (premise, tileset) in [
+            ("A haunted crypt beneath the chapel", FANTASY_TILESET),
+            ("The last colony ship wakes too early", SCIFI_TILESET),
+            ("Aliens land in the city", SCIFI_TILESET),
+            ("A detective in a rainy city", PRESENT_TILESET),
+            ("You meet in a tavern", FANTASY_TILESET),
+        ] {
+            assert_eq!(tileset_for(&[], None, premise), tileset, "{premise}");
+        }
     }
 
     /// The library in the repository is all good, and points at tilesets that exist.

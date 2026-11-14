@@ -140,9 +140,14 @@ mod tests {
             }
             let known = |what: &str, model: &str| assert!(models.contains_key(model), "{name}: {what} uses {model}, which there isn't");
             let looks = names();
-            for (look, model) in kit["looks"].as_object().unwrap() {
+            for (look, models) in kit["looks"].as_object().unwrap() {
                 assert!(looks.contains(look), "{name} draws {look}, which isn't a look");
-                known(look, model.as_str().unwrap());
+                // One model, or several to vary among.
+                let list = models.as_array().cloned().unwrap_or_else(|| vec![models.clone()]);
+                assert!(!list.is_empty(), "{name}: {look} has no models");
+                for model in list {
+                    known(look, model.as_str().unwrap());
+                }
             }
             for (char, ground) in kit["ground"].as_object().unwrap() {
                 assert!(TILES.iter().any(|(tile, _)| tile.to_string() == *char), "{name} builds {char:?}, which isn't ground");

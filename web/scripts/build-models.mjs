@@ -36,6 +36,24 @@ const PEOPLE = kenney("kenney_mini-characters_2.0");
 const SURVIVAL = kenney("kenney_survival-kit");
 const STATION = kenney("kenney_space-station-kit");
 const SPACE = `${DL}/space-kit-1.0/GLB`;
+const RESTAURANT = `${kaykit("Restaurant-Bits", "restaurant_bits")}/Assets/gltf`;
+const CITY = `${kaykit("City-Builder-Bits", "city_builder_bits")}/Assets/gltf`;
+const SPACE_BASE = `${kaykit("Space-Base-Bits", "space_base_bits")}/Assets/gltf`;
+const HEXES = `${kaykit("Medieval-Hexagon-Pack", "medieval_hexagon_pack")}/Assets/gltf`;
+const CASTLE = kenney("kenney_castle-kit");
+const TOWN = kenney("kenney_fantasy-town-kit_2.0");
+const PIRATE = kenney("kenney_pirate-kit");
+const HOLIDAY = kenney("kenney_holiday-kit");
+const PLATFORMER = kenney("kenney_platformerKit_0", "GLTF format");
+const CARS = kenney("kenney_car-kit_3.1");
+const SUBURB = kenney("kenney_city-kit-suburban_2.0");
+const COMMERCIAL = kenney("kenney_city-kit-commercial_2.1");
+const INDUSTRIAL = kenney("kenney_city-kit-industrial_2.0");
+const ROADS = kenney("kenney_city-kit-roads_2.2");
+const FOOD = kenney("kenney_food-kit");
+const HOME = `${DL}/kenney_furniturePack/GLB`;
+const SHOP = kenney("kenney_mini-shop_2.1");
+const BOATS = kenney("kenney_watercraft_kit_0");
 
 /// The animations each family of characters plays: standing, walking, hurt, fallen.
 const KAYKIT_MOVES = ["Idle", "Walking_A", "Hit_A", "Death_A_Pose"];
@@ -59,10 +77,38 @@ const MODELS = [
   ...["tree_oak", "tree_default", "tree_detailed", "tree_pineRoundC", "tree_pineTallA"].map((name) => [`nature-${name}`, `${NATURE}/${name}.glb`]),
   ...["character-zombie", "character-vampire", "character-ghost", "character-keeper"].map((name) => [`graveyard-${name}`, `${GRAVEYARD}/${name}.glb`, KENNEY_MOVES]),
   ...["character-human", "character-orc"].map((name) => [`dungeon-${name}`, `${DUNGEON_MINI}/${name}.glb`, KENNEY_MOVES]),
+  ...["chest", "coin", "potion", "key", "table", "weapon-sword", "shield-round"].map((name) => [`dungeon-${name}`, `${DUNGEON_MINI}/${name}.glb`]),
+  ...["altar-stone", "grave", "gravestone-round", "pine", "pine-crooked"].map((name) => [`graveyard-${name}`, `${GRAVEYARD}/${name}.glb`]),
   ...["character-female-a", "character-female-b", "character-female-c", "character-female-d", "character-male-a", "character-male-b", "character-male-c", "character-male-d", "character-male-e", "character-worker", "character-soldier", "character-alien", "character-robot"].map((name) => [`people-${name}`, `${PEOPLE}/${name}.glb`, KENNEY_MOVES]),
   ...["signpost", "workbench-anvil", "bucket", "tool-axe", "tool-hammer"].map((name) => [`survival-${name}`, `${SURVIVAL}/${name}.glb`]),
   ...["floor", "wall", "wall-door", "wall-corner", "wall-window", "computer", "computer-system", "display-wall", "container-tall", "table", "bed-single"].map((name) => [`station-${name}`, `${STATION}/${name}.glb`]),
   ["space-astronaut", `${SPACE}/astronaut.glb`],
+  ...["spaceCraft1", "satelliteDish"].map((name) => [`space-${name}`, `${SPACE}/${name}.glb`]),
+  // Things the DM can place, from every other pack: buildings, vehicles, furniture,
+  // food, shops, camps, ships, siege engines and the holidays.
+  ...["bed_decorated", "chair", "stool", "crates_stacked", "barrel_small"].map((name) => [`kaykit-${name}`, `${DUNGEON}/${name}`]),
+  ...["stove_multi", "fridge_A", "oven", "food_burger", "food_ingredient_steak", "food_ingredient_cheese", "food_dinner", "chair_A", "table_round_A"].map((name) => [`kaykit-${name}`, `${RESTAURANT}/${name}.gltf`]),
+  ...["car_sedan", "car_police", "car_taxi", "car_hatchback", "building_A", "building_C", "building_E", "building_G", "streetlight", "dumpster", "bench", "firehydrant"].map((name) => [`kaykit-${name}`, `${CITY}/${name}.gltf`]),
+  ...["spacetruck", "lander_A", "solarpanel", "cargo_A"].map((name) => [`kaykit-${name}`, `${SPACE_BASE}/${name}.gltf`]),
+  ...["home_A", "home_B", "tavern", "church", "tower_A", "windmill", "market", "well", "blacksmith", "castle"].map((name) => [`kaykit-hex-${name}`, `${HEXES}/buildings/blue/building_${name}_blue.gltf`]),
+  ["kaykit-hex-tent", `${HEXES}/decoration/props/tent.gltf`],
+  ...["bed_double_A", "couch_pillows", "chair_A", "table_low", "lamp_standing"].map((name) => [`kaykit-furniture-${name}`, `${FURNITURE}/${name}.gltf`]),
+  ...["tower-square", "siege-catapult", "siege-ballista", "flag"].map((name) => [`castle-${name}`, `${CASTLE}/${name}.glb`]),
+  ...["cart", "fountain-round", "stall-red", "stall-green", "lantern", "tree", "tree-crooked", "tree-high-round"].map((name) => [`town-${name}`, `${TOWN}/${name}.glb`]),
+  ...["ship-pirate-medium", "boat-row-small", "cannon", "barrel", "crate", "flag-pirate", "palm-straight", "palm-bend", "chest", "tool-shovel"].map((name) => [`pirate-${name}`, `${PIRATE}/${name}.glb`]),
+  ...["snowman", "tree-decorated", "present-a-cube", "present-b-round", "sled", "lantern-hanging"].map((name) => [`holiday-${name}`, `${HOLIDAY}/${name}.glb`]),
+  ...["jewel", "crate", "flag", "coinGold"].map((name) => [`platformer-${name}`, `${PLATFORMER}/${name}.glb`]),
+  ...["sedan", "police", "taxi", "ambulance", "firetruck", "truck", "tractor", "van", "suv"].map((name) => [`car-${name}`, `${CARS}/${name}.glb`]),
+  ...["building-type-a", "building-type-c", "building-type-e", "building-type-h", "tree-large", "tree-small"].map((name) => [`suburb-${name}`, `${SUBURB}/${name}.glb`]),
+  ...["building-a", "building-c", "building-skyscraper-a", "building-skyscraper-c"].map((name) => [`commercial-${name}`, `${COMMERCIAL}/${name}.glb`]),
+  ...["building-a", "building-c", "water-tower", "windmill", "shipping-container-a", "solar-panel-flat"].map((name) => [`industrial-${name}`, `${INDUSTRIAL}/${name}.glb`]),
+  ...["road-square", "light-square", "construction-barrier", "construction-cone", "dumpster"].map((name) => [`roads-${name}`, `${ROADS}/${name}.glb`]),
+  ...["apple", "bread", "burger", "cake", "cheese", "cup-coffee", "fish", "meat-cooked", "pizza"].map((name) => [`food-${name}`, `${FOOD}/${name}.glb`]),
+  ...["bedDouble", "chair", "loungeSofa", "desk", "bathtub", "televisionModern", "kitchenStove", "kitchenFridge", "tableCoffee", "bookcaseOpen"].map((name) => [`home-${name}`, `${HOME}/${name}.glb`]),
+  ...["shelf-boxes", "cash-register", "shopping-cart", "floor", "floor-wood", "wall", "wall-window", "wall-door-rotate", "column", "character-employee"].map((name) => [`shop-${name}`, `${SHOP}/${name}.glb`, name === "character-employee" ? KENNEY_MOVES : []]),
+  ...["boat-speed-a", "boat-fishing-small", "ship-large", "ship-small"].map((name) => [`boats-${name}`, `${BOATS}/${name}.glb`]),
+  ...["tent", "campfire-pit", "tool-pickaxe", "tool-shovel", "box", "barrel"].map((name) => [`survival-${name}`, `${SURVIVAL}/${name}.glb`]),
+  ...["hay-bale", "bench", "lantern-candle"].map((name) => [`graveyard-${name}`, `${GRAVEYARD}/${name}.glb`]),
 ];
 
 /// KayKit's dungeon pieces come as `name.gltf.glb`, a few as `name.glb`.

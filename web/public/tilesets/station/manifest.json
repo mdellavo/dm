@@ -467,6 +467,10 @@
    "sheet": "sprites",
    "index": 84
   },
+  "apple": {
+   "sheet": "sprites",
+   "index": 93
+  },
   "armor-vest": {
    "sheet": "sprites",
    "index": 85
@@ -495,6 +499,10 @@
    "sheet": "sprites",
    "index": 91
   },
+  "bread": {
+   "sheet": "sprites",
+   "index": 93
+  },
   "briefcase": {
    "sheet": "sprites",
    "index": 92
@@ -503,9 +511,25 @@
    "sheet": "sprites",
    "index": 93
   },
+  "burger": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "cake": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "cheese": {
+   "sheet": "sprites",
+   "index": 93
+  },
   "chest": {
    "sheet": "sprites",
    "index": 94
+  },
+  "coffee": {
+   "sheet": "sprites",
+   "index": 90
   },
   "coin": {
    "sheet": "sprites",
@@ -518,6 +542,14 @@
   "dagger": {
    "sheet": "sprites",
    "index": 97
+  },
+  "fish": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "gem": {
+   "sheet": "sprites",
+   "index": 125
   },
   "grenade": {
    "sheet": "sprites",
@@ -539,13 +571,25 @@
    "sheet": "sprites",
    "index": 102
   },
+  "lantern": {
+   "sheet": "sprites",
+   "index": 90
+  },
   "mana-potion": {
    "sheet": "sprites",
    "index": 103
   },
+  "meat": {
+   "sheet": "sprites",
+   "index": 93
+  },
   "mimic": {
    "sheet": "sprites",
    "index": 104
+  },
+  "pickaxe": {
+   "sheet": "sprites",
+   "index": 99
   },
   "pistol": {
    "sheet": "sprites",
@@ -554,6 +598,10 @@
   "potion": {
    "sheet": "sprites",
    "index": 106
+  },
+  "present": {
+   "sheet": "sprites",
+   "index": 94
   },
   "rifle": {
    "sheet": "sprites",
@@ -570,6 +618,10 @@
   "shotgun": {
    "sheet": "sprites",
    "index": 110
+  },
+  "shovel": {
+   "sheet": "sprites",
+   "index": 99
   },
   "smg": {
    "sheet": "sprites",
@@ -603,11 +655,83 @@
    "sheet": "sprites",
    "index": 118
   },
+  "ambulance": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
   "anvil": {
    "sheet": "sprites",
    "index": 119
   },
+  "barrel": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "barrier": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "bathtub": {
+   "sheet": "sprites",
+   "index": 126
+  },
+  "bed": {
+   "sheet": "sprites",
+   "index": 126
+  },
+  "bench": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "boat": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
   "bookshelf": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "campfire": {
+   "sheet": "sprites",
+   "index": 118
+  },
+  "cannon": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "car": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "cart": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "cash-register": {
+   "sheet": "sprites",
+   "index": 121,
+   "top": 122
+  },
+  "castle": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "catapult": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "chair": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "christmas-tree": {
+   "sheet": "sprites",
+   "index": 34
+  },
+  "church": {
    "sheet": "sprites",
    "index": 120
   },
@@ -615,6 +739,10 @@
    "sheet": "sprites",
    "index": 121,
    "top": 122
+  },
+  "crate": {
+   "sheet": "sprites",
+   "index": 94
   },
   "cryo-pod": {
    "sheet": "sprites",
@@ -625,6 +753,39 @@
    "sheet": "sprites",
    "index": 125
   },
+  "desk": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "dumpster": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "factory": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "fire-hydrant": {
+   "sheet": "sprites",
+   "index": 93
+  },
+  "firetruck": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "flag": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "fountain": {
+   "sheet": "sprites",
+   "index": 132
+  },
+  "fridge": {
+   "sheet": "sprites",
+   "index": 128
+  },
   "grave": {
    "sheet": "sprites",
    "index": 126
@@ -633,11 +794,114 @@
    "sheet": "sprites",
    "index": 127
   },
+  "haystack": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "house": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "lamp": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "lander": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "palm-tree": {
+   "sheet": "sprites",
+   "index": 34
+  },
+  "pirate-ship": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "police-car": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "rover": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "rowboat": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "satellite-dish": {
+   "sheet": "sprites",
+   "index": 131
+  },
   "server": {
    "sheet": "sprites",
    "index": 128
   },
+  "ship": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "shipping-container": {
+   "sheet": "sprites",
+   "index": 94
+  },
+  "shop": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "shop-shelf": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "shopping-cart": {
+   "sheet": "sprites",
+   "index": 93
+  },
   "sign": {
+   "sheet": "sprites",
+   "index": 129
+  },
+  "skyscraper": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "sled": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "snowman": {
+   "sheet": "sprites",
+   "index": 40
+  },
+  "sofa": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "solar-panel": {
+   "sheet": "sprites",
+   "index": 131
+  },
+  "spaceship": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "stall": {
+   "sheet": "sprites",
+   "index": 130
+  },
+  "stove": {
+   "sheet": "sprites",
+   "index": 119
+  },
+  "streetlight": {
    "sheet": "sprites",
    "index": 129
   },
@@ -645,13 +909,53 @@
    "sheet": "sprites",
    "index": 130
   },
+  "tavern": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "taxi": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "tent": {
+   "sheet": "sprites",
+   "index": 129
+  },
   "terminal": {
    "sheet": "sprites",
    "index": 131
   },
+  "tower": {
+   "sheet": "sprites",
+   "index": 120
+  },
+  "tractor": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "truck": {
+   "sheet": "sprites",
+   "index": 123,
+   "top": 124
+  },
+  "tv": {
+   "sheet": "sprites",
+   "index": 121,
+   "top": 122
+  },
+  "water-tower": {
+   "sheet": "sprites",
+   "index": 132
+  },
   "well": {
    "sheet": "sprites",
    "index": 132
+  },
+  "windmill": {
+   "sheet": "sprites",
+   "index": 120
   }
  },
  "solid": {
@@ -860,6 +1164,5 @@
    ]
   },
   " ": {}
- },
- "models": "../models/modern.json"
+ }
 }

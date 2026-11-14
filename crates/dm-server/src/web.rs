@@ -132,8 +132,8 @@ mod tests {
     #[test]
     fn caches_each_kind_of_file_for_as_long_as_it_can() {
         assert_eq!(cache_control("assets/index-D4pFhOFX.js"), "public, max-age=31536000, immutable");
-        assert_eq!(cache_control("tilesets/kenney-1bit/onebit.png"), "no-cache");
-        assert_eq!(cache_control("tilesets/index.json"), "no-cache");
+        assert_eq!(cache_control("tilesets/models/kaykit-Knight.glb"), "no-cache");
+        assert_eq!(cache_control("tilesets/kaykit-kenney/manifest.json"), "no-cache");
         assert_eq!(cache_control("audio/music/bards-tale.mp3"), "public, max-age=86400");
         assert_eq!(cache_control("index.html"), "no-cache");
     }
@@ -176,7 +176,7 @@ mod embedded_tests {
 
     #[tokio::test]
     async fn revalidates_with_etags_and_caches_by_kind() {
-        for (path, cache) in [("/", "no-cache"), ("/g/some-game", "no-cache"), ("/tilesets/kenney-tiny/manifest.json", "no-cache"), ("/audio/README.md", "public, max-age=86400")] {
+        for (path, cache) in [("/", "no-cache"), ("/g/some-game", "no-cache"), ("/tilesets/kaykit-kenney/manifest.json", "no-cache"), ("/audio/README.md", "public, max-age=86400")] {
             let (status, headers, length) = get(path, None).await;
             assert_eq!(status, StatusCode::OK, "{path}");
             assert!(length > 0, "{path}");

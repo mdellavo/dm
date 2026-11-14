@@ -248,8 +248,6 @@ manifest = {
     },
     "looks": look_refs,
     # The 3D map, as in stone-soup-iso.
-    # The 3D map's models (web/public/tilesets/models, built by build-models.mjs).
-    "models": "../models/modern.json",
     "solid": {
         ".": {"top": g["grass"]},
         ",": {"top": g["sand"]},
@@ -265,5 +263,7 @@ manifest = {
     },
 }
 json.dump(manifest, open(f"{OUT}/manifest.json", "w"), indent=1)
+# Its twin with 3D models (kaykit-kenney or kenney-scifi) borrows its sheets.
+subprocess.run([sys.executable, f"{REPO}/web/scripts/add-model-tilesets.py"], cwd=REPO, check=True)
 print("ground:", len(ground_list), "sprites:", len(sprite_list))
 shutil.rmtree(WORK)

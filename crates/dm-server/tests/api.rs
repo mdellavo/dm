@@ -655,16 +655,20 @@ async fn a_game_starts_from_the_library_with_its_tileset() {
     let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
     let (status, library) = alice.get("/api/prompts").await;
     assert_eq!(status, StatusCode::OK);
-    let lighthouse = library["prompts"].as_array().unwrap().iter().find(|prompt| prompt["id"] == "lighthouse").unwrap().clone();
-    assert_eq!(lighthouse["tileset"], "stone-soup-iso");
+    let prompt = |id: &str| library["prompts"].as_array().unwrap().iter().find(|prompt| prompt["id"] == id).unwrap().clone();
+    let (lighthouse, sleeper) = (prompt("lighthouse"), prompt("sleeper-ship"));
+    assert_eq!((lighthouse["tileset"].as_str(), sleeper["tileset"].as_str()), (Some("kaykit-kenney"), Some("kenney-scifi")));
 
-    // A tileset picked over the prompt's is kept.
-    let (status, game) = alice.post("/api/games", json!({"premise": lighthouse["premise"], "prompt_id": "lighthouse", "tileset": "kenney-1bit"})).await;
-    assert_eq!((status, game["tileset"].as_str()), (StatusCode::CREATED, Some("kenney-1bit")), "{game}");
+    // The prompt decides how its map is drawn; a tileset asked for is ignored.
+    let (status, game) = alice.post("/api/games", json!({"premise": sleeper["premise"], "prompt_id": "sleeper-ship", "tileset": "kenney-1bit"})).await;
+    assert_eq!((status, game["tileset"].as_str()), (StatusCode::CREATED, Some("kenney-scifi")), "{game}");
+    // Without one, the premise's words do.
     let (_, plain) = alice.post("/api/games", json!({"premise": "a quiet road"})).await;
-    assert_eq!(plain["tileset"], "stone-soup-iso", "the default");
+    assert_eq!(plain["tileset"], "kaykit-kenney", "fantasy, when nothing says otherwise");
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let (_, city) = bob.post("/api/games", json!({"premise": "a detective in a rainy city"})).await;
+    assert_eq!(city["tileset"], "present-day", "{city}");
 
-    assert_eq!(alice.post("/api/games", json!({"premise": "x", "tileset": "../etc"})).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(alice.post("/api/games", json!({"premise": "x", "prompt_id": "nope"})).await.0, StatusCode::BAD_REQUEST);
 }
 

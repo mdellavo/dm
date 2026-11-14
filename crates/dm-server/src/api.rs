@@ -24,8 +24,6 @@ use crate::limits;
 use crate::store::{self, GameRow, Member, PlayedRound};
 
 const MAX_PARTY: usize = 6;
-/// How a game's map is drawn when its maker doesn't choose.
-const DEFAULT_TILESET: &str = "stone-soup-iso";
 const MAX_PREMISE_CHARS: usize = 1_000;
 /// Actions one player can have waiting for a round, so nobody floods the DM.
 const MAX_PENDING_PER_PLAYER: usize = 3;
@@ -71,7 +69,6 @@ pub async fn prompts(State(state): State<AppState>) -> Json<Value> {
 #[derive(Deserialize)]
 pub struct NewGame {
     premise: String,
-    tileset: Option<String>,
     prompt_id: Option<String>,
 }
 
@@ -80,10 +77,6 @@ pub async fn create_game(State(state): State<AppState>, user: User, Json(new): J
     let premise = new.premise.trim();
     if premise.is_empty() || premise.chars().count() > MAX_PREMISE_CHARS {
         return Err(ApiError::BadRequest(format!("A premise is 1 to {MAX_PREMISE_CHARS} characters.")));
-    }
-    let tileset = new.tileset.as_deref().unwrap_or(DEFAULT_TILESET);
-    if !crate::prompts::is_id(tileset) {
-        return Err(ApiError::BadRequest("That isn't a tileset.".to_string()));
     }
     if let Some(id) = &new.prompt_id
         && !state.prompts.iter().any(|prompt| &prompt.id == id)
@@ -98,7 +91,9 @@ pub async fn create_game(State(state): State<AppState>, user: User, Json(new): J
     if running >= state.config.max_active_games {
         return Err(ApiError::TooMany("There are as many games going as the server can run. Try again later.".to_string()));
     }
-    let game = store::create(&state.db, user.id, name, &store::NewGame { premise, tileset, prompt_id: new.prompt_id.as_deref() })?;
+    // How the map is drawn follows from the story: its prompt's, or the premise's era.
+    let tileset = crate::prompts::tileset_for(&state.prompts, new.prompt_id.as_deref(), premise);
+    let game = store::create(&state.db, user.id, name, &store::NewGame { premise, tileset: &tileset, prompt_id: new.prompt_id.as_deref() })?;
     state.tables.log(&game, "start", json!({"premise": game.premise, "owner": user.id}));
     let view = game_view(&state, &game, &user)?;
     Ok((StatusCode::CREATED, Json(view)))

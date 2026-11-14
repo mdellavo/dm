@@ -2,14 +2,11 @@
   import { onMount, tick } from "svelte";
   import { get, post } from "../lib/api";
   import { router } from "../lib/router.svelte";
-  import { DEFAULT_TILESET } from "../lib/tileset";
   import type { GameView, Prompt } from "../lib/types";
-  import TilesetPicker from "../components/TilesetPicker.svelte";
 
   let prompts = $state<Prompt[]>([]);
   let picked = $state<Prompt | null>(null);
   let premise = $state("");
-  let tileset = $state(DEFAULT_TILESET);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let details: HTMLElement | undefined = $state();
@@ -30,7 +27,6 @@
   function pick(prompt: Prompt) {
     picked = prompt;
     premise = prompt.premise;
-    if (prompt.tileset) tileset = prompt.tileset;
     // On a phone the library is one long column; go on to the rest of the form.
     if (matchMedia("(max-width: 700px)").matches) tick().then(() => details?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
@@ -43,7 +39,7 @@
     busy = true;
     error = null;
     try {
-      const game = await post<GameView>("/games", { premise, tileset, prompt_id: picked && !edited ? picked.id : null });
+      const game = await post<GameView>("/games", { premise, prompt_id: picked && !edited ? picked.id : null });
       router.navigate(`/g/${game.slug}`);
     } catch (e) {
       error = (e as Error).message;
@@ -89,10 +85,6 @@
         <textarea id="premise" rows="5" maxlength="1000" bind:value={premise} placeholder="Where are the characters, and what's going on?" required></textarea>
         {#if edited}<p class="faint hint">Your own version of {picked?.title}.</p>{/if}
       </div>
-      <div>
-        <span class="label">How the map looks</span>
-        <TilesetPicker bind:value={tileset} note="Each player can switch it for themselves during the game." />
-      </div>
       {#if error}<p class="error">{error}</p>{/if}
       <button class="primary" disabled={busy || !premise.trim()}>Create the game</button>
       <p class="faint hint">You'll get a link to invite your party before the story starts.</p>
@@ -118,7 +110,6 @@
   .tag { background: var(--surface-2); color: var(--accent); border-radius: 99px; padding: 0.05em 0.6em; text-transform: lowercase; }
   .title { font-family: var(--serif); font-size: 1.1rem; }
   .blurb { font-size: 0.9rem; line-height: 1.4; }
-  .label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 0.35rem; }
   .hint { font-size: 0.85rem; margin: 0.35rem 0 0; }
   .details { scroll-margin-top: 0.75rem; }
 </style>

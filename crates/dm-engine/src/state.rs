@@ -782,7 +782,7 @@ mod tests {
             (r#"[{"op": "add", "id": "alice", "kind": "npc", "name": "Twin", "x": 1, "y": 1}]"#, "alice already exists"),
             (r#"[{"op": "set_tile", "x": 1, "y": 1, "tile": "TT"}]"#, "exactly one character"),
             (r#"[{"op": "take", "id": "alice", "item": "sword"}]"#, "isn't carrying sword"),
-            (r#"[{"op": "set_look", "id": "alice", "look": "spaceship"}]"#, "no look called spaceship"),
+            (r#"[{"op": "set_look", "id": "alice", "look": "hovercraft"}]"#, "no look called hovercraft"),
             (r#"[{"op": "set_stat", "id": "alice", "stat": "hp", "value": 99}]"#, "its own op, set_hp"),
             (r#"[{"op": "set_stat", "id": "alice", "stat": "gold", "value": 1000000}]"#, "stats run from"),
             (r#"[{"op": "set_stat", "id": "alice", "stat": "", "value": 1}]"#, "stat names are"),

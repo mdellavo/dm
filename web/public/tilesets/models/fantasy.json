@@ -1,5 +1,5 @@
 {
- "_comment": "The 3D map's models for fantasy games: KayKit's dungeon and heroes, Kenney's trees, rocks and folk. Read by web/src/lib/map/models.ts.",
+ "_comment": "The 3D map's models: KayKit and Kenney together: KayKit's dungeon, heroes, skeletons and buildings, Kenney's trees, folk, ships and the rest. Written by web/scripts/build-model-kits.py; read by web/src/lib/map/models.ts.",
  "rigs": {
   "kaykit": {
    "idle": "Idle",
@@ -15,61 +15,27 @@
   }
  },
  "models": {
-  "floor-tile-large": {
-   "src": "kaykit-floor_tile_large.glb",
-   "scale": 0.25
+  "alien": {
+   "src": "people-character-alien.glb",
+   "scale": 0.85,
+   "rig": "kenney"
   },
-  "floor-tile-large-rocks": {
-   "src": "kaykit-floor_tile_large_rocks.glb",
-   "scale": 0.25
+  "altar-stone": {
+   "src": "graveyard-altar-stone.glb",
+   "scale": 0.9
   },
-  "wall": {
-   "src": "kaykit-wall.glb",
-   "scale": 0.25
+  "barbarian": {
+   "src": "kaykit-Barbarian.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
   },
-  "wall-cracked": {
-   "src": "kaykit-wall_cracked.glb",
-   "scale": 0.25
+  "boats-boat-fishing-small": {
+   "src": "boats-boat-fishing-small.glb",
+   "fit": 1.0
   },
-  "wall-doorway": {
-   "src": "kaykit-wall_doorway.glb",
-   "scale": 0.25
-  },
-  "pillar": {
-   "src": "kaykit-pillar.glb",
-   "scale": 0.25
-  },
-  "table-medium-decorated-A": {
-   "src": "kaykit-table_medium_decorated_A.glb",
-   "scale": 0.25
-  },
-  "shelf-large": {
-   "src": "kaykit-shelf_large.glb",
-   "scale": 0.25
-  },
-  "chest": {
-   "src": "kaykit-chest.glb",
-   "scale": 0.25
-  },
-  "chest-gold": {
-   "src": "kaykit-chest_gold.glb",
-   "scale": 0.25
-  },
-  "shrine-candles": {
-   "src": "kaykit-shrine_candles.glb",
-   "scale": 0.25
-  },
-  "coin-stack-small": {
-   "src": "kaykit-coin_stack_small.glb",
-   "scale": 0.4
-  },
-  "sword-shield": {
-   "src": "kaykit-sword_shield.glb",
-   "scale": 0.3
-  },
-  "key": {
-   "src": "kaykit-key.glb",
-   "scale": 0.5
+  "boats-ship-small": {
+   "src": "boats-ship-small.glb",
+   "fit": 1.6
   },
   "bottle-A-brown": {
    "src": "kaykit-bottle_A_brown.glb",
@@ -83,81 +49,41 @@
    "src": "kaykit-bottle_C_green.glb",
    "scale": 0.5
   },
-  "grave-A": {
-   "src": "kaykit-grave_A.glb",
-   "scale": 0.3
+  "bucket": {
+   "src": "survival-bucket.glb",
+   "scale": 0.8
   },
-  "gravestone": {
-   "src": "kaykit-gravestone.glb",
-   "scale": 0.35
+  "castle-flag": {
+   "src": "castle-flag.glb",
+   "fit": 0.35
   },
-  "shelf-A-big": {
-   "src": "kaykit-shelf_A_big.glb",
-   "scale": 0.3
+  "castle-siege-ballista": {
+   "src": "castle-siege-ballista.glb",
+   "fit": 0.9
   },
-  "knight": {
-   "src": "kaykit-Knight.glb",
-   "scale": 0.25,
-   "rig": "kaykit"
+  "castle-siege-catapult": {
+   "src": "castle-siege-catapult.glb",
+   "fit": 1.0
   },
-  "mage": {
-   "src": "kaykit-Mage.glb",
-   "scale": 0.25,
-   "rig": "kaykit"
+  "castle-tower-square": {
+   "src": "castle-tower-square.glb",
+   "fit": 1.0
   },
-  "rogue": {
-   "src": "kaykit-Rogue.glb",
-   "scale": 0.25,
-   "rig": "kaykit"
+  "chest": {
+   "src": "kaykit-chest.glb",
+   "scale": 0.25
   },
-  "rogue-hooded": {
-   "src": "kaykit-Rogue_Hooded.glb",
-   "scale": 0.25,
-   "rig": "kaykit"
+  "chest-gold": {
+   "src": "kaykit-chest_gold.glb",
+   "scale": 0.25
   },
-  "barbarian": {
-   "src": "kaykit-Barbarian.glb",
-   "scale": 0.25,
-   "rig": "kaykit"
+  "coin-stack-small": {
+   "src": "kaykit-coin_stack_small.glb",
+   "scale": 0.4
   },
-  "skeleton-warrior": {
-   "src": "kaykit-Skeleton_Warrior.glb",
-   "scale": 0.25,
-   "rig": "kaykit"
-  },
-  "skeleton-mage": {
-   "src": "kaykit-Skeleton_Mage.glb",
-   "scale": 0.25,
-   "rig": "kaykit"
-  },
-  "zombie": {
-   "src": "graveyard-character-zombie.glb",
-   "scale": 0.8,
-   "rig": "kenney"
-  },
-  "vampire": {
-   "src": "graveyard-character-vampire.glb",
-   "scale": 0.8,
-   "rig": "kenney"
-  },
-  "ghost": {
-   "src": "graveyard-character-ghost.glb",
-   "scale": 0.8,
-   "rig": "kenney"
-  },
-  "keeper": {
-   "src": "graveyard-character-keeper.glb",
-   "scale": 0.8,
-   "rig": "kenney"
-  },
-  "human": {
-   "src": "dungeon-character-human.glb",
-   "scale": 0.8,
-   "rig": "kenney"
-  },
-  "orc": {
-   "src": "dungeon-character-orc.glb",
-   "scale": 0.8,
+  "employee": {
+   "src": "shop-character-employee.glb",
+   "scale": 0.85,
    "rig": "kenney"
   },
   "female-a": {
@@ -170,64 +96,434 @@
    "scale": 0.85,
    "rig": "kenney"
   },
-  "female-c": {
-   "src": "people-character-female-c.glb",
-   "scale": 0.85,
+  "floor-tile-large": {
+   "src": "kaykit-floor_tile_large.glb",
+   "scale": 0.25
+  },
+  "floor-tile-large-rocks": {
+   "src": "kaykit-floor_tile_large_rocks.glb",
+   "scale": 0.25
+  },
+  "food-apple": {
+   "src": "food-apple.glb",
+   "fit": 0.25
+  },
+  "food-bread": {
+   "src": "food-bread.glb",
+   "fit": 0.35
+  },
+  "food-burger": {
+   "src": "food-burger.glb",
+   "fit": 0.3
+  },
+  "food-cake": {
+   "src": "food-cake.glb",
+   "fit": 0.35
+  },
+  "food-cheese": {
+   "src": "food-cheese.glb",
+   "fit": 0.3
+  },
+  "food-cup-coffee": {
+   "src": "food-cup-coffee.glb",
+   "fit": 0.2
+  },
+  "food-fish": {
+   "src": "food-fish.glb",
+   "fit": 0.4
+  },
+  "food-meat-cooked": {
+   "src": "food-meat-cooked.glb",
+   "fit": 0.35
+  },
+  "food-pizza": {
+   "src": "food-pizza.glb",
+   "fit": 0.4
+  },
+  "ghost": {
+   "src": "graveyard-character-ghost.glb",
+   "scale": 0.8,
    "rig": "kenney"
   },
-  "female-d": {
-   "src": "people-character-female-d.glb",
-   "scale": 0.85,
+  "grave-A": {
+   "src": "kaykit-grave_A.glb",
+   "scale": 0.3
+  },
+  "grave-kenney": {
+   "src": "graveyard-grave.glb",
+   "scale": 0.9
+  },
+  "gravestone": {
+   "src": "kaykit-gravestone.glb",
+   "scale": 0.35
+  },
+  "gravestone-kenney": {
+   "src": "graveyard-gravestone-round.glb",
+   "scale": 1.1
+  },
+  "graveyard-bench": {
+   "src": "graveyard-bench.glb",
+   "fit": 0.7
+  },
+  "graveyard-hay-bale": {
+   "src": "graveyard-hay-bale.glb",
+   "fit": 0.6
+  },
+  "graveyard-lantern-candle": {
+   "src": "graveyard-lantern-candle.glb",
+   "fit": 0.3
+  },
+  "holiday-present-a-cube": {
+   "src": "holiday-present-a-cube.glb",
+   "fit": 0.35
+  },
+  "holiday-present-b-round": {
+   "src": "holiday-present-b-round.glb",
+   "fit": 0.35
+  },
+  "holiday-sled": {
+   "src": "holiday-sled.glb",
+   "fit": 0.7
+  },
+  "holiday-snowman": {
+   "src": "holiday-snowman.glb",
+   "fit": 0.6
+  },
+  "holiday-tree-decorated": {
+   "src": "holiday-tree-decorated.glb",
+   "fit": 0.9
+  },
+  "human": {
+   "src": "dungeon-character-human.glb",
+   "scale": 0.8,
    "rig": "kenney"
   },
-  "male-a": {
-   "src": "people-character-male-a.glb",
-   "scale": 0.85,
+  "keeper": {
+   "src": "graveyard-character-keeper.glb",
+   "scale": 0.8,
    "rig": "kenney"
   },
-  "male-b": {
-   "src": "people-character-male-b.glb",
-   "scale": 0.85,
-   "rig": "kenney"
+  "key": {
+   "src": "kaykit-key.glb",
+   "scale": 0.5
+  },
+  "kk-barrel_large": {
+   "src": "kaykit-barrel_large.glb",
+   "fit": 0.5
+  },
+  "kk-barrel_small": {
+   "src": "kaykit-barrel_small.glb",
+   "fit": 0.4
+  },
+  "kk-bed_decorated": {
+   "src": "kaykit-bed_decorated.glb",
+   "fit": 0.8
+  },
+  "kk-chair": {
+   "src": "kaykit-chair.glb",
+   "fit": 0.35
+  },
+  "kk-crates_stacked": {
+   "src": "kaykit-crates_stacked.glb",
+   "fit": 0.6
+  },
+  "kk-food_burger": {
+   "src": "kaykit-food_burger.glb",
+   "fit": 0.3
+  },
+  "kk-food_dinner": {
+   "src": "kaykit-food_dinner.glb",
+   "fit": 0.4
+  },
+  "kk-food_ingredient_cheese": {
+   "src": "kaykit-food_ingredient_cheese.glb",
+   "fit": 0.3
+  },
+  "kk-food_ingredient_steak": {
+   "src": "kaykit-food_ingredient_steak.glb",
+   "fit": 0.35
+  },
+  "kk-hex-blacksmith": {
+   "src": "kaykit-hex-blacksmith.glb",
+   "fit": 1.3
+  },
+  "kk-hex-castle": {
+   "src": "kaykit-hex-castle.glb",
+   "fit": 2.0
+  },
+  "kk-hex-church": {
+   "src": "kaykit-hex-church.glb",
+   "fit": 1.4
+  },
+  "kk-hex-home_A": {
+   "src": "kaykit-hex-home_A.glb",
+   "fit": 1.2
+  },
+  "kk-hex-home_B": {
+   "src": "kaykit-hex-home_B.glb",
+   "fit": 1.2
+  },
+  "kk-hex-market": {
+   "src": "kaykit-hex-market.glb",
+   "fit": 1.0
+  },
+  "kk-hex-tavern": {
+   "src": "kaykit-hex-tavern.glb",
+   "fit": 1.4
+  },
+  "kk-hex-tent": {
+   "src": "kaykit-hex-tent.glb",
+   "fit": 0.9
+  },
+  "kk-hex-tower_A": {
+   "src": "kaykit-hex-tower_A.glb",
+   "fit": 1.0
+  },
+  "kk-hex-well": {
+   "src": "kaykit-hex-well.glb",
+   "fit": 0.8
+  },
+  "kk-hex-windmill": {
+   "src": "kaykit-hex-windmill.glb",
+   "fit": 1.3
+  },
+  "kk-keg_decorated": {
+   "src": "kaykit-keg_decorated.glb",
+   "fit": 0.55
+  },
+  "kk-oven": {
+   "src": "kaykit-oven.glb",
+   "fit": 0.5
+  },
+  "kk-shelf_large": {
+   "src": "kaykit-shelf_large.glb",
+   "fit": 0.9
+  },
+  "kk-stool": {
+   "src": "kaykit-stool.glb",
+   "fit": 0.3
+  },
+  "knight": {
+   "src": "kaykit-Knight.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "mage": {
+   "src": "kaykit-Mage.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
   },
   "male-c": {
    "src": "people-character-male-c.glb",
    "scale": 0.85,
    "rig": "kenney"
   },
-  "male-d": {
-   "src": "people-character-male-d.glb",
-   "scale": 0.85,
+  "md-chest": {
+   "src": "dungeon-chest.glb",
+   "scale": 1
+  },
+  "md-coin": {
+   "src": "dungeon-coin.glb",
+   "scale": 0.8
+  },
+  "md-key": {
+   "src": "dungeon-key.glb",
+   "scale": 0.8
+  },
+  "md-potion": {
+   "src": "dungeon-potion.glb",
+   "scale": 1
+  },
+  "md-shield": {
+   "src": "dungeon-shield-round.glb",
+   "scale": 1.4
+  },
+  "md-sword": {
+   "src": "dungeon-weapon-sword.glb",
+   "scale": 1.4
+  },
+  "md-table": {
+   "src": "dungeon-table.glb",
+   "scale": 1.1
+  },
+  "orc": {
+   "src": "dungeon-character-orc.glb",
+   "scale": 0.8,
    "rig": "kenney"
   },
-  "male-e": {
-   "src": "people-character-male-e.glb",
-   "scale": 0.85,
-   "rig": "kenney"
+  "pillar": {
+   "src": "kaykit-pillar.glb",
+   "scale": 0.25
   },
-  "worker": {
-   "src": "people-character-worker.glb",
-   "scale": 0.85,
-   "rig": "kenney"
+  "pine": {
+   "src": "graveyard-pine.glb",
+   "scale": 0.65
   },
-  "soldier": {
-   "src": "people-character-soldier.glb",
-   "scale": 0.85,
-   "rig": "kenney"
+  "pine-crooked": {
+   "src": "graveyard-pine-crooked.glb",
+   "scale": 0.65
   },
-  "alien": {
-   "src": "people-character-alien.glb",
-   "scale": 0.85,
-   "rig": "kenney"
+  "pirate-barrel": {
+   "src": "pirate-barrel.glb",
+   "fit": 0.45
+  },
+  "pirate-boat-row-small": {
+   "src": "pirate-boat-row-small.glb",
+   "fit": 0.9
+  },
+  "pirate-cannon": {
+   "src": "pirate-cannon.glb",
+   "fit": 0.7
+  },
+  "pirate-chest": {
+   "src": "pirate-chest.glb",
+   "fit": 0.5
+  },
+  "pirate-crate": {
+   "src": "pirate-crate.glb",
+   "fit": 0.5
+  },
+  "pirate-flag-pirate": {
+   "src": "pirate-flag-pirate.glb",
+   "fit": 0.4
+  },
+  "pirate-palm-bend": {
+   "src": "pirate-palm-bend.glb",
+   "fit": 0.8
+  },
+  "pirate-palm-straight": {
+   "src": "pirate-palm-straight.glb",
+   "fit": 0.8
+  },
+  "pirate-ship-pirate-medium": {
+   "src": "pirate-ship-pirate-medium.glb",
+   "fit": 2.4
+  },
+  "pirate-tool-shovel": {
+   "src": "pirate-tool-shovel.glb",
+   "fit": 0.45
+  },
+  "platformer-coinGold": {
+   "src": "platformer-coinGold.glb",
+   "fit": 0.3
+  },
+  "platformer-crate": {
+   "src": "platformer-crate.glb",
+   "fit": 0.5
+  },
+  "platformer-jewel": {
+   "src": "platformer-jewel.glb",
+   "fit": 0.3
   },
   "robot": {
    "src": "people-character-robot.glb",
    "scale": 0.85,
    "rig": "kenney"
   },
-  "tree-oak": {
-   "src": "nature-tree_oak.glb",
-   "scale": 1.15
+  "rogue": {
+   "src": "kaykit-Rogue.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "rogue-hooded": {
+   "src": "kaykit-Rogue_Hooded.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "shelf-A-big": {
+   "src": "kaykit-shelf_A_big.glb",
+   "scale": 0.3
+  },
+  "shrine-candles": {
+   "src": "kaykit-shrine_candles.glb",
+   "scale": 0.25
+  },
+  "signpost": {
+   "src": "survival-signpost.glb",
+   "scale": 0.8
+  },
+  "skeleton-mage": {
+   "src": "kaykit-Skeleton_Mage.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "skeleton-warrior": {
+   "src": "kaykit-Skeleton_Warrior.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "soldier": {
+   "src": "people-character-soldier.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "survival-box": {
+   "src": "survival-box.glb",
+   "fit": 0.5
+  },
+  "survival-campfire-pit": {
+   "src": "survival-campfire-pit.glb",
+   "fit": 0.6
+  },
+  "survival-tent": {
+   "src": "survival-tent.glb",
+   "fit": 0.9
+  },
+  "survival-tool-pickaxe": {
+   "src": "survival-tool-pickaxe.glb",
+   "fit": 0.45
+  },
+  "survival-tool-shovel": {
+   "src": "survival-tool-shovel.glb",
+   "fit": 0.45
+  },
+  "sword-shield": {
+   "src": "kaykit-sword_shield.glb",
+   "scale": 0.3
+  },
+  "table-medium-decorated-A": {
+   "src": "kaykit-table_medium_decorated_A.glb",
+   "scale": 0.25
+  },
+  "tool-axe": {
+   "src": "survival-tool-axe.glb",
+   "scale": 0.8
+  },
+  "tool-hammer": {
+   "src": "survival-tool-hammer.glb",
+   "scale": 0.8
+  },
+  "town-cart": {
+   "src": "town-cart.glb",
+   "fit": 0.9
+  },
+  "town-fountain-round": {
+   "src": "town-fountain-round.glb",
+   "fit": 1.0
+  },
+  "town-lantern": {
+   "src": "town-lantern.glb",
+   "fit": 0.3
+  },
+  "town-stall-green": {
+   "src": "town-stall-green.glb",
+   "fit": 0.9
+  },
+  "town-stall-red": {
+   "src": "town-stall-red.glb",
+   "fit": 0.9
+  },
+  "town-tree": {
+   "src": "town-tree.glb",
+   "fit": 0.9
+  },
+  "town-tree-crooked": {
+   "src": "town-tree-crooked.glb",
+   "fit": 0.9
+  },
+  "town-tree-high-round": {
+   "src": "town-tree-high-round.glb",
+   "fit": 0.9
   },
   "tree-default": {
    "src": "nature-tree_default.glb",
@@ -235,6 +531,10 @@
   },
   "tree-detailed": {
    "src": "nature-tree_detailed.glb",
+   "scale": 1.15
+  },
+  "tree-oak": {
+   "src": "nature-tree_oak.glb",
    "scale": 1.15
   },
   "tree-pineRoundC": {
@@ -245,74 +545,31 @@
    "src": "nature-tree_pineTallA.glb",
    "scale": 1.15
   },
-  "signpost": {
-   "src": "survival-signpost.glb",
-   "scale": 0.8
+  "vampire": {
+   "src": "graveyard-character-vampire.glb",
+   "scale": 0.8,
+   "rig": "kenney"
+  },
+  "wall": {
+   "src": "kaykit-wall.glb",
+   "scale": 0.25
+  },
+  "wall-cracked": {
+   "src": "kaykit-wall_cracked.glb",
+   "scale": 0.25
+  },
+  "wall-doorway": {
+   "src": "kaykit-wall_doorway.glb",
+   "scale": 0.25
   },
   "workbench-anvil": {
    "src": "survival-workbench-anvil.glb",
    "scale": 0.8
   },
-  "bucket": {
-   "src": "survival-bucket.glb",
-   "scale": 0.8
-  },
-  "tool-axe": {
-   "src": "survival-tool-axe.glb",
-   "scale": 0.8
-  },
-  "tool-hammer": {
-   "src": "survival-tool-hammer.glb",
-   "scale": 0.8
-  },
-  "station-floor": {
-   "src": "station-floor.glb",
-   "scale": 1,
-   "lift": -0.28
-  },
-  "station-wall": {
-   "src": "station-wall.glb",
-   "scale": 1
-  },
-  "station-wall-door": {
-   "src": "station-wall-door.glb",
-   "scale": 1
-  },
-  "station-wall-corner": {
-   "src": "station-wall-corner.glb",
-   "scale": 1
-  },
-  "station-wall-window": {
-   "src": "station-wall-window.glb",
-   "scale": 1
-  },
-  "station-computer": {
-   "src": "station-computer.glb",
-   "scale": 1
-  },
-  "station-computer-system": {
-   "src": "station-computer-system.glb",
-   "scale": 1
-  },
-  "station-display-wall": {
-   "src": "station-display-wall.glb",
-   "scale": 1
-  },
-  "station-container-tall": {
-   "src": "station-container-tall.glb",
-   "scale": 1
-  },
-  "station-table": {
-   "src": "station-table.glb",
-   "scale": 1
-  },
-  "station-bed-single": {
-   "src": "station-bed-single.glb",
-   "scale": 1
-  },
-  "astronaut": {
-   "src": "space-astronaut.glb",
-   "scale": 0.13
+  "zombie": {
+   "src": "graveyard-character-zombie.glb",
+   "scale": 0.8,
+   "rig": "kenney"
   }
  },
  "ground": {
@@ -371,47 +628,199 @@
     },
     {
      "model": "tree-pineTallA"
+    },
+    {
+     "model": "pine"
+    },
+    {
+     "model": "pine-crooked"
+    },
+    {
+     "model": "town-tree"
+    },
+    {
+     "model": "town-tree-crooked"
+    },
+    {
+     "model": "town-tree-high-round"
     }
    ]
   }
  },
  "looks": {
-  "skeleton": "skeleton-warrior",
-  "zombie": "zombie",
-  "vampire": "vampire",
-  "ghost": "ghost",
-  "orc": "orc",
-  "chest": "chest",
-  "coin": "coin-stack-small",
-  "sword": "sword-shield",
-  "shield": "sword-shield",
-  "key": "key",
-  "bottle": "bottle-A-brown",
-  "potion": "bottle-A-labeled-green",
-  "mana-potion": "bottle-C-green",
-  "axe": "tool-axe",
-  "hammer": "tool-hammer",
-  "bucket": "bucket",
-  "anvil": "workbench-anvil",
-  "sign": "signpost",
-  "grave": "grave-A",
-  "gravestone": "gravestone",
-  "altar": "shrine-candles",
-  "woman": "female-a",
-  "old-woman": "female-b",
-  "old-man": "male-c",
-  "robot": "robot",
   "alien": "alien",
-  "knight": "knight",
-  "wizard": "mage",
-  "ranger": "rogue-hooded",
+  "altar": [
+   "shrine-candles",
+   "altar-stone"
+  ],
+  "anvil": "workbench-anvil",
+  "apple": "food-apple",
+  "axe": "tool-axe",
+  "barrel": [
+   "kk-barrel_small",
+   "kk-barrel_large",
+   "kk-keg_decorated",
+   "pirate-barrel"
+  ],
+  "bed": "kk-bed_decorated",
+  "bench": "graveyard-bench",
+  "boat": "boats-boat-fishing-small",
+  "bookshelf": [
+   "shelf-A-big",
+   "kk-shelf_large"
+  ],
+  "bottle": "bottle-A-brown",
+  "bread": "food-bread",
+  "bucket": "bucket",
+  "burger": [
+   "kk-food_burger",
+   "food-burger",
+   "food-pizza"
+  ],
+  "cake": "food-cake",
+  "campfire": "survival-campfire-pit",
+  "cannon": "pirate-cannon",
+  "cart": "town-cart",
+  "castle": "kk-hex-castle",
+  "catapult": [
+   "castle-siege-catapult",
+   "castle-siege-ballista"
+  ],
+  "chair": [
+   "kk-chair",
+   "kk-stool"
+  ],
+  "cheese": [
+   "kk-food_ingredient_cheese",
+   "food-cheese"
+  ],
+  "chef": "employee",
+  "chest": [
+   "chest",
+   "chest-gold",
+   "pirate-chest",
+   "md-chest"
+  ],
+  "christmas-tree": "holiday-tree-decorated",
+  "church": "kk-hex-church",
+  "coffee": "food-cup-coffee",
+  "coin": [
+   "coin-stack-small",
+   "md-coin",
+   "platformer-coinGold"
+  ],
+  "crate": [
+   "kk-crates_stacked",
+   "pirate-crate",
+   "platformer-crate",
+   "survival-box"
+  ],
   "dwarf": "barbarian",
+  "fish": "food-fish",
+  "flag": [
+   "castle-flag",
+   "pirate-flag-pirate"
+  ],
+  "fountain": "town-fountain-round",
+  "gem": "platformer-jewel",
+  "ghost": "ghost",
+  "grave": [
+   "grave-A",
+   "grave-kenney"
+  ],
+  "gravestone": [
+   "gravestone",
+   "gravestone-kenney"
+  ],
+  "guard": "soldier",
+  "hammer": "tool-hammer",
+  "haystack": "graveyard-hay-bale",
+  "house": [
+   "kk-hex-home_A",
+   "kk-hex-home_B"
+  ],
+  "key": [
+   "key",
+   "md-key"
+  ],
+  "knight": "knight",
+  "lantern": [
+   "town-lantern",
+   "graveyard-lantern-candle"
+  ],
+  "mana-potion": "bottle-C-green",
+  "meat": [
+   "kk-food_ingredient_steak",
+   "kk-food_dinner",
+   "food-meat-cooked"
+  ],
   "monk": "rogue",
-  "wraith": "skeleton-mage",
-  "priest": "keeper",
-  "villager": "human",
+  "old-man": "male-c",
+  "old-woman": "female-b",
+  "orc": "orc",
+  "palm-tree": [
+   "pirate-palm-straight",
+   "pirate-palm-bend"
+  ],
   "peasant": "human",
-  "table": "table-medium-decorated-A",
-  "bookshelf": "shelf-A-big"
+  "pickaxe": "survival-tool-pickaxe",
+  "pirate-ship": "pirate-ship-pirate-medium",
+  "potion": [
+   "bottle-A-labeled-green",
+   "md-potion"
+  ],
+  "present": [
+   "holiday-present-a-cube",
+   "holiday-present-b-round"
+  ],
+  "priest": "keeper",
+  "ranger": "rogue-hooded",
+  "robot": "robot",
+  "rowboat": "pirate-boat-row-small",
+  "shield": [
+   "sword-shield",
+   "md-shield"
+  ],
+  "ship": "boats-ship-small",
+  "shop": "kk-hex-blacksmith",
+  "shovel": [
+   "pirate-tool-shovel",
+   "survival-tool-shovel"
+  ],
+  "sign": "signpost",
+  "skeleton": "skeleton-warrior",
+  "sled": "holiday-sled",
+  "snowman": "holiday-snowman",
+  "stall": [
+   "kk-hex-market",
+   "town-stall-red",
+   "town-stall-green"
+  ],
+  "stove": "kk-oven",
+  "sword": [
+   "sword-shield",
+   "md-sword"
+  ],
+  "table": [
+   "table-medium-decorated-A",
+   "md-table"
+  ],
+  "tavern": "kk-hex-tavern",
+  "tent": [
+   "kk-hex-tent",
+   "survival-tent"
+  ],
+  "tower": [
+   "kk-hex-tower_A",
+   "castle-tower-square"
+  ],
+  "vampire": "vampire",
+  "villager": "human",
+  "well": "kk-hex-well",
+  "windmill": "kk-hex-windmill",
+  "wizard": "mage",
+  "woman": "female-a",
+  "wraith": "skeleton-mage",
+  "zombie": "zombie"
  }
 }

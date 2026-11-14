@@ -57,64 +57,56 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     `round_started` the view already shows is skipped.
   - A refetch asked for during another runs once that one's done, and a fetch
     whose `last_seq` is behind events already applied fetches again.
-  - The map is `lib/map/renderer.ts`: WebGL2, one atlas texture, instanced quads.
-    Effects live in the fragment shader.
-  - **Isometric:** a tileset with `"projection": "iso"` (the default,
-    `stone-soup-iso`) draws squares as diamonds. `lib/map/projection.ts` says where
-    a square lands in the drawing; the renderer, the zoom and the HTML over the map
-    all work in its units (squares top-down, diamond widths isometric).
-    - Ground is drawn first. Then walls (`block`, or `half` where a full block would
-      hide the ground behind it), trees and creatures stand up, drawn back to front
-      by `x + y`. Shadows, rings and places without a picture lie on the ground.
-    - A tree or wall in front of anything on the map (creatures, items, places,
-      even those drawn as a mark on the ground) fades (`seeThrough`), down to
-      35%, by how much of it it covers, so nothing is lost behind one.
-    - Each quad says which square it's on and how (`MODE`), so the light map
-      still works: ground by its own point, things standing by their square, each
-      face of a block by the square it faces.
-    - Sheets can have their own `tile_width` and `tile_height`; `tile_size` is a
-      diamond's width. A `TileRef`'s `scale` draws it bigger, like the trees.
-    - Particles move in squares; isometric, each moves on the screen from where it
-      started, so rain still falls straight down.
-    - Top-down tilesets still work and can be picked per player. Their walls get
-      the drawn front face and shade instead (`#depth`).
-  - **3D** (`lib/map/renderer3d.ts`, `MapView3D.svelte`): a tileset with a
-    `solid` section is drawn in 3D with three.js, by default. Each player can
-    switch with the 2D/3D button on the map; the choice is per browser
-    (`lib/map/mode.svelte.ts`, `dm.map` in `localStorage`). If 3D can't start
-    (no WebGL), that browser is switched to 2D.
+  - **The map** is 3D, always (`lib/map/renderer3d.ts`, `MapView3D.svelte`), drawn
+    with three.js from a tileset's model kit. There's no 2D map and no choosing:
+    where WebGL can't start, `MapGrid.svelte` draws a plain grid instead.
+    - **Which tileset:** the server sets each game's from its story
+      (`prompts::tileset_for`): a prompt's `tileset`, or the premise's words, as
+      `kaykit-kenney` (fantasy), `kenney-scifi` or `present-day`. Games from before
+      draw with the nearest (`drawnWith` in `lib/tileset.ts`).
+    - Those three are made by `web/scripts/add-model-tilesets.py` from Stone Soup
+      (`stone-soup-iso`) and Station, whose sheets they borrow. Those two are
+      never drawn as maps themselves: their pictures draw the party cards, the map
+      key, and anything without a model.
     - `MapView3D` is imported dynamically in `Game.svelte`, so three.js stays out
       of the main bundle. Keep it that way: nothing else should import three.
-    - Floors are flat squares and walls and rock are boxes, both instanced by
-      texture. Trees and things are pictures turned to face the camera, leaning
-      back when it's high. `solid` in the manifest names each ground's `top`,
-      `side`, `height` and `door` textures (32×32, on the `solid` sheet).
-    - Light is the 2D light texture, sampled by a few lines added to three's
-      shaders (`#lit`): a top at its own square, a side at the square it faces, a
-      picture at the square it stands on. So light, fog and memory match 2D.
-    - Nobody is lost from view: trees in front of someone fade, walls and rock
-      in front of them are cut down to stubs, and everyone is also drawn faintly
-      through walls.
-    - The HTML over the map (badges, floating words) is placed after each frame
-      through `onFrame`, which projects map points to the screen.
-    - A plain wheel scrolls the page; Ctrl or a trackpad pinch zooms, as in 2D.
     - **Models:** a tileset's `models` names a kit in `web/public/tilesets/models`
-      (`fantasy.json` for Stone Soup, `modern.json` for Station), read by
+      (`fantasy.json`, `modern.json`, `present.json`), read by
       `lib/map/models.ts`. It says which GLB draws each kind of ground (`floor`,
       `wall` along the edges of open ground, `pillar`, `door`, `block`, `over`) and
       each look. Anything it leaves out, or that hasn't loaded yet, is drawn from
-      the tileset's pictures as above.
+      the tileset: floors as flat squares and walls and rock as boxes (its `solid`
+      section's 32×32 textures), and trees and things as pictures turned to face
+      the camera, leaning back when it's high.
     - The GLBs are KayKit's and Kenney's (CC0), built by
-      `web/scripts/build-models.mjs` (see the folder's README). Characters keep
-      only the clips a kit's `rigs` name: idle, walk, hit and dead.
+      `web/scripts/build-models.mjs` (see the folder's README). The kits are
+      written by `web/scripts/build-model-kits.py`: each look lists its models
+      best first, and a kit takes the first it allows; a group in the list is
+      several to vary among, and each thing picks one by its id. Don't edit the
+      kit files by hand. A model's `fit` sizes it to a number of squares across.
+    - Looks like vehicles, buildings and furniture exist for the models. Stone
+      Soup and Station draw them with borrowed pictures (`FALLBACKS` in
+      `web/scripts/add-look-fallbacks.py`) until they have art.
+    - Characters keep only the clips a kit's `rigs` name: idle, walk, hit and
+      dead.
     - Floors, walls and pillars are instanced, and walls are cut down like blocks.
       Characters and trees get their own copies of their materials, lit at their
       square, so they can flash and fade on their own.
+    - Light is the light texture (below), sampled by a few lines added to three's
+      shaders (`#shade`): a top at its own square, a side at the square it faces,
+      a character or picture at the square it stands on. Models are also shaded a
+      little by an ambient and a directional light.
+    - Nobody is lost from view: trees in front of someone fade, walls and rock
+      in front of them are cut down to stubs, and everyone is also drawn faintly
+      through walls.
     - Characters are drawn in three passes (`#render`): the map, then their
       silhouettes where the map hides them, then them. A background colour clears
       the screen whatever `autoClear` says, so it's taken away for the later ones.
     - Model textures come in as `blob:` URLs, which the CSP allows for images
       and connections.
+    - The HTML over the map (badges, floating words) is placed after each frame
+      through `onFrame`, which projects map points to the screen.
+    - A plain wheel scrolls the page; Ctrl or a trackpad pinch zooms.
     - `cargo test -p dm-engine` checks every kit's files, looks and ground exist.
   - **Light** (`lib/map/lighting.ts`) is a texture, two texels a square, that
     everything is multiplied by. The sky lights open ground by the game's `tone`
@@ -122,31 +114,14 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     character carries a light, and features whose name or look says fire or glow
     (`lightOf`) and `*` squares give off their own, stopped by walls as sight is.
     Its alpha says what the party knows of each square, and the shader draws
-    remembered ground as a dim, cold memory. Pass `unlit` for anything that should
-    glow regardless (rings, particles, glows).
+    remembered ground as a dim, cold memory.
   - **Happenings** (`lib/map/happenings.ts`) are what a round did, worked out by
     comparing states: hurt, healed, levelled, a new condition, fell, or gone from
-    sight. The renderer flashes, shakes and bursts for them; `MapView` floats the
-    words. Something leaving sight isn't "gone" unless its square is still seen.
-    `newArea` tells a new map from more of this one (fog changes the rows every
-    move).
-  - **Particles** (`lib/map/particles.ts`) are the bursts, and the place's own:
-    embers, sparkles, fireflies at night, dust in lit rooms, mist, rain, snow and
-    fog. They come only from squares in sight, at most 450 at once.
-  - **Depth:** walls get a front face above open ground and a lit top edge;
-    floors beside walls are shaded; the living bob a pixel.
-  - `prefers-reduced-motion` turns off flicker, particles, bobbing, shakes and
-    fades.
-  - **Zoom** is a view (`lib/map/view.ts`): the zoom, and the point at the top
-    left, in drawing units.
-    - The renderer draws it through `u_view`, so zoomed pixels stay sharp.
-    - The HTML over the map sits in one `.layer`, scaled and moved to match.
-    - Anything new laid over the map goes in that layer, or it won't line up when
-      zoomed.
-    - The map box uses `overflow: clip`, not `hidden`: the zoomed layer overhangs
-      it, and a hidden-overflow box can still be scrolled by a drag.
-  - HTML is laid over the map for text, and `MapGrid.svelte` is the fallback without
-    WebGL2.
+    sight. The map flashes characters for them, plays their hit and fall, and
+    `MapView3D` floats the words. Something leaving sight isn't "gone" unless its
+    square is still seen. `newArea` tells a new map from more of this one (fog
+    changes the rows every move).
+  - `prefers-reduced-motion` turns off flicker, animation, turning and fades.
   - **Wide screens:** from 960px the game fills the window and never scrolls as a
     page. The map column and the story column scroll on their own, and the action
     box sits at the bottom of the story's column. `App.svelte` passes the top bar's
@@ -187,8 +162,8 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   add a new entry.
 - **Look names live in `assets/looks.json`.** The engine (`include_str!`) and the web
   app (a JSON import) both read it. Changing a look means updating every tileset
-  manifest. `cargo test -p dm-engine` checks every tileset draws every look and kind
-  of ground.
+  manifest, and the model kits (`build-model-kits.py`). `cargo test -p dm-engine`
+  checks every tileset draws every look and kind of ground.
 - **Descriptions** come from the DM, through changes like everything else.
   - `add` and `give` take an optional `description`, and `describe` takes an `id`
     (anything on the map) or an `item` (something carried).
@@ -411,5 +386,8 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     sprites for the looks it has no art for, so build Stone Soup first.
   - **Adding a look** to `assets/looks.json` means every tileset must draw it. Add
     its nearest existing look to `FALLBACKS` in `web/scripts/add-look-fallbacks.py`
-    and run it on the hand-made manifests (the Kenney ones); the build scripts run
-    it themselves. Then give the look its real art where a tileset has some.
+    (the build scripts run it), give it models in `build-model-kits.py`, and run
+    that and `add-model-tilesets.py`. Then give it real art where a tileset has
+    some.
+  - The model tilesets (`kaykit-kenney`, `kenney-scifi`, `present-day`) are made by
+    `add-model-tilesets.py`; never edit their manifests by hand.

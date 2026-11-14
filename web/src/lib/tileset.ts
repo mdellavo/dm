@@ -78,7 +78,16 @@ export interface Rect {
   h: number;
 }
 
-export const DEFAULT_TILESET = "stone-soup-iso";
+export const DEFAULT_TILESET = "kaykit-kenney";
+/// The tilesets drawn with models, which every game is drawn with.
+const MODEL_TILESETS = new Set(["kaykit-kenney", "kaykit", "kenney-fantasy", "kenney-scifi", "present-day"]);
+
+/// The tileset a game is drawn with: its own, or for a game made before every
+/// game was drawn with models, the model tileset nearest the one it had.
+export function drawnWith(id: string | null | undefined): string {
+  if (id && MODEL_TILESETS.has(id)) return id;
+  return id === "station" ? "kenney-scifi" : DEFAULT_TILESET;
+}
 const PLAYER_LOOKS: string[] = shared.player_looks;
 const ITEM_WORDS: Record<string, string> = shared.item_words;
 
@@ -243,23 +252,6 @@ export function itemLook(item: string): string | null {
   const words = item.toLowerCase().split(/[^\p{L}\p{N}]+/u).reverse();
   for (const word of words) if (ITEM_WORDS[word]) return ITEM_WORDS[word]!;
   return null;
-}
-
-export interface TilesetInfo {
-  id: string;
-  name: string;
-}
-
-let index: Promise<{ default: string; tilesets: TilesetInfo[] }> | null = null;
-
-/// The tilesets there are to choose from.
-export function tilesets(): Promise<{ default: string; tilesets: TilesetInfo[] }> {
-  index ??= fetch("/tilesets/index.json", { cache: "no-cache" }).then((response) => {
-    if (!response.ok) throw new Error("Couldn't load the list of tilesets.");
-    return response.json();
-  });
-  index.catch(() => (index = null));
-  return index;
 }
 
 const loaded = new Map<string, Promise<Tileset>>();

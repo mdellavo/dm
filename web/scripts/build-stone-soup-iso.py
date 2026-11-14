@@ -274,8 +274,6 @@ manifest = {
     "looks": {name: {"sheet": "sprites", "index": sprite_at[name]} for name in looks},
     # The 3D map: each kind of ground's top, the sides of what stands up and how tall
     # (in squares), and a door's face. Trees and the like come from "over" above.
-    # The 3D map's models (web/public/tilesets/models, built by build-models.mjs).
-    "models": "../models/fantasy.json",
     "solid": {
         ".": {"top": solid_at["grass"]},
         ",": {"top": solid_at["dirt"]},
@@ -293,5 +291,7 @@ manifest = {
 json.dump(manifest, open(f"{OUT}/manifest.json", "w"), indent=1)
 # Looks without art here (sci-fi and modern ones) borrow the nearest that has some.
 subprocess.run([sys.executable, f"{REPO}/web/scripts/add-look-fallbacks.py", f"{OUT}/manifest.json"], cwd=REPO, check=True)
+# Its twin with 3D models (kaykit-kenney or kenney-scifi) borrows its sheets.
+subprocess.run([sys.executable, f"{REPO}/web/scripts/add-model-tilesets.py"], cwd=REPO, check=True)
 print("sprites:", len(sprite_list), "floors:", len(floor_list), "blocks:", len(block_list), "solid:", len(solid_list))
 shutil.rmtree(WORK)

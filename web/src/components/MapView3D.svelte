@@ -1,19 +1,20 @@
 <script lang="ts">
-  // The map in 3D (`lib/map/renderer3d.ts`): drag to turn and tilt it, right-drag or
-  // two fingers to move it, pinch or Ctrl-scroll to zoom, or use the buttons. As in
-  // 2D, hovering (or tapping, on a touch screen) says what's on a square, creatures
-  // wear their key's letter, and what a round did floats up from where it happened.
-  // This is loaded only when someone picks 3D, so three.js isn't in the main bundle.
+  // The map, in 3D (`lib/map/renderer3d.ts`): drag to turn and tilt it, right-drag
+  // or two fingers to move it, pinch or Ctrl-scroll to zoom, or use the buttons.
+  // Hovering (or tapping, on a touch screen) says what's on a square, creatures wear
+  // their key's letter, and what a round did floats up from where it happened.
+  // It's loaded on its own, so three.js isn't in the main bundle.
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
   import { happenings, type Happening } from "../lib/map/happenings";
-  import { showIn3d } from "../lib/map/mode.svelte";
   import { projection } from "../lib/map/projection";
   import { Map3D } from "../lib/map/renderer3d";
   import type { Tileset } from "../lib/tileset";
   import type { Entity, GameState } from "../lib/types";
 
-  let { state: world, me, tiles, tone = null }: { state: GameState; me: string; tiles: Tileset; tone?: string | null } = $props();
+  // `onfail` is told when this browser can't draw in 3D (no WebGL), to show the
+  // map another way.
+  let { state: world, me, tiles, tone = null, onfail }: { state: GameState; me: string; tiles: Tileset; tone?: string | null; onfail: () => void } = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
   let box: HTMLElement | undefined = $state();
@@ -21,7 +22,7 @@
   let map: Map3D | null = null;
   let hover = $state<{ x: number; y: number; left: number; top: number } | null>(null);
   let picked = $state<{ x: number; y: number } | null>(null);
-  // The same shape as the isometric map, so switching doesn't move the page about.
+  // The map's shape on the page, wider than tall, as its tileset says.
   const shape = $derived(projection(tiles.manifest, world.width, world.height));
   const observers: { disconnect(): void }[] = [];
 
@@ -30,8 +31,8 @@
     try {
       map = new Map3D(canvas, tiles);
     } catch (error) {
-      console.warn("Falling back to the 2D map:", error);
-      showIn3d(false);
+      console.warn("Can't draw the map in 3D:", error);
+      onfail();
       return;
     }
     map.onFrame = place;
@@ -205,7 +206,6 @@
     <button aria-label="Turn left" title="Turn left" onclick={() => map?.quarter(-1)}>⟲</button>
     <button aria-label="Turn right" title="Turn right" onclick={() => map?.quarter(1)}>⟳</button>
     <button aria-label="Show the whole map" title="Show the whole map" onclick={() => map?.reset()}>⤢</button>
-    <button class="mode" title="Show the map flat" onclick={() => showIn3d(false)}>2D</button>
   </div>
 </div>
 {#if pickedHere}
@@ -290,7 +290,6 @@
     border-color: rgb(255 255 255 / 0.14);
     color: var(--text);
   }
-  .controls .mode { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; }
   @media (pointer: coarse) { .controls button { width: 36px; height: 36px; } }
   .tip {
     position: absolute;
