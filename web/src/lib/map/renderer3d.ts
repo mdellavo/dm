@@ -229,11 +229,12 @@ export class Map3D {
     this.#loop();
   }
 
-  /// Back to the whole map, seen from the isometric side.
+  /// Back to the whole map the party knows, seen from the isometric side.
   reset(animate = true) {
     const state = this.#state;
     if (!state) return;
-    this.#controls.target.set(state.width / 2, 0, state.height / 2);
+    const known = knownArea(state);
+    this.#controls.target.set((known.left + known.right) / 2, 0, (known.top + known.bottom) / 2);
     if (animate && !this.#still) {
       this.#turn = { from: this.#controls.getAzimuthalAngle(), to: nearest(this.#controls.getAzimuthalAngle(), AZIMUTH), polarFrom: this.#controls.getPolarAngle(), polarTo: POLAR, start: performance.now() };
     } else {
@@ -849,15 +850,16 @@ export class Map3D {
     this.#controls.update();
   }
 
-  /// The zoom that shows the whole map from where the camera is.
+  /// The zoom that shows the whole map the party knows, from where the camera is.
   #fit() {
     const state = this.#state;
     if (!state) return;
     this.#resize();
     this.#camera.updateMatrixWorld();
     const corner = new THREE.Vector3();
+    const known = knownArea(state);
     let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
-    for (const [x, z] of [[0, 0], [state.width, 0], [0, state.height], [state.width, state.height]] as const) {
+    for (const [x, z] of [[known.left, known.top], [known.right, known.top], [known.left, known.bottom], [known.right, known.bottom]] as const) {
       for (const y of [0, 1.2]) {
         corner.set(x, y, z).applyMatrix4(this.#camera.matrixWorldInverse);
         [minX, maxX, minY, maxY] = [Math.min(minX, corner.x), Math.max(maxX, corner.x), Math.min(minY, corner.y), Math.max(maxY, corner.y)];
@@ -866,7 +868,7 @@ export class Map3D {
     const width = this.#camera.right - this.#camera.left;
     const height = this.#camera.top - this.#camera.bottom;
     this.#fitZoom = Math.min(width / (maxX - minX), height / (maxY - minY)) * 0.96;
-    this.#controls.minZoom = this.#fitZoom * 0.7;
+    this.#controls.minZoom = this.#fitZoom * 0.4;
     this.#controls.maxZoom = this.#fitZoom * 6;
   }
 
@@ -1149,6 +1151,19 @@ export class Map3D {
     const at = this.#position(shown, performance.now());
     return { x: at.x + 0.5, y: at.y + 0.5, height: shown.height };
   };
+}
+
+/// The squares the party knows, in map units: everything but darkness, or the
+/// whole map if that's all there is.
+function knownArea(state: GameState): { left: number; top: number; right: number; bottom: number } {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  state.rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === " ") continue;
+      [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x + 1), Math.max(bottom, y + 1)];
+    }
+  });
+  return left === Infinity ? { left: 0, top: 0, right: state.width, bottom: state.height } : { left, top, right, bottom };
 }
 
 function add<T>(map: Map<string, T[]>, key: string, value: T) {

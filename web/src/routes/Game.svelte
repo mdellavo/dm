@@ -4,7 +4,6 @@
   import { link, router } from "../lib/router.svelte";
   import Lobby from "../components/Lobby.svelte";
   import MapGrid from "../components/MapGrid.svelte";
-  import { projection } from "../lib/map/projection";
   import { drawnWith, tileset, type Tileset } from "../lib/tileset";
   import MapKey from "../components/MapKey.svelte";
   import PartyCards from "../components/PartyCards.svelte";
@@ -30,8 +29,6 @@
   let tiles = $state<Tileset | null>(null);
   // The map in 3D, or, where that can't load or start, drawn plainly.
   let plain = $state(false);
-  // The map's shape as drawn: wider than it is tall, as its tileset says.
-  const drawn = $derived(game ? projection({ projection: tiles?.manifest.projection }, game.state.width, game.state.height) : { width: 1, height: 1 });
   let joining = $state(false);
 
   // Every game is drawn with models, by the tileset its story set.
@@ -90,9 +87,10 @@
     return () => clearInterval(timer);
   });
 
-  // What's on screen. On a wide screen the map and party are always there, and the
-  // story and the party's chat share a column as tabs. On a phone a bar at the
-  // bottom picks one of the four, and the action box stays docked above it.
+  // What's on screen. On a wide screen the map fills the window, and the story, the
+  // party and the party's chat share a sidebar as tabs, with the action box at its
+  // foot. On a phone a bar at the bottom picks one of the four, and the action box
+  // stays docked above it.
   type View = "story" | "map" | "chat" | "party";
   let view = $state<View>("story");
   const phoneQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 959px)") : null;
@@ -103,7 +101,7 @@
     phoneQuery.addEventListener("change", changed);
     return () => phoneQuery.removeEventListener("change", changed);
   });
-  const panel = $derived<View>(narrow ? view : view === "chat" ? "chat" : "story");
+  const panel = $derived<View>(narrow || view !== "map" ? view : "story");
 
   // Each view counts what arrived while it wasn't showing.
   let chatSeen = $state(Infinity);
@@ -230,6 +228,7 @@
   let actionBox: ActionBox | undefined = $state();
   function fromSheet(text: string) {
     if (narrow && view !== "story" && view !== "map") show("story");
+    else if (!narrow && view === "chat") view = "story";
     actionBox?.add(text);
   }
 
@@ -300,66 +299,67 @@
       </div>
     </header>
     <div class="layout view-{panel}">
-      <section class="world">
-        <div class="card map-card" class:fullscreen bind:this={mapCard} style:--aspect="{drawn.width} / {drawn.height}">
-          {#if game.rounds.length === 0}
-            <!-- Until the opening is played, the world is only the server's blank
-                 starting field, so the map waits for the DM's. -->
-            <div class="map-loading map-waiting" style:aspect-ratio="{drawn.width} / {drawn.height}">
-              <p>{game.status === "lobby" ? "The map appears when the story begins." : "The DM is setting the scene…"}</p>
-            </div>
-          {:else if plain}
-            <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
-          {:else if tiles}
-            {#key tiles}
-              <!-- three.js loads on its own, after the rest of the page. -->
-              {#await import("../components/MapView3D.svelte")}
-                <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
-              {:then { default: MapView3D }}
-                <MapView3D state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} onfail={() => (plain = true)} />
-              {:catch}
-                <MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} />
-              {/await}
-            {/key}
-          {:else}
-            <div class="map-loading" style:aspect-ratio="{drawn.width} / {drawn.height}"></div>
-          {/if}
-          {#if game.rounds.length > 0}<MapKey state={game.state} {tiles} />{/if}
-          <div class="map-tools">
-            {#if canFullscreen}
-              <button class="quiet" onclick={toggleFullscreen}>{fullscreen ? "Exit full screen" : "⛶ Full screen"}</button>
-            {/if}
+      <section class="world card" class:fullscreen bind:this={mapCard}>
+        {#if game.rounds.length === 0}
+          <!-- Until the opening is played, the world is only the server's blank
+               starting field, so the map waits for the DM's. -->
+          <div class="map-loading map-waiting">
+            <p>{game.status === "lobby" ? "The map appears when the story begins." : "The DM is setting the scene…"}</p>
           </div>
-        </div>
-        <PartyCards
-          state={game.state}
-          members={game.members}
-          online={live.online}
-          {tiles}
-          me={live.game?.me.user_id ?? null}
-          onact={live.game && game.status === "active" ? fromSheet : null}
-        />
+        {:else if plain}
+          <div class="plain"><MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} /></div>
+        {:else if tiles}
+          {#key tiles}
+            <!-- three.js loads on its own, after the rest of the page. -->
+            {#await import("../components/MapView3D.svelte")}
+              <div class="map-loading"></div>
+            {:then { default: MapView3D }}
+              <MapView3D state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} onfail={() => (plain = true)} />
+            {:catch}
+              <div class="plain"><MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} /></div>
+            {/await}
+          {/key}
+        {:else}
+          <div class="map-loading"></div>
+        {/if}
+        {#if canFullscreen}
+          <button class="fullscreen-toggle" onclick={toggleFullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"} title={fullscreen ? "Exit full screen" : "Full screen"}>{fullscreen ? "✕" : "⛶"}</button>
+        {/if}
       </section>
       <section class="play">
         {#if live.game}<Requests {live} requests={live.game.requests} />{/if}
-        {#if !narrow && live.game}
+        {#if !narrow}
           <div class="tabs" role="tablist">
             <button role="tab" aria-selected={panel === "story"} class:active={panel === "story"} onclick={() => (view = "story")}>
               Story
               {#if live.thinking !== null && panel !== "story"}<span class="badge thinking" title="The DM is playing a round">…</span>
               {:else if newRounds}<span class="badge">{newRounds}</span>{/if}
             </button>
-            <button role="tab" aria-selected={panel === "chat"} class:active={panel === "chat"} onclick={() => (view = "chat")}>
-              Party chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
-            </button>
+            <button role="tab" aria-selected={panel === "party"} class:active={panel === "party"} onclick={() => (view = "party")}>Party</button>
+            {#if live.game}
+              <button role="tab" aria-selected={panel === "chat"} class:active={panel === "chat"} onclick={() => (view = "chat")}>
+                Chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
+              </button>
+            {/if}
           </div>
         {/if}
-        <!-- Both stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
+        <!-- All stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
         <div class="story-panel" hidden={panel !== "story"} bind:this={storyPanel} onscroll={checkLatest}>
           <Story rounds={game.rounds} members={game.members} thinking={live.thinking} draft={live.draft} acting={live.playing} over={game.status === "over"} />
           {#if awayFromLatest}
             <button class="latest" onclick={toLatest}>Latest <span aria-hidden="true">↓</span></button>
           {/if}
+        </div>
+        <div class="party-panel" hidden={panel !== "party"}>
+          <PartyCards
+            state={game.state}
+            members={game.members}
+            online={live.online}
+            {tiles}
+            me={live.game?.me.user_id ?? null}
+            onact={live.game && game.status === "active" ? fromSheet : null}
+          />
+          {#if game.rounds.length > 0}<MapKey state={game.state} {tiles} />{/if}
         </div>
         {#if live.game}
           <div class="chat-panel" hidden={panel !== "chat"}>
@@ -367,7 +367,7 @@
           </div>
         {/if}
         {#if game.status === "active"}
-          <div class="act" hidden={!(panel === "story" || (narrow && panel === "map"))}>
+          <div class="act" hidden={panel === "chat" || (narrow && panel === "party")}>
             {#if live.game}
               <ActionBox {live} game={live.game} bind:this={actionBox} />
             {:else if live.watched}
@@ -399,7 +399,6 @@
 {/if}
 
 <style>
-  .game { max-width: 1280px; }
   /* One quiet line: the premise (click for all of it), the quest, and the tools. */
   .title { display: flex; justify-content: space-between; gap: 0.5rem 1rem; align-items: center; margin-bottom: 0.75rem; }
   .about { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.25rem 1rem; flex-wrap: wrap; }
@@ -435,19 +434,39 @@
   @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
   .conn { font-size: 0.85rem; }
   .watching-tag { font-size: 0.78rem; color: var(--accent); border: 1px solid var(--line); border-radius: 99px; padding: 0.1em 0.6em; white-space: nowrap; margin-right: 0.25rem; }
-  /* On a phone: the map, then the story and the action box, then the party. */
+  /* On a phone: one view at a time (see .docked); the map, when shown, fills the
+     screen above the action box. */
   .layout { display: flex; flex-direction: column; gap: 1rem; }
-  .world { display: contents; }
-  .map-card { order: 1; padding: 0.75rem; }
-  .play { order: 2; }
-  .world > :global(.party) { order: 3; }
   .play { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
   .over { text-align: center; }
+
+  /* The map: as big as its box, whatever the map's own shape. */
+  .world { position: relative; display: flex; flex-direction: column; padding: 0.5rem; min-width: 0; min-height: 0; }
+  .world > :global(.map), .world > .map-loading, .world > .plain { flex: 1 1 auto; min-height: 0; }
   .map-loading { width: 100%; border-radius: 6px; background: #0e0e10; }
   .map-waiting { display: grid; place-items: center; padding: 1rem; text-align: center; }
   .map-waiting p { margin: 0; color: var(--muted); font-family: var(--serif); font-size: 1.05rem; }
-  .map-tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; margin: 0.75rem 0 0; flex-wrap: wrap; }
-  .map-tools > button { font-size: 0.8rem; margin-right: auto; padding-left: 0; }
+  .plain { overflow: auto; }
+  .fullscreen-toggle {
+    position: absolute;
+    left: 1rem;
+    bottom: 1rem;
+    z-index: 3;
+    width: 2.1rem;
+    height: 2.1rem;
+    padding: 0;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--surface) 85%, transparent);
+    backdrop-filter: blur(4px);
+    font-size: 1rem;
+    line-height: 1;
+  }
+  /* The map filling the screen. */
+  .world.fullscreen { height: 100dvh; background: var(--bg); border: 0; border-radius: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .world.fullscreen .fullscreen-toggle { left: max(1rem, env(safe-area-inset-left)); bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+  .party-panel { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+  .party-panel > :global(.key) { margin-top: 0; padding: 0.9rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
   [hidden] { display: none !important; }
   .story-panel { position: relative; }
   .latest {
@@ -468,21 +487,15 @@
   /* Just a switch for showing it: the action box stays sticky within the column. */
   .act { display: contents; }
 
-  /* The map filling the screen: as big as fits, centred, with its key below. */
-  .map-card.fullscreen { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.5rem; background: var(--bg); border: 0; border-radius: 0; padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left)); }
-  .map-card.fullscreen > :global(.map), .map-card.fullscreen > :global(.grid) { width: min(100%, calc((100dvh - 6.5rem) * var(--aspect))); }
-  .map-card.fullscreen .map-tools { margin: 0; }
-
   /* On a phone: one view at a time, picked in the bar at the bottom. */
   .docked { --dock: 3.6rem; --act-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 0.5rem); --chat-height: max(320px, calc(100dvh - 15rem - var(--dock))); padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 1.5rem); }
   .docked .title { align-items: flex-start; }
   /* On a phone, centred just above the docked action box. */
   .docked .latest { position: fixed; bottom: calc(var(--act-bottom) + 9.25rem); left: 50%; transform: translateX(-50%); float: none; margin: 0; }
   .docked .premise { font-size: 1.02rem; }
-  .docked .layout:not(.view-map) .map-card:not(.fullscreen) { display: none; }
-  .docked .layout:not(.view-party) .world > :global(.party) { display: none; }
-  .docked .layout.view-party .play { display: none; }
-  .docked .map-card { padding: 0.5rem; }
+  .docked .layout:not(.view-map) .world:not(.fullscreen) { display: none; }
+  .docked .world:not(.fullscreen) { height: max(280px, calc(100dvh - var(--dock) - env(safe-area-inset-bottom) - 15rem)); padding: 0.35rem; }
+  .docked .fullscreen-toggle { left: 0.75rem; bottom: 0.75rem; }
   .dock {
     position: fixed;
     left: 0;
@@ -518,17 +531,18 @@
   :global(body:has(textarea:focus, input:focus)) .dock { display: none; }
   :global(body:has(textarea:focus, input:focus)) .docked { --act-bottom: 0.5rem; }
   /* On a wide screen the game fills the window and never scrolls as a page: the map
-     and party scroll in their column, and the story in its own, with the action box
-     always at the bottom of it. */
+     takes all but a sidebar, which holds the story, the party and the chat as tabs,
+     each scrolling on its own, with the action box always at its foot. */
   @media (min-width: 960px) {
-    .game { height: calc(100dvh - var(--bar-height, 3.4rem)); display: flex; flex-direction: column; padding-top: 1rem; padding-bottom: 1rem; }
-    .title { flex: none; }
-    .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: stretch; }
-    .world { display: flex; flex-direction: column; gap: 1rem; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding-right: 0.25rem; }
-    .world > * { flex: none; }
-    .play { min-height: 0; gap: 0.75rem; }
+    .game { max-width: none; height: calc(100dvh - var(--bar-height, 3.4rem)); display: flex; flex-direction: column; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+    .title { flex: none; margin-bottom: 0.6rem; }
+    .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 460px); gap: 0.75rem; align-items: stretch; }
+    .world { height: 100%; }
+    .play { min-height: 0; gap: 0.6rem; }
     .play > :global(*) { flex: none; }
     .story-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius); scrollbar-gutter: stable; }
+    .party-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+    .party-panel > :global(.party) { grid-template-columns: 1fr; }
     .chat-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; --chat-height: 100%; }
     .play :global(.box) { position: static; box-shadow: none; }
   }

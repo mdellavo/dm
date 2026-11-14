@@ -7,7 +7,6 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
   import { happenings, type Happening } from "../lib/map/happenings";
-  import { projection } from "../lib/map/projection";
   import { Map3D } from "../lib/map/renderer3d";
   import type { Tileset } from "../lib/tileset";
   import type { Entity, GameState } from "../lib/types";
@@ -22,8 +21,6 @@
   let map: Map3D | null = null;
   let hover = $state<{ x: number; y: number; left: number; top: number } | null>(null);
   let picked = $state<{ x: number; y: number } | null>(null);
-  // The map's shape on the page, wider than tall, as its tileset says.
-  const shape = $derived(projection(tiles.manifest, world.width, world.height));
   const observers: { disconnect(): void }[] = [];
 
   onMount(() => {
@@ -172,7 +169,6 @@
 <div
   class="map"
   bind:this={box}
-  style:aspect-ratio="{shape.width} / {shape.height}"
   style:background={tiles.background}
   role="img"
   aria-label="Map of the area, in 3D"
@@ -223,9 +219,11 @@
 {/if}
 
 <style>
+  /* It fills the box it's given, whatever its shape; the camera fits the map in. */
   .map {
     position: relative;
     width: 100%;
+    height: 100%;
     border-radius: 6px;
     overflow: hidden;
     overflow: clip;

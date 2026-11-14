@@ -123,15 +123,20 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     changes the rows every move).
   - `prefers-reduced-motion` turns off flicker, animation, turning and fades.
   - **Wide screens:** from 960px the game fills the window and never scrolls as a
-    page. The map column and the story column scroll on their own, and the action
-    box sits at the bottom of the story's column. `App.svelte` passes the top bar's
-    height down as `--bar-height` for this.
+    page. The map takes everything but a sidebar on the right, whose tabs show the
+    story, the party (cards and the map key) and the chat, each scrolling on its
+    own, with the action box at the foot. `App.svelte` passes the top bar's height
+    down as `--bar-height` for this.
+  - The map fills whatever box it's given (`MapView3D` has no shape of its own);
+    the camera fits and centres the part the party knows (`knownArea`), and ⤢
+    goes back to that.
   - **The story** shows the latest three rounds in full. Earlier ones fold to their
     one-line summary until opened. A "Latest" button appears after scrolling back.
   - **The header** is one line. Rarer actions (inviting, ending the game) live in
     `GameMenu.svelte`.
   - **Phones:** below 960px, `Game.svelte` shows one view at a time (`view`: story,
-    map, chat, party), picked in a bar at the bottom.
+    map, chat, party), picked in a bar at the bottom. The map fills the screen
+    above the action box.
     - Story and chat stay mounted and are hidden with `hidden`, so switching doesn't
       lose a round's dice animation or the chat's place.
     - The action box is sticky within its column: its wrapper is `display: contents`.
