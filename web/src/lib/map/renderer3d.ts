@@ -1,22 +1,30 @@
-// The map in 3D, with three.js: floors as flat tiles, walls and rock as blocks with
+// The map in 3D, with three.js. A tileset with a model kit (`models.ts`) is built
+// from 3D models: floors, walls along the edges of rooms, pillars where they meet,
+// doors, rocks and trees, and animated characters that walk, flinch and fall.
+// Anything the kit leaves out, or that hasn't loaded yet, is built as before from
+// the tileset's pictures: floors as flat tiles, walls and rock as blocks with
 // textures on every side, and trees, creatures and things as pictures that turn to
 // face the camera. It turns, tilts, zooms and pans (`OrbitControls`).
 //
 // Light is the 2D map's: the same light texture (`lighting.ts`), two texels a
 // square, multiplied into everything by a few lines added to three's shaders, so
 // the sky, torches, fires and the fog's memory look as they do in 2D. A wall's side
-// takes the light of the square it faces; a picture takes its own square's.
+// takes the light of the square it faces; a picture or a character takes its own
+// square's. Models are also shaded a little by a light from above, so their shapes
+// read.
 //
 // The HTML over the map (badges, floating words) is placed each frame through
 // `onFrame`, which can say where any point on the map is on the screen.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { colour, markers } from "../look";
-import type { Tileset, TileRef } from "../tileset";
+import { lookName, type Tileset, type TileRef } from "../tileset";
 import type { Entity, GameState } from "../types";
 import { happenings } from "./happenings";
 import { LightMap } from "./lighting";
+import { Models, shared, type KitGround, type Model, type Move } from "./models";
 import { TWEEN_MS } from "./renderer";
 
 const FADE_MS = 400;
@@ -33,10 +41,22 @@ const CUT_DOWN = 0.18;
 /// The view from the side the isometric map is drawn from, tilted to match it.
 const AZIMUTH = Math.PI / 4;
 const POLAR = 1.1;
+/// The layer everyone's model is also on, drawn faintly through walls.
+const GHOSTS = 1;
 
 /// Where something is on the screen, in CSS pixels from the map's top left, and
 /// whether it's in front of the camera.
 export type Project = (x: number, y: number, height?: number) => { left: number; top: number; shown: boolean };
+
+type Shaded = THREE.MeshBasicMaterial | THREE.MeshLambertMaterial;
+
+/// A character's model and what it's doing.
+interface Acting {
+  mixer: THREE.AnimationMixer;
+  actions: Partial<Record<Move, THREE.AnimationAction>>;
+  doing: Move | null;
+  facing: number;
+}
 
 interface Shown {
   entity: Entity;
@@ -47,35 +67,49 @@ interface Shown {
   gone: number | null;
   hit: { at: number; colour: THREE.Color } | null;
   seed: number;
-  mesh: THREE.Mesh;
-  material: THREE.MeshBasicMaterial;
+  /// A picture (turned to face the camera each frame), or a model.
+  object: THREE.Object3D;
+  materials: Shaded[];
+  billboard: boolean;
+  acting: Acting | null;
   shadow: THREE.Mesh | null;
   ring: THREE.Mesh | null;
-  /// The same picture drawn faintly through walls, so nobody is lost behind one.
-  ghost: THREE.Mesh;
+  /// A picture drawn faintly through walls, so nobody is lost behind one. Models
+  /// are drawn so on their own layer instead.
+  ghost: THREE.Mesh | null;
   size: number;
-  /// How tall its picture stands: its size, or twice that for a two-cell sprite.
+  /// How tall it stands: a picture's size (twice that for a two-cell sprite), or a
+  /// model's height.
   height: number;
-  /// What its picture was made from, to know when to make it again.
+  /// What it was made from, to know when to make it again.
   key: string;
 }
 
-/// A wall or rock: one instance of its set, and how far it's cut down right now.
-interface Block {
-  mesh: THREE.InstancedMesh;
-  index: number;
+/// Something that's cut down when it stands in front of someone: a wall or rock,
+/// and how far it's cut right now.
+interface Cuttable {
   x: number;
-  y: number;
+  z: number;
+  width: number;
   height: number;
   cut: number;
+  apply: (cut: number) => void;
 }
 
 interface Tree {
-  mesh: THREE.Mesh;
-  material: THREE.MeshBasicMaterial;
+  object: THREE.Object3D;
+  materials: Shaded[];
+  billboard: boolean;
   x: number;
   z: number;
+  height: number;
   fade: number;
+}
+
+/// Where a copy of a model goes, and whether it's cut down in front of people.
+interface Placement {
+  matrix: THREE.Matrix4;
+  cut?: { x: number; z: number; width: number; height: number };
 }
 
 export class Map3D {
@@ -91,6 +125,10 @@ export class Map3D {
   #lightData = new Uint8Array(0);
   readonly #size = { value: new THREE.Vector2(1, 1) };
   readonly #still: boolean;
+  #models: Models | null = null;
+  #destroyed = false;
+  /// Models have loaded since the map was built, so it's built again.
+  #stale = false;
   #lightMap: LightMap | null = null;
   #state: GameState | null = null;
   #me = "";
@@ -98,17 +136,20 @@ export class Map3D {
   #rows = "";
   #shown = new Map<string, Shown>();
   #trees: Tree[] = [];
-  #blocks: Block[] = [];
+  #cuttables: Cuttable[] = [];
   #picked: THREE.LineLoop | null = null;
   #frame = 0;
   #visible = true;
   #dirty = true;
   #lastLight = -1;
+  #lastFrame = 0;
   #fitZoom = 1;
   #turn: { from: number; to: number; polarFrom: number; polarTo: number; start: number } | null = null;
   readonly #start = performance.now();
   readonly #ray = new THREE.Raycaster();
   readonly #ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  /// Drawn only where something stands in front, so nobody seen plainly is tinted.
+  readonly #ghost = new THREE.MeshBasicMaterial({ color: 0xb8c4ff, transparent: true, opacity: 0.32, depthFunc: THREE.GreaterDepth, depthWrite: false });
   /// Called after each frame, to place the HTML over the map.
   onFrame: ((project: Project, positionOf: (id: string) => { x: number; y: number; height: number } | null) => void) | null = null;
 
@@ -123,6 +164,11 @@ export class Map3D {
     this.#renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.#scene.background = new THREE.Color(tileset.manifest.background ?? "#0c0d10");
     this.#scene.add(this.#static, this.#things);
+    // Light for the models' shapes only (pictures aren't lit): even all round, and
+    // a little more from above. Three divides by pi, so these are multiples of it.
+    const sun = new THREE.DirectionalLight(0xffffff, Math.PI * 0.5);
+    sun.position.set(-0.6, 1, 0.9);
+    this.#scene.add(new THREE.AmbientLight(0xffffff, Math.PI * 0.62), sun);
     this.#still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     this.#controls = new OrbitControls(this.#camera, canvas);
@@ -135,6 +181,19 @@ export class Map3D {
     this.#controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     this.#controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     this.#controls.addEventListener("change", () => (this.#dirty = true));
+
+    const kit = tileset.manifest.models;
+    if (kit) {
+      Models.load(tileset.base + kit, (material) => this.#dress(material)).then(
+        (models) => {
+          if (this.#destroyed) return models.dispose();
+          this.#models = models;
+          models.onLoad = () => this.#refresh();
+          this.#refresh();
+        },
+        (error) => console.warn("Drawing the 3D map without models:", error),
+      );
+    }
   }
 
   /// Shows a new state of the world, moving what moved, in a game of `tone`.
@@ -162,6 +221,7 @@ export class Map3D {
       const shown = this.#shown.get(happening.entity.id);
       if (shown && (happening.kind === "hurt" || happening.kind === "healed")) {
         shown.hit = { at: now, colour: new THREE.Color(happening.kind === "hurt" ? 0xff4a3a : 0x7cf08a) };
+        if (happening.kind === "hurt") this.#act(shown, "hit");
       }
     }
     this.#dirty = true;
@@ -222,7 +282,8 @@ export class Map3D {
     const hit = this.#ray.intersectObjects(this.#static.children, false)[0];
     const point = hit?.point ?? this.#ray.ray.intersectPlane(this.#ground, new THREE.Vector3());
     if (!point) return null;
-    const inward = hit?.face ? hit.face.normal.clone().multiplyScalar(-0.01) : new THREE.Vector3();
+    const normal = hit?.face?.normal.clone().transformDirection(hit.object.matrixWorld);
+    const inward = normal ? normal.multiplyScalar(-0.01) : new THREE.Vector3();
     const x = Math.floor(point.x + inward.x);
     const y = Math.floor(point.z + inward.z);
     if (x < 0 || y < 0 || x >= state.width || y >= state.height) return null;
@@ -237,7 +298,7 @@ export class Map3D {
       this.#picked = null;
     }
     if (square) {
-      const height = this.#state ? this.tileset.solidAt(this.#state.rows[square.y]?.[square.x] ?? " ", square.x, square.y).height : 0;
+      const height = this.#state ? this.#heightAt(this.#state.rows[square.y]?.[square.x] ?? " ", square.x, square.y) : 0;
       const y = height + 0.03;
       const points = [new THREE.Vector3(square.x, y, square.y), new THREE.Vector3(square.x + 1, y, square.y), new THREE.Vector3(square.x + 1, y, square.y + 1), new THREE.Vector3(square.x, y, square.y + 1)];
       this.#picked = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0xe0a84f, depthTest: false }));
@@ -255,18 +316,23 @@ export class Map3D {
   }
 
   destroy() {
+    this.#destroyed = true;
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
     this.#visible = false;
+    this.#state = null;
     this.#controls.dispose();
+    for (const shown of [...this.#shown.values()]) this.#remove(shown);
     this.#clear(this.#static);
     this.#clear(this.#things);
+    this.#models?.dispose();
     for (const texture of this.#textures.values()) texture.dispose();
     this.#light.value?.dispose();
+    this.#ghost.dispose();
     this.#renderer.dispose();
   }
 
-  // Building the map.
+  // Materials.
 
   /// A texture for one cell of the tileset, cut from its atlas, pixels kept sharp.
   #texture(tile: TileRef, index = tile.index): THREE.Texture {
@@ -309,10 +375,14 @@ export class Map3D {
     return texture;
   }
 
-  /// A material lit by the light texture: at each point's own square, or, for a
-  /// picture standing up, at the square it stands on (`at`).
+  /// A picture's material, lit by the light texture: at each point's own square,
+  /// or, for a picture standing up, at the square it stands on (`at`).
   #lit(parameters: THREE.MeshBasicMaterialParameters, at?: { x: number; y: number }): THREE.MeshBasicMaterial {
-    const material = new THREE.MeshBasicMaterial(parameters);
+    return this.#shade(new THREE.MeshBasicMaterial(parameters), at);
+  }
+
+  /// Makes a material take the light texture, as `#lit` says.
+  #shade<T extends THREE.Material>(material: T, at?: { x: number; y: number }): T {
     const fixed = { value: new THREE.Vector3(at?.x ?? 0, at?.y ?? 0, at ? 1 : 0) };
     material.userData.fixed = fixed;
     material.onBeforeCompile = (shader) => {
@@ -352,42 +422,104 @@ export class Map3D {
     return material;
   }
 
+  /// A model's material made into one lit as the map is. Its colours are taken as
+  /// they look on screen, as the pictures' are.
+  #dress(original: THREE.Material): THREE.Material {
+    const source = original as THREE.MeshStandardMaterial;
+    const map = source.map ?? null;
+    if (map) map.colorSpace = THREE.NoColorSpace;
+    const material = new THREE.MeshLambertMaterial({
+      map,
+      color: (source.color ?? new THREE.Color(1, 1, 1)).clone().convertLinearToSRGB(),
+      vertexColors: source.vertexColors,
+      transparent: source.transparent,
+      opacity: source.opacity,
+      alphaTest: source.alphaTest,
+      side: source.side,
+    });
+    material.name = source.name;
+    material.userData.kit = true;
+    original.dispose();
+    return this.#shade(material);
+  }
+
   #clear(group: THREE.Group) {
     group.traverse((object) => {
-      if (object instanceof THREE.Mesh || object instanceof THREE.InstancedMesh) {
-        object.geometry.dispose();
-        for (const material of [object.material].flat()) (material as THREE.Material).dispose();
+      if (object instanceof THREE.Mesh) {
+        if (!shared(object.geometry)) object.geometry.dispose();
+        for (const material of [object.material].flat() as THREE.Material[]) if (!shared(material)) material.dispose();
       }
     });
     group.clear();
+  }
+
+  /// Builds the map again once models it's waiting for have loaded.
+  #refresh() {
+    this.#stale = true;
+    this.#dirty = true;
+    this.#loop();
+  }
+
+  // Building the map.
+
+  /// The model kit's ground for a map character, if it has one.
+  #kitGround(char: string): KitGround | null {
+    return this.#models?.ground(char) ?? null;
+  }
+
+  /// A model by name, if it has loaded.
+  #model(name: string | undefined): Model | null {
+    return name && this.#models ? this.#models.get(name) : null;
+  }
+
+  /// How tall a square stands: its wall's height, from the kit or the tileset.
+  #heightAt(char: string, x: number, y: number): number {
+    const kit = this.#kitGround(char);
+    if (kit?.wall && kit.height !== undefined) return kit.height;
+    return this.tileset.solidAt(char, x, y).height;
   }
 
   /// The ground, walls, rock, doors and trees: everything that doesn't move.
   #build(state: GameState) {
     this.#clear(this.#static);
     this.#trees = [];
-    this.#blocks = [];
+    this.#cuttables = [];
     const tops = new Map<string, { x: number; y: number }[]>();
     const blocks = new Map<string, { x: number; y: number; height: number }[]>();
-    const add = <T>(map: Map<string, T[]>, key: string, value: T) => map.set(key, [...(map.get(key) ?? []), value]);
+    const placements = new Map<string, Placement[]>();
+    const models = this.#models;
 
     for (let y = 0; y < state.height; y++) {
       for (let x = 0; x < state.width; x++) {
         const char = state.rows[y]?.[x] ?? " ";
         if (char === " ") continue;
         const square = this.tileset.solidAt(char, x, y);
-        if (square.side && square.height > 0) {
-          // Rock is uneven; walls are all one height.
-          const height = char === "^" ? square.height * (0.75 + ((x * 3 + y * 5) % 4) * 0.12) : square.height;
+        const kit = this.#kitGround(char);
+        const floor = kit?.floor && models ? models.pick(kit.floor, x, y, 0) : null;
+        const block = kit?.block && models ? models.pick(kit.block, x, y, 2) : null;
+        const over = kit?.over && models ? models.pick(kit.over, x, y, 1) : null;
+        if (block && this.#model(block)) {
+          // Rock is uneven.
+          const height = 0.8 + ((x * 3 + y * 5) % 4) * 0.12;
+          add(placements, block, { matrix: at(x + 0.5, y + 0.5, ((x + y) % 4) * (Math.PI / 2), height), cut: { x: x + 0.5, z: y + 0.5, width: 1, height } });
+        } else if (square.side && square.height > 0) {
+          // Rock is uneven; walls are all one height, or the kit's.
+          const height = char === "^" ? square.height * (0.75 + ((x * 3 + y * 5) % 4) * 0.12) : kit?.wall && kit.height !== undefined ? kit.height : square.height;
           add(blocks, `${square.side.sheet}:${square.side.index}|${square.top?.sheet}:${square.top?.index}`, { x, y, height });
+        } else if (floor && this.#model(floor)) {
+          add(placements, floor, { matrix: at(x + 0.5, y + 0.5, ((x * y) % 4) * (Math.PI / 2)) });
         } else if (square.top) {
           add(tops, `${square.top.sheet}:${square.top.index}`, { x, y });
         }
-        if (square.door) this.#door(state, x, y, square.door);
-        if (square.over) this.#tree(x, y, square.over);
+        if (kit?.door && this.#model(kit.door)) add(placements, kit.door, { matrix: at(x + 0.5, y + 0.5, this.#across(state, x, y) ? 0 : Math.PI / 2) });
+        else if (square.door) this.#door(state, x, y, square.door);
+        const tree = over ? this.#model(over) : null;
+        if (tree) this.#modelTree(x, y, tree);
+        else if (square.over) this.#tree(x, y, square.over);
         if (char === "*") this.#glow(x, y);
       }
     }
+    this.#walls(state, placements);
 
     // Floors: one instanced set of flat squares for each texture.
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -410,18 +542,101 @@ export class Map3D {
       const faces = [0.82, 0.82, 1.08, 0.5, 0.68, 0.68].map((shade, face) => this.#lit({ map: face === 2 ? topTexture : sideTexture, color: new THREE.Color(shade, shade, shade) }));
       const mesh = new THREE.InstancedMesh(box, faces, squares.length);
       squares.forEach((square, i) => {
-        mesh.setMatrixAt(i, blockMatrix(square.x, square.y, square.height));
-        this.#blocks.push({ mesh, index: i, x: square.x, y: square.y, height: square.height, cut: 1 });
+        const apply = (cut: number) => {
+          mesh.setMatrixAt(i, blockMatrix(square.x, square.y, square.height * cut));
+          mesh.instanceMatrix.needsUpdate = true;
+        };
+        apply(1);
+        this.#cuttables.push({ x: square.x + 0.5, z: square.y + 0.5, width: 1, height: square.height, cut: 1, apply });
       });
       this.#static.add(mesh);
     }
+
+    // Models: many copies of each at once.
+    for (const [name, list] of placements) this.#instances(this.#model(name)!, list);
     this.#size.value.set(state.width, state.height);
+  }
+
+  /// Walls along the edges where a kit's wall meets open ground, and pillars where
+  /// they meet or end.
+  #walls(state: GameState, placements: Map<string, Placement[]>) {
+    const models = this.#models;
+    if (!models) return;
+    const corners = new Map<string, { x: number; y: number; h: number; v: number; pillar: string }>();
+    const corner = (x: number, y: number, horizontal: boolean, pillar: string | undefined) => {
+      if (!pillar) return;
+      const key = `${x},${y}`;
+      const known = corners.get(key) ?? { x, y, h: 0, v: 0, pillar };
+      if (horizontal) known.h++;
+      else known.v++;
+      corners.set(key, known);
+    };
+    for (let y = 0; y < state.height; y++) {
+      for (let x = 0; x < state.width; x++) {
+        const char = state.rows[y]?.[x] ?? " ";
+        // Open ground, but not a doorway, which its door fills.
+        if (char === " " || char === "+" || this.#kitGround(char)?.wall) continue;
+        for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+          const kit = this.#kitGround(state.rows[y + dy]?.[x + dx] ?? " ");
+          if (!kit?.wall) continue;
+          const name = models.pick(kit.wall, x * 2 + dx, y * 2 + dy, 3);
+          const height = kit.height ?? 1;
+          const ex = x + 0.5 + dx / 2;
+          const ez = y + 0.5 + dy / 2;
+          if (this.#model(name)) add(placements, name, { matrix: at(ex, ez, dy ? 0 : Math.PI / 2), cut: { x: ex, z: ez, width: 1, height } });
+          if (dy) {
+            const cy = y + (dy > 0 ? 1 : 0);
+            corner(x, cy, true, kit.pillar);
+            corner(x + 1, cy, true, kit.pillar);
+          } else {
+            const cx = x + (dx > 0 ? 1 : 0);
+            corner(cx, y, false, kit.pillar);
+            corner(cx, y + 1, false, kit.pillar);
+          }
+        }
+      }
+    }
+    for (const { x, y, h, v, pillar } of corners.values()) {
+      // A corner, or the end of a run of wall; not the middle of a straight one.
+      if (!((h && v) || h + v === 1) || !this.#model(pillar)) continue;
+      add(placements, pillar, { matrix: at(x, y, 0), cut: { x, z: y, width: 0.4, height: 1 } });
+    }
+  }
+
+  /// Whether a doorway runs across, from east to west, between walls.
+  #across(state: GameState, x: number, y: number): boolean {
+    const solid = (dx: number, dy: number) => {
+      const char = state.rows[y + dy]?.[x + dx] ?? " ";
+      return char === "#" || !!this.#kitGround(char)?.wall;
+    };
+    return solid(-1, 0) || solid(1, 0);
+  }
+
+  /// Copies of a model, all drawn at once: one instanced mesh for each of its parts.
+  #instances(model: Model, list: Placement[]) {
+    const meshes = model.parts.map((part) => {
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+      this.#static.add(mesh);
+      return { mesh, part };
+    });
+    const matrix = new THREE.Matrix4();
+    list.forEach((placement, i) => {
+      const apply = (cut: number) => {
+        for (const { mesh, part } of meshes) {
+          matrix.copy(placement.matrix).multiply(squash(cut)).multiply(part.matrix);
+          mesh.setMatrixAt(i, matrix);
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+      };
+      apply(1);
+      if (placement.cut) this.#cuttables.push({ ...placement.cut, cut: 1, apply });
+    });
+    for (const { mesh } of meshes) mesh.computeBoundingSphere();
   }
 
   /// A door: a slab across the gap, turned to run along the wall it sits in.
   #door(state: GameState, x: number, y: number, face: TileRef) {
-    const wall = (dx: number, dy: number) => state.rows[y + dy]?.[x + dx] === "#";
-    const across = wall(-1, 0) || wall(1, 0);
+    const across = this.#across(state, x, y);
     const slab = new THREE.Mesh(new THREE.BoxGeometry(across ? 1 : 0.14, 1.05, across ? 0.14 : 1).translate(0, 0.525, 0), this.#lit({ map: this.#texture(face) }));
     slab.position.set(x + 0.5, 0, y + 0.5);
     this.#static.add(slab);
@@ -431,13 +646,41 @@ export class Map3D {
     const size = TREE * ((over.scale ?? 1) / 1.5);
     const material = this.#lit({ map: this.#texture(over), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }, { x: x + 0.5, y: y + 0.5 });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size).translate(0, size / 2, 0), material);
-    // A little off centre, so a wood doesn't look planted in rows.
-    const tx = x + 0.5 + (((x * 17) % 5) - 2) * 0.04;
-    const tz = y + 0.5 + (((y * 11) % 5) - 2) * 0.04;
+    const { tx, tz } = offCentre(x, y);
     mesh.position.set(tx, 0, tz);
     this.#static.add(mesh);
     this.#static.add(blob(tx, tz, size * 0.7));
-    this.#trees.push({ mesh, material, x: tx, z: tz, fade: 1 });
+    this.#trees.push({ object: mesh, materials: [material], billboard: true, x: tx, z: tz, height: size, fade: 1 });
+  }
+
+  /// A tree from the kit, with its own materials so it can fade on its own.
+  #modelTree(x: number, y: number, model: Model) {
+    const object = model.object.clone(true);
+    const materials = this.#ownMaterials(object, null);
+    const { tx, tz } = offCentre(x, y);
+    object.position.set(tx, 0, tz);
+    object.rotation.y = ((x * 5 + y * 3) % 8) * (Math.PI / 4);
+    this.#static.add(object);
+    this.#static.add(blob(tx, tz, 0.8));
+    this.#trees.push({ object, materials, billboard: false, x: tx, z: tz, height: model.height, fade: 1 });
+  }
+
+  /// Gives each mesh of a copied model its own copy of its materials, lit at a
+  /// fixed square if `at` says one.
+  #ownMaterials(object: THREE.Object3D, at: { x: number; y: number } | null): THREE.MeshLambertMaterial[] {
+    const materials: THREE.MeshLambertMaterial[] = [];
+    object.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const own = (material: THREE.Material) => {
+        const copy = this.#shade((material as THREE.MeshLambertMaterial).clone(), at ?? undefined);
+        copy.userData.kit = false;
+        copy.userData.base = copy.color.clone();
+        materials.push(copy);
+        return copy;
+      };
+      child.material = Array.isArray(child.material) ? child.material.map(own) : own(child.material);
+    });
+    return materials;
   }
 
   /// A glowing spot: a soft light lying on the ground, drawn bright whatever the light.
@@ -456,8 +699,11 @@ export class Map3D {
     const seen = new Set<string>();
     for (const entity of state.entities) {
       seen.add(entity.id);
+      const name = lookName(state, entity);
+      const model = this.#models?.look(name) ?? null;
       const look = this.tileset.lookOf(state, entity);
-      const key = `${look ? `${look.sheet}:${look.index}` : `token:${entity.kind}:${colour(state, entity)}:${letters.get(entity.id) ?? ""}`}|${entity.id === this.#me}`;
+      const drawn = model ? `model:${model.name}` : look ? `${look.sheet}:${look.index}` : `token:${entity.kind}:${colour(state, entity)}:${letters.get(entity.id) ?? ""}`;
+      const key = `${drawn}|${entity.id === this.#me}`;
       let shown = this.#shown.get(entity.id);
       if (shown && shown.key !== key) {
         this.#remove(shown);
@@ -466,7 +712,9 @@ export class Map3D {
       const at = { x: entity.x, y: entity.y };
       if (!shown || shown.gone !== null) {
         if (shown) this.#remove(shown);
-        this.#shown.set(entity.id, this.#make(state, entity, look, letters.get(entity.id) ?? "", key, at, jump || this.#still ? 0 : now));
+        const made = model ? this.#makeModel(state, entity, model, key, at) : this.#make(state, entity, look, letters.get(entity.id) ?? "", key, at);
+        made.born = jump || this.#still ? 0 : now;
+        this.#shown.set(entity.id, made);
         continue;
       }
       const current = this.#position(shown, now);
@@ -483,7 +731,8 @@ export class Map3D {
     }
   }
 
-  #make(state: GameState, entity: Entity, look: TileRef | null, letter: string, key: string, at: { x: number; y: number }, born: number): Shown {
+  /// Something drawn as a picture.
+  #make(state: GameState, entity: Entity, look: TileRef | null, letter: string, key: string, at: { x: number; y: number }): Shown {
     const living = entity.kind === "player" || entity.kind === "monster" || entity.kind === "npc";
     const size = living ? CREATURE : ITEM;
     // A sprite two cells high, like a person or a cryo pod, stands twice as tall.
@@ -491,6 +740,7 @@ export class Map3D {
     const height = tall ? size * 2 : size;
     const texture = look ? (tall ? this.#tallTexture(look) : this.#texture(look)) : token(entity, colour(state, entity), letter);
     const material = this.#lit({ map: texture, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }, at);
+    material.userData.base = new THREE.Color(1, 1, 1);
     // A place without a picture is a mark lying on the ground; the rest stand.
     const flat = !look && entity.kind === "feature";
     const geometry = flat ? new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2).translate(0, 0.015, 0) : new THREE.PlaneGeometry(size, height).translate(0, height / 2, 0);
@@ -500,6 +750,43 @@ export class Map3D {
     const ghost = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: flat ? 0 : 0.32, depthTest: false, depthWrite: false, color: 0xb8c4ff }));
     ghost.renderOrder = 5;
     this.#things.add(ghost);
+    return { ...this.#marks(state, entity, living, size), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, seed: Math.random() * 10, object: mesh, materials: [material], billboard: !flat, acting: null, ghost, size: flat ? 0 : size, height: flat ? 0 : height, key };
+  }
+
+  /// Something drawn as a model, animated if it has a skeleton.
+  #makeModel(state: GameState, entity: Entity, model: Model, key: string, at: { x: number; y: number }): Shown {
+    const living = entity.kind === "player" || entity.kind === "monster" || entity.kind === "npc";
+    const object = model.animated ? cloneSkinned(model.object) : model.object.clone(true);
+    const materials = this.#ownMaterials(object, { x: at.x + 0.5, y: at.y + 0.5 });
+    object.traverse((child) => child.layers.enable(GHOSTS));
+    this.#things.add(object);
+    let acting: Acting | null = null;
+    if (model.clips.length) {
+      const mixer = new THREE.AnimationMixer(object);
+      const actions: Acting["actions"] = {};
+      for (const move of ["idle", "walk", "hit", "dead"] as const) {
+        const clip = model.clips.find((candidate) => candidate.name === model.moves[move]);
+        if (!clip) continue;
+        const action = mixer.clipAction(clip);
+        if (move === "hit" || move === "dead") {
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = move === "dead";
+        }
+        actions[move] = action;
+      }
+      // Facing the camera's side to begin with, as the pictures do.
+      acting = { mixer, actions, doing: null, facing: AZIMUTH };
+      mixer.addEventListener("finished", (event) => {
+        if (acting && event.action === actions.hit) acting.doing = null;
+      });
+    }
+    const shown: Shown = { ...this.#marks(state, entity, living, 0.6), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, seed: Math.random() * 10, object, materials, billboard: false, acting, ghost: null, size: 0.6, height: model.height, key };
+    object.rotation.y = living ? AZIMUTH : ((at.x * 3 + at.y) % 4) * (Math.PI / 2);
+    return shown;
+  }
+
+  /// A creature's shadow, and a player's ring.
+  #marks(state: GameState, entity: Entity, living: boolean, size: number): { shadow: THREE.Mesh | null; ring: THREE.Mesh | null } {
     const shadow = living ? blob(0, 0, size * 0.75) : null;
     if (shadow) this.#things.add(shadow);
     let ring: THREE.Mesh | null = null;
@@ -508,16 +795,26 @@ export class Map3D {
       ring = new THREE.Mesh(new THREE.RingGeometry(me ? 0.36 : 0.38, 0.45, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour(state, entity)), transparent: true, opacity: me ? 0.95 : 0.6, depthWrite: false }));
       this.#things.add(ring);
     }
-    return { entity, from: at, to: at, moved: 0, born, gone: null, hit: null, seed: Math.random() * 10, mesh, material, shadow, ring, ghost, size: flat ? 0 : size, height: flat ? 0 : height, key };
+    return { shadow, ring };
   }
 
   #remove(shown: Shown) {
-    for (const object of [shown.mesh, shown.ghost, shown.shadow, shown.ring]) {
+    shown.acting?.mixer.stopAllAction();
+    for (const object of [shown.object, shown.ghost, shown.shadow, shown.ring]) {
       if (!object) continue;
       this.#things.remove(object);
+    }
+    for (const object of [shown.ghost, shown.shadow, shown.ring]) {
+      if (!object) continue;
       if (object !== shown.ghost) object.geometry.dispose();
       (object.material as THREE.Material).dispose();
     }
+    if (shown.billboard || !shown.acting) {
+      shown.object.traverse((child) => {
+        if (child instanceof THREE.Mesh && !shared(child.geometry)) child.geometry.dispose();
+      });
+    }
+    for (const material of shown.materials) material.dispose();
     this.#shown.delete(shown.entity.id);
   }
 
@@ -525,6 +822,18 @@ export class Map3D {
     const t = Math.min(1, (now - shown.moved) / TWEEN_MS);
     const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
     return { x: shown.from.x + (shown.to.x - shown.from.x) * eased, y: shown.from.y + (shown.to.y - shown.from.y) * eased };
+  }
+
+  /// Starts a character doing something, fading from what it was doing.
+  #act(shown: Shown, move: Move) {
+    const acting = shown.acting;
+    if (!acting || acting.doing === move) return;
+    const next = acting.actions[move] ?? (move === "dead" ? null : acting.actions.idle);
+    if (!next) return;
+    const previous = acting.doing ? acting.actions[acting.doing] : null;
+    next.reset().play();
+    if (previous && previous !== next) next.crossFadeFrom(previous, this.#still ? 0 : 0.2, false);
+    acting.doing = move;
   }
 
   // The camera.
@@ -597,8 +906,15 @@ export class Map3D {
   #draw(now: number): boolean {
     const state = this.#state;
     if (!state) return false;
+    if (this.#stale) {
+      this.#stale = false;
+      this.#build(state);
+      this.#place(state, now, false);
+    }
     this.#resize();
     let busy = false;
+    const delta = this.#lastFrame ? Math.min(0.1, (now - this.#lastFrame) / 1000) : 0;
+    this.#lastFrame = now;
 
     if (this.#turn) {
       const t = this.#turn.start === 0 ? 1 : Math.min(1, (now - this.#turn.start) / 420);
@@ -634,11 +950,56 @@ export class Map3D {
     }
     if (map?.moving && !this.#still) busy = true;
 
+    const living = this.#things3d(now, seconds, delta);
+    if (living.busy) busy = true;
+    if (this.#fadeTrees(living.list)) busy = true;
+    if (this.#cutWalls(living.list)) busy = true;
+
+    if (busy) this.#dirty = true;
+    if (this.#dirty) {
+      this.#render(living.list.some((someone) => !someone.billboard));
+      this.#dirty = false;
+      this.onFrame?.(this.#project, this.#positionOf);
+    }
+    return busy || this.#turn !== null;
+  }
+
+  /// The scene. With models on the map, in three steps: the map; then everyone's
+  /// model faintly, only where the map hides them; then everyone as they are.
+  #render(ghosts: boolean) {
+    if (!ghosts) {
+      this.#renderer.render(this.#scene, this.#camera);
+      return;
+    }
+    this.#things.visible = false;
+    this.#renderer.render(this.#scene, this.#camera);
+    this.#things.visible = true;
+    // A background colour clears the screen whatever `autoClear` says, so it's
+    // taken away for the other two.
+    const background = this.#scene.background;
+    this.#scene.background = null;
+    this.#renderer.autoClear = false;
+    this.#scene.overrideMaterial = this.#ghost;
+    this.#camera.layers.set(GHOSTS);
+    this.#renderer.render(this.#scene, this.#camera);
+    this.#camera.layers.set(0);
+    this.#scene.overrideMaterial = null;
+    this.#static.visible = false;
+    this.#renderer.render(this.#scene, this.#camera);
+    this.#static.visible = true;
+    this.#scene.background = background;
+    this.#renderer.autoClear = true;
+  }
+
+  /// Moves, turns, animates and fades everything on the map for this frame. Says
+  /// where the living stand, for the trees and walls in front of them.
+  #things3d(now: number, seconds: number, delta: number): { busy: boolean; list: { x: number; z: number; size: number; height: number; billboard: boolean }[] } {
     // Pictures turn about their upright to face the camera; seen from high above
     // they lean back so they still show.
     const yaw = Math.atan2(this.#camera.position.x - this.#controls.target.x, this.#camera.position.z - this.#controls.target.z);
     const lean = Math.max(0, 0.95 - this.#controls.getPolarAngle()) * 0.95;
-    const living = [] as { x: number; z: number; size: number; height: number }[];
+    const list: { x: number; z: number; size: number; height: number; billboard: boolean }[] = [];
+    let busy = false;
     for (const shown of [...this.#shown.values()]) {
       const at = this.#position(shown, now);
       let alpha = Math.min(1, (now - shown.born) / FADE_MS);
@@ -649,52 +1010,87 @@ export class Map3D {
           continue;
         }
       }
-      const moving = now - shown.moved < TWEEN_MS || alpha < 1;
+      const moving = now - shown.moved < TWEEN_MS && (shown.from.x !== shown.to.x || shown.from.y !== shown.to.y);
       const isLiving = shown.entity.kind !== "item" && shown.entity.kind !== "feature";
-      const bob = this.#still || !isLiving || moving || shown.entity.hp === 0 ? 0 : Math.max(0, Math.sin(seconds * 2.2 + shown.seed)) * 0.025;
+      const down = shown.entity.hp === 0;
+      const bob = this.#still || !isLiving || moving || down || !shown.billboard ? 0 : Math.max(0, Math.sin(seconds * 2.2 + shown.seed)) * 0.025;
       const x = at.x + 0.5;
       const z = at.y + 0.5;
-      shown.mesh.position.set(x, bob, z);
-      shown.ghost.position.copy(shown.mesh.position);
-      if (shown.size > 0) {
-        shown.mesh.rotation.set(-lean, yaw, 0, "YXZ");
-        shown.ghost.rotation.copy(shown.mesh.rotation);
+      shown.object.position.set(x, bob, z);
+      shown.ghost?.position.copy(shown.object.position);
+      if (shown.billboard) {
+        shown.object.rotation.set(-lean, yaw, 0, "YXZ");
+        shown.ghost?.rotation.copy(shown.object.rotation);
+      }
+      if (shown.acting) {
+        if (this.#animate(shown, moving, down, delta)) busy = true;
       }
       shown.shadow?.position.set(x, 0.012, z);
       shown.ring?.position.set(x, 0.02, z);
-      (shown.material.userData.fixed as { value: THREE.Vector3 }).value.set(x, z, 1);
-      shown.material.opacity = alpha;
-      (shown.ghost.material as THREE.MeshBasicMaterial).opacity = shown.size > 0 ? 0.32 * alpha : 0;
-      // A hit flashes; the fallen are grey.
-      const down = shown.entity.hp === 0;
-      shown.material.color.setRGB(down ? 0.55 : 1, down ? 0.55 : 1, down ? 0.6 : 1);
-      if (shown.hit) {
-        const t = (now - shown.hit.at) / HIT_MS;
-        if (t < 1) {
-          shown.material.color.lerp(shown.hit.colour, 0.8 * (1 - t));
-          busy = true;
-        } else {
-          shown.hit = null;
-        }
-      }
-      if (shown.size > 0) living.push({ x, z, size: shown.size, height: shown.height });
-      if (moving || bob) busy = true;
+      if (shown.ghost) (shown.ghost.material as THREE.MeshBasicMaterial).opacity = shown.size > 0 ? 0.32 * alpha : 0;
+      if (this.#colour(shown, now, x, z, alpha, down && !shown.acting?.actions.dead)) busy = true;
+      if (shown.size > 0 || !shown.billboard) list.push({ x, z, size: shown.billboard ? shown.size : 0.6, height: shown.height, billboard: shown.billboard });
+      if (alpha < 1 || moving || bob) busy = true;
     }
+    return { busy, list };
+  }
 
-    // Trees turn to the camera too, and fade where they stand in front of someone.
+  /// Turns a character the way it's going, and plays what it's doing: walking,
+  /// flinching, fallen or standing. True while it's still moving.
+  #animate(shown: Shown, moving: boolean, down: boolean, delta: number): boolean {
+    const acting = shown.acting!;
+    if (moving) {
+      const goal = Math.atan2(shown.to.x - shown.from.x, shown.to.y - shown.from.y);
+      acting.facing = nearest(acting.facing, goal);
+      acting.facing += (goal + Math.round((acting.facing - goal) / (Math.PI * 2)) * Math.PI * 2 - acting.facing) * (this.#still ? 1 : 0.25);
+    }
+    shown.object.rotation.y = acting.facing;
+    if (down) this.#act(shown, "dead");
+    else if (moving) this.#act(shown, "walk");
+    else if (acting.doing !== "hit") this.#act(shown, "idle");
+    acting.mixer.update(this.#still ? 0 : delta);
+    return !this.#still;
+  }
+
+  /// A thing's colour and light this frame: a hit flashes, the fallen are grey, and
+  /// it fades in and out. True while a flash lasts.
+  #colour(shown: Shown, now: number, x: number, z: number, alpha: number, grey: boolean): boolean {
+    let flash: { colour: THREE.Color; amount: number } | null = null;
+    if (shown.hit) {
+      const t = (now - shown.hit.at) / HIT_MS;
+      if (t < 1) flash = { colour: shown.hit.colour, amount: 0.8 * (1 - t) };
+      else shown.hit = null;
+    }
+    for (const material of shown.materials) {
+      (material.userData.fixed as { value: THREE.Vector3 }).value.set(x, z, 1);
+      material.opacity = alpha;
+      if (!shown.billboard) material.transparent = alpha < 1;
+      const base = material.userData.base as THREE.Color;
+      material.color.copy(base);
+      if (grey) material.color.multiply(new THREE.Color(0.55, 0.55, 0.6));
+      if (flash) material.color.lerp(flash.colour, flash.amount);
+    }
+    return flash !== null;
+  }
+
+  /// Trees fade where they stand in front of someone; pictures of them turn to the
+  /// camera. True while one is still fading.
+  #fadeTrees(living: { x: number; z: number; height: number }[]): boolean {
+    const yaw = Math.atan2(this.#camera.position.x - this.#controls.target.x, this.#camera.position.z - this.#controls.target.z);
+    const lean = Math.max(0, 0.95 - this.#controls.getPolarAngle()) * 0.95;
     const v = new THREE.Vector3();
     const w = new THREE.Vector3();
     const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
-    const toCamera = (x: number, z: number) => v.set(x, 0.4, z).distanceTo(this.#camera.position);
+    let busy = false;
     for (const tree of this.#trees) {
-      tree.mesh.rotation.set(-lean, yaw, 0, "YXZ");
-      v.set(tree.x, TREE / 2, tree.z).project(this.#camera);
+      if (tree.billboard) tree.object.rotation.set(-lean, yaw, 0, "YXZ");
+      v.set(tree.x, tree.height / 2, tree.z).project(this.#camera);
       const middle = { x: v.x, y: v.y };
-      const reach = Math.abs(v.set(tree.x, TREE, tree.z).project(this.#camera).y - middle.y) * 2;
+      const reach = Math.abs(v.set(tree.x, tree.height, tree.z).project(this.#camera).y - middle.y) * 2;
       let covered = false;
       for (const someone of living) {
         w.set(someone.x, someone.height / 2, someone.z).project(this.#camera);
-        if (Math.abs(middle.x - w.x) * aspect < reach * 0.5 && Math.abs(middle.y - w.y) < reach * 0.6 && toCamera(tree.x, tree.z) < toCamera(someone.x, someone.z)) covered = true;
+        if (Math.abs(middle.x - w.x) * aspect < reach * 0.5 && Math.abs(middle.y - w.y) < reach * 0.6 && this.#toCamera(tree.x, tree.z) < this.#toCamera(someone.x, someone.z)) covered = true;
       }
       const goal = covered ? SEE_THROUGH : 1;
       if (Math.abs(tree.fade - goal) > 0.01) {
@@ -703,20 +1099,24 @@ export class Map3D {
       } else {
         tree.fade = goal;
       }
-      tree.material.opacity = tree.fade;
-      tree.material.alphaTest = tree.fade < 0.95 ? 0.05 : 0.4;
-      tree.material.depthWrite = tree.fade > 0.95;
+      for (const material of tree.materials) {
+        material.opacity = tree.fade;
+        material.depthWrite = tree.fade > 0.95;
+        if (tree.billboard) material.alphaTest = tree.fade < 0.95 ? 0.05 : 0.4;
+        else material.transparent = tree.fade < 0.99;
+      }
     }
+    return busy;
+  }
 
-    // Walls and rock between the camera and someone are cut down to stubs, so a
-    // room shows from any side.
-    const boxes = living.map((someone) => ({ ...screenBox(this.#camera, someone.x, someone.z, someone.size, someone.height), distance: toCamera(someone.x, someone.z) }));
-    const changed = new Set<THREE.InstancedMesh>();
-    for (const block of this.#blocks) {
-      const x = block.x + 0.5;
-      const z = block.y + 0.5;
-      const near = toCamera(x, z);
-      const wall = screenBox(this.#camera, x, z, 1, block.height);
+  /// Walls and rock between the camera and someone are cut down to stubs, so a
+  /// room shows from any side. True while one is still moving.
+  #cutWalls(living: { x: number; z: number; size: number; height: number }[]): boolean {
+    const boxes = living.map((someone) => ({ ...screenBox(this.#camera, someone.x, someone.z, someone.size, someone.height), distance: this.#toCamera(someone.x, someone.z) }));
+    let busy = false;
+    for (const block of this.#cuttables) {
+      const near = this.#toCamera(block.x, block.z);
+      const wall = screenBox(this.#camera, block.x, block.z, block.width, block.height);
       const covers = boxes.some((someone) => someone.distance > near + 0.2 && overlap(wall, someone));
       const goal = covers ? CUT_DOWN : 1;
       if (Math.abs(block.cut - goal) < 0.01) {
@@ -726,18 +1126,13 @@ export class Map3D {
         block.cut += (goal - block.cut) * (this.#still ? 1 : 0.25);
         busy = true;
       }
-      block.mesh.setMatrixAt(block.index, blockMatrix(block.x, block.y, block.height * block.cut));
-      changed.add(block.mesh);
+      block.apply(block.cut);
     }
-    for (const mesh of changed) mesh.instanceMatrix.needsUpdate = true;
+    return busy;
+  }
 
-    if (busy) this.#dirty = true;
-    if (this.#dirty) {
-      this.#renderer.render(this.#scene, this.#camera);
-      this.#dirty = false;
-      this.onFrame?.(this.#project, this.#positionOf);
-    }
-    return busy || this.#turn !== null;
+  #toCamera(x: number, z: number): number {
+    return new THREE.Vector3(x, 0.4, z).distanceTo(this.#camera.position);
   }
 
   readonly #project: Project = (x, y, height = 0) => {
@@ -753,11 +1148,30 @@ export class Map3D {
   };
 }
 
+function add<T>(map: Map<string, T[]>, key: string, value: T) {
+  map.set(key, [...(map.get(key) ?? []), value]);
+}
+
+/// Standing at (x, z), turned by `turn`, and `height` times as tall.
+function at(x: number, z: number, turn: number, height = 1): THREE.Matrix4 {
+  return new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeRotationY(turn)).multiply(new THREE.Matrix4().makeScale(1, height, 1));
+}
+
+/// Squashed to `cut` of its height.
+function squash(cut: number): THREE.Matrix4 {
+  return new THREE.Matrix4().makeScale(1, Math.max(cut, 0.001), 1);
+}
+
+/// A little off a square's centre, so a wood doesn't look planted in rows.
+function offCentre(x: number, y: number): { tx: number; tz: number } {
+  return { tx: x + 0.5 + (((x * 17) % 5) - 2) * 0.04, tz: y + 0.5 + (((y * 11) % 5) - 2) * 0.04 };
+}
+
 function blockMatrix(x: number, y: number, height: number): THREE.Matrix4 {
   return new THREE.Matrix4().makeTranslation(x + 0.5, 0, y + 0.5).multiply(new THREE.Matrix4().makeScale(1, Math.max(height, 0.001), 1));
 }
 
-/// Where something a square wide and `height` tall, standing at (x, z), is on the
+/// Where something `width` across and `height` tall, standing at (x, z), is on the
 /// screen, in the camera's -1 to 1 units.
 function screenBox(camera: THREE.Camera, x: number, z: number, width: number, height = width): { left: number; right: number; top: number; bottom: number } {
   const point = new THREE.Vector3();
@@ -834,4 +1248,3 @@ function token(entity: Entity, fill: string, letter: string): THREE.Texture {
   context.fillText(letter, 32, entity.kind === "feature" ? 33 : 37);
   return new THREE.CanvasTexture(canvas);
 }
-

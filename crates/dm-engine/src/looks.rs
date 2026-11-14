@@ -114,4 +114,50 @@ mod tests {
         }
         assert!(found > 0, "no tilesets in {dir}");
     }
+
+    /// Every model kit a tileset names (for the 3D map) has the files it names, and
+    /// draws only looks and ground there are, with models it has.
+    #[test]
+    fn every_model_kit_is_whole() {
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/public/tilesets"));
+        let mut found = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let folder = entry.unwrap().path();
+            let Ok(text) = std::fs::read_to_string(folder.join("manifest.json")) else { continue };
+            let manifest: Value = serde_json::from_str(&text).unwrap();
+            let Some(kit) = manifest["models"].as_str() else { continue };
+            found += 1;
+            let path = folder.join(kit);
+            let name = path.display();
+            let kit: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{name}: {err}"))).unwrap();
+            let models = kit["models"].as_object().unwrap_or_else(|| panic!("{name} has no models"));
+            for (model, def) in models {
+                let src = def["src"].as_str().unwrap_or_else(|| panic!("{name}: {model} has no src"));
+                assert!(path.parent().unwrap().join(src).is_file(), "{name}: {model}'s {src} is missing");
+                if let Some(rig) = def["rig"].as_str() {
+                    assert!(kit["rigs"][rig].is_object(), "{name}: {model} has a rig called {rig}, which there isn't");
+                }
+            }
+            let known = |what: &str, model: &str| assert!(models.contains_key(model), "{name}: {what} uses {model}, which there isn't");
+            let looks = names();
+            for (look, model) in kit["looks"].as_object().unwrap() {
+                assert!(looks.contains(look), "{name} draws {look}, which isn't a look");
+                known(look, model.as_str().unwrap());
+            }
+            for (char, ground) in kit["ground"].as_object().unwrap() {
+                assert!(TILES.iter().any(|(tile, _)| tile.to_string() == *char), "{name} builds {char:?}, which isn't ground");
+                for part in ["floor", "wall", "block", "over"] {
+                    for pick in ground[part].as_array().into_iter().flatten() {
+                        known(&format!("ground {char:?}"), pick["model"].as_str().unwrap());
+                    }
+                }
+                for part in ["pillar", "door"] {
+                    if let Some(model) = ground[part].as_str() {
+                        known(&format!("ground {char:?}"), model);
+                    }
+                }
+            }
+        }
+        assert!(found > 0, "no tileset has a model kit");
+    }
 }

@@ -142,9 +142,10 @@ async fn guard_writes(State(state): State<AppState>, request: Request, next: Nex
 
 /// What every page and answer carries, to make attacks through the page harder: no
 /// scripts, styles, or connections from anywhere else, no framing, and no guessing
-/// content types. HSTS once it's served over HTTPS.
-const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
-     connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+/// content types. HSTS once it's served over HTTPS. `blob:` is the page's own data:
+/// the 3D map's models carry their textures inside, and three.js reads them that way.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+     connect-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
 async fn security_headers(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;

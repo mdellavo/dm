@@ -57,6 +57,8 @@ export interface Manifest {
   looks: Record<string, TileRef>;
   /// For the 3D map. A tileset without it is drawn in 2D only.
   solid?: Record<string, Solid>;
+  /// The 3D map's model kit (`lib/map/models.ts`), a path from the tileset's folder.
+  models?: string;
 }
 
 export interface Sheet {
@@ -165,11 +167,7 @@ export class Tileset {
   /// How an entity looks: its own look, or for a player without one, a look by the
   /// order they joined.
   lookOf(state: GameState, entity: Entity): TileRef | null {
-    let name = entity.look;
-    if (!name && entity.kind === "player") {
-      const index = state.entities.filter((other) => other.kind === "player").findIndex((other) => other.id === entity.id);
-      name = PLAYER_LOOKS[Math.max(index, 0) % PLAYER_LOOKS.length];
-    }
+    const name = lookName(state, entity);
     return (name && this.manifest.looks[name]) || null;
   }
 
@@ -217,6 +215,15 @@ export class Tileset {
   get background(): string {
     return this.manifest.background ?? "#0e0e10";
   }
+}
+
+/// The name of an entity's look: its own, or for a player without one, a look by
+/// the order they joined.
+export function lookName(state: GameState, entity: Entity): string | null {
+  if (entity.look) return entity.look;
+  if (entity.kind !== "player") return null;
+  const index = state.entities.filter((other) => other.kind === "player").findIndex((other) => other.id === entity.id);
+  return PLAYER_LOOKS[Math.max(index, 0) % PLAYER_LOOKS.length] ?? null;
 }
 
 /// A weighted choice that depends only on the square, so it never flickers.

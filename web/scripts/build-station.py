@@ -248,6 +248,8 @@ manifest = {
     },
     "looks": look_refs,
     # The 3D map, as in stone-soup-iso.
+    # The 3D map's models (web/public/tilesets/models, built by build-models.mjs).
+    "models": "../models/modern.json",
     "solid": {
         ".": {"top": g["grass"]},
         ",": {"top": g["sand"]},

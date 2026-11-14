@@ -98,6 +98,24 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     - The HTML over the map (badges, floating words) is placed after each frame
       through `onFrame`, which projects map points to the screen.
     - A plain wheel scrolls the page; Ctrl or a trackpad pinch zooms, as in 2D.
+    - **Models:** a tileset's `models` names a kit in `web/public/tilesets/models`
+      (`fantasy.json` for Stone Soup, `modern.json` for Station), read by
+      `lib/map/models.ts`. It says which GLB draws each kind of ground (`floor`,
+      `wall` along the edges of open ground, `pillar`, `door`, `block`, `over`) and
+      each look. Anything it leaves out, or that hasn't loaded yet, is drawn from
+      the tileset's pictures as above.
+    - The GLBs are KayKit's and Kenney's (CC0), built by
+      `web/scripts/build-models.mjs` (see the folder's README). Characters keep
+      only the clips a kit's `rigs` name: idle, walk, hit and dead.
+    - Floors, walls and pillars are instanced, and walls are cut down like blocks.
+      Characters and trees get their own copies of their materials, lit at their
+      square, so they can flash and fade on their own.
+    - Characters are drawn in three passes (`#render`): the map, then their
+      silhouettes where the map hides them, then them. A background colour clears
+      the screen whatever `autoClear` says, so it's taken away for the later ones.
+    - Model textures come in as `blob:` URLs, which the CSP allows for images
+      and connections.
+    - `cargo test -p dm-engine` checks every kit's files, looks and ground exist.
   - **Light** (`lib/map/lighting.ts`) is a texture, two texels a square, that
     everything is multiplied by. The sky lights open ground by the game's `tone`
     and `weather`; floors, walls, doors and caves are roofed and dark. Each

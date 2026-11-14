@@ -1,0 +1,417 @@
+{
+ "_comment": "The 3D map's models for fantasy games: KayKit's dungeon and heroes, Kenney's trees, rocks and folk. Read by web/src/lib/map/models.ts.",
+ "rigs": {
+  "kaykit": {
+   "idle": "Idle",
+   "walk": "Walking_A",
+   "hit": "Hit_A",
+   "dead": "Death_A_Pose"
+  },
+  "kenney": {
+   "idle": "idle",
+   "walk": "walk",
+   "hit": "emote-no",
+   "dead": "die"
+  }
+ },
+ "models": {
+  "floor-tile-large": {
+   "src": "kaykit-floor_tile_large.glb",
+   "scale": 0.25
+  },
+  "floor-tile-large-rocks": {
+   "src": "kaykit-floor_tile_large_rocks.glb",
+   "scale": 0.25
+  },
+  "wall": {
+   "src": "kaykit-wall.glb",
+   "scale": 0.25
+  },
+  "wall-cracked": {
+   "src": "kaykit-wall_cracked.glb",
+   "scale": 0.25
+  },
+  "wall-doorway": {
+   "src": "kaykit-wall_doorway.glb",
+   "scale": 0.25
+  },
+  "pillar": {
+   "src": "kaykit-pillar.glb",
+   "scale": 0.25
+  },
+  "table-medium-decorated-A": {
+   "src": "kaykit-table_medium_decorated_A.glb",
+   "scale": 0.25
+  },
+  "shelf-large": {
+   "src": "kaykit-shelf_large.glb",
+   "scale": 0.25
+  },
+  "chest": {
+   "src": "kaykit-chest.glb",
+   "scale": 0.25
+  },
+  "chest-gold": {
+   "src": "kaykit-chest_gold.glb",
+   "scale": 0.25
+  },
+  "shrine-candles": {
+   "src": "kaykit-shrine_candles.glb",
+   "scale": 0.25
+  },
+  "coin-stack-small": {
+   "src": "kaykit-coin_stack_small.glb",
+   "scale": 0.4
+  },
+  "sword-shield": {
+   "src": "kaykit-sword_shield.glb",
+   "scale": 0.3
+  },
+  "key": {
+   "src": "kaykit-key.glb",
+   "scale": 0.5
+  },
+  "bottle-A-brown": {
+   "src": "kaykit-bottle_A_brown.glb",
+   "scale": 0.5
+  },
+  "bottle-A-labeled-green": {
+   "src": "kaykit-bottle_A_labeled_green.glb",
+   "scale": 0.5
+  },
+  "bottle-C-green": {
+   "src": "kaykit-bottle_C_green.glb",
+   "scale": 0.5
+  },
+  "grave-A": {
+   "src": "kaykit-grave_A.glb",
+   "scale": 0.3
+  },
+  "gravestone": {
+   "src": "kaykit-gravestone.glb",
+   "scale": 0.35
+  },
+  "shelf-A-big": {
+   "src": "kaykit-shelf_A_big.glb",
+   "scale": 0.3
+  },
+  "knight": {
+   "src": "kaykit-Knight.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "mage": {
+   "src": "kaykit-Mage.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "rogue": {
+   "src": "kaykit-Rogue.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "rogue-hooded": {
+   "src": "kaykit-Rogue_Hooded.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "barbarian": {
+   "src": "kaykit-Barbarian.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "skeleton-warrior": {
+   "src": "kaykit-Skeleton_Warrior.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "skeleton-mage": {
+   "src": "kaykit-Skeleton_Mage.glb",
+   "scale": 0.25,
+   "rig": "kaykit"
+  },
+  "zombie": {
+   "src": "graveyard-character-zombie.glb",
+   "scale": 0.8,
+   "rig": "kenney"
+  },
+  "vampire": {
+   "src": "graveyard-character-vampire.glb",
+   "scale": 0.8,
+   "rig": "kenney"
+  },
+  "ghost": {
+   "src": "graveyard-character-ghost.glb",
+   "scale": 0.8,
+   "rig": "kenney"
+  },
+  "keeper": {
+   "src": "graveyard-character-keeper.glb",
+   "scale": 0.8,
+   "rig": "kenney"
+  },
+  "human": {
+   "src": "dungeon-character-human.glb",
+   "scale": 0.8,
+   "rig": "kenney"
+  },
+  "orc": {
+   "src": "dungeon-character-orc.glb",
+   "scale": 0.8,
+   "rig": "kenney"
+  },
+  "female-a": {
+   "src": "people-character-female-a.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "female-b": {
+   "src": "people-character-female-b.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "female-c": {
+   "src": "people-character-female-c.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "female-d": {
+   "src": "people-character-female-d.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-a": {
+   "src": "people-character-male-a.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-b": {
+   "src": "people-character-male-b.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-c": {
+   "src": "people-character-male-c.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-d": {
+   "src": "people-character-male-d.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-e": {
+   "src": "people-character-male-e.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "worker": {
+   "src": "people-character-worker.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "soldier": {
+   "src": "people-character-soldier.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "alien": {
+   "src": "people-character-alien.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "robot": {
+   "src": "people-character-robot.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "tree-oak": {
+   "src": "nature-tree_oak.glb",
+   "scale": 1.15
+  },
+  "tree-default": {
+   "src": "nature-tree_default.glb",
+   "scale": 1.15
+  },
+  "tree-detailed": {
+   "src": "nature-tree_detailed.glb",
+   "scale": 1.15
+  },
+  "tree-pineRoundC": {
+   "src": "nature-tree_pineRoundC.glb",
+   "scale": 1.15
+  },
+  "tree-pineTallA": {
+   "src": "nature-tree_pineTallA.glb",
+   "scale": 1.15
+  },
+  "signpost": {
+   "src": "survival-signpost.glb",
+   "scale": 0.8
+  },
+  "workbench-anvil": {
+   "src": "survival-workbench-anvil.glb",
+   "scale": 0.8
+  },
+  "bucket": {
+   "src": "survival-bucket.glb",
+   "scale": 0.8
+  },
+  "tool-axe": {
+   "src": "survival-tool-axe.glb",
+   "scale": 0.8
+  },
+  "tool-hammer": {
+   "src": "survival-tool-hammer.glb",
+   "scale": 0.8
+  },
+  "station-floor": {
+   "src": "station-floor.glb",
+   "scale": 1,
+   "lift": -0.28
+  },
+  "station-wall": {
+   "src": "station-wall.glb",
+   "scale": 1
+  },
+  "station-wall-door": {
+   "src": "station-wall-door.glb",
+   "scale": 1
+  },
+  "station-wall-corner": {
+   "src": "station-wall-corner.glb",
+   "scale": 1
+  },
+  "station-wall-window": {
+   "src": "station-wall-window.glb",
+   "scale": 1
+  },
+  "station-computer": {
+   "src": "station-computer.glb",
+   "scale": 1
+  },
+  "station-computer-system": {
+   "src": "station-computer-system.glb",
+   "scale": 1
+  },
+  "station-display-wall": {
+   "src": "station-display-wall.glb",
+   "scale": 1
+  },
+  "station-container-tall": {
+   "src": "station-container-tall.glb",
+   "scale": 1
+  },
+  "station-table": {
+   "src": "station-table.glb",
+   "scale": 1
+  },
+  "station-bed-single": {
+   "src": "station-bed-single.glb",
+   "scale": 1
+  },
+  "astronaut": {
+   "src": "space-astronaut.glb",
+   "scale": 0.13
+  }
+ },
+ "ground": {
+  "_": {
+   "floor": [
+    {
+     "model": "floor-tile-large",
+     "weight": 4
+    },
+    {
+     "model": "floor-tile-large-rocks"
+    }
+   ]
+  },
+  "*": {
+   "floor": [
+    {
+     "model": "floor-tile-large"
+    }
+   ]
+  },
+  "+": {
+   "floor": [
+    {
+     "model": "floor-tile-large"
+    }
+   ],
+   "door": "wall-doorway"
+  },
+  "#": {
+   "wall": [
+    {
+     "model": "wall",
+     "weight": 6
+    },
+    {
+     "model": "wall-cracked"
+    }
+   ],
+   "pillar": "pillar",
+   "height": 1
+  },
+  "T": {
+   "over": [
+    {
+     "model": "tree-oak"
+    },
+    {
+     "model": "tree-default"
+    },
+    {
+     "model": "tree-detailed"
+    },
+    {
+     "model": "tree-pineRoundC"
+    },
+    {
+     "model": "tree-pineTallA"
+    }
+   ]
+  }
+ },
+ "looks": {
+  "skeleton": "skeleton-warrior",
+  "zombie": "zombie",
+  "vampire": "vampire",
+  "ghost": "ghost",
+  "orc": "orc",
+  "chest": "chest",
+  "coin": "coin-stack-small",
+  "sword": "sword-shield",
+  "shield": "sword-shield",
+  "key": "key",
+  "bottle": "bottle-A-brown",
+  "potion": "bottle-A-labeled-green",
+  "mana-potion": "bottle-C-green",
+  "axe": "tool-axe",
+  "hammer": "tool-hammer",
+  "bucket": "bucket",
+  "anvil": "workbench-anvil",
+  "sign": "signpost",
+  "grave": "grave-A",
+  "gravestone": "gravestone",
+  "altar": "shrine-candles",
+  "woman": "female-a",
+  "old-woman": "female-b",
+  "old-man": "male-c",
+  "robot": "robot",
+  "alien": "alien",
+  "knight": "knight",
+  "wizard": "mage",
+  "ranger": "rogue-hooded",
+  "dwarf": "barbarian",
+  "monk": "rogue",
+  "wraith": "skeleton-mage",
+  "priest": "keeper",
+  "villager": "human",
+  "peasant": "human",
+  "table": "table-medium-decorated-A",
+  "bookshelf": "shelf-A-big"
+ }
+}

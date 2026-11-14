@@ -274,6 +274,8 @@ manifest = {
     "looks": {name: {"sheet": "sprites", "index": sprite_at[name]} for name in looks},
     # The 3D map: each kind of ground's top, the sides of what stands up and how tall
     # (in squares), and a door's face. Trees and the like come from "over" above.
+    # The 3D map's models (web/public/tilesets/models, built by build-models.mjs).
+    "models": "../models/fantasy.json",
     "solid": {
         ".": {"top": solid_at["grass"]},
         ",": {"top": solid_at["dirt"]},
