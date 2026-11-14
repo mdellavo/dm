@@ -314,7 +314,15 @@
             {#await import("../components/MapView3D.svelte")}
               <div class="map-loading"></div>
             {:then { default: MapView3D }}
-              <MapView3D state={game.state} me={live.game?.me.entity_id ?? ""} {tiles} tone={game.tone} onfail={() => (plain = true)} />
+              <MapView3D
+                  state={game.state}
+                  me={live.game?.me.entity_id ?? ""}
+                  {tiles}
+                  tone={game.tone}
+                  round={game.rounds.length}
+                  effects={game.rounds[game.rounds.length - 1]?.effects ?? []}
+                  onfail={() => (plain = true)}
+                />
             {:catch}
               <div class="plain"><MapGrid state={game.state} me={live.game?.me.entity_id ?? ""} /></div>
             {/await}

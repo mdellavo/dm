@@ -123,6 +123,16 @@ export interface PlayedRound {
   rolls: Roll[];
   /// What the DM suggested the party might do next. Older rounds have none.
   suggestions?: string[];
+  /// What flew across the map: missiles and spells, drawn flying. Older rounds have none.
+  effects?: Effect[];
+}
+
+/// Something that flew from one thing on the map to another.
+export interface Effect {
+  from: string;
+  to: string;
+  kind: "arrow" | "bullet" | "laser" | "fire" | "frost" | "lightning" | "magic" | "rock" | "thrown";
+  missed?: boolean;
 }
 
 export interface Member {

@@ -125,7 +125,16 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     `MapView3D` floats the words. Something leaving sight isn't "gone" unless its
     square is still seen. `newArea` tells a new map from more of this one (fog
     changes the rows every move).
-  - `prefers-reduced-motion` turns off flicker, animation, turning and fades.
+  - **Projectiles** (`lib/map/projectiles.ts`): the DM can say what flew in a round
+    (`effects` on `end_round`: from, to, kind, missed), up to 8 between things on
+    the map; they're stored with the round (`game_rounds.effects_json`), only
+    those between things the party can see. When a new round arrives the map
+    flies them, one after another once things have moved: arrows, rocks and
+    thrown blades arc; shots and spells glow; lasers and lightning flash. A hit
+    target's flash, flinch and floating number wait for the shot to land
+    (`shotTimes`), and a miss lands beside it.
+  - `prefers-reduced-motion` turns off flicker, animation, turning, fades and
+    projectiles.
   - **Wide screens:** from 960px the game fills the window and never scrolls as a
     page. The map takes everything but a sidebar on the right, whose tabs show the
     story, the party (cards and the map key) and the chat, each scrolling on its

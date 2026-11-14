@@ -21,10 +21,11 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { colour, markers } from "../look";
 import { lookName, type Tileset, type TileRef } from "../tileset";
-import type { Entity, GameState } from "../types";
+import type { Effect, Entity, GameState } from "../types";
 import { happenings } from "./happenings";
 import { LightMap } from "./lighting";
 import { Models, shared, type KitGround, type Model, type Move } from "./models";
+import { Projectiles, shotTimes } from "./projectiles";
 
 /// How long a move takes to show.
 const TWEEN_MS = 650;
@@ -66,7 +67,9 @@ interface Shown {
   moved: number;
   born: number;
   gone: number | null;
-  hit: { at: number; colour: THREE.Color } | null;
+  /// A flash, from `at` (which a shot landing can put off), and for a hurt, a
+  /// flinch once it comes.
+  hit: { at: number; colour: THREE.Color; hurt: boolean; acted: boolean } | null;
   seed: number;
   /// A picture (turned to face the camera each frame), or a model.
   object: THREE.Object3D;
@@ -150,6 +153,7 @@ export class Map3D {
   readonly #ray = new THREE.Raycaster();
   readonly #ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   /// Drawn only where something stands in front, so nobody seen plainly is tinted.
+  readonly #projectiles = new Projectiles(this.#scene);
   readonly #ghost = new THREE.MeshBasicMaterial({ color: 0xb8c4ff, transparent: true, opacity: 0.32, depthFunc: THREE.GreaterDepth, depthWrite: false });
   /// Called after each frame, to place the HTML over the map.
   onFrame: ((project: Project, positionOf: (id: string) => { x: number; y: number; height: number } | null) => void) | null = null;
@@ -221,8 +225,8 @@ export class Map3D {
     for (const happening of hits) {
       const shown = this.#shown.get(happening.entity.id);
       if (shown && (happening.kind === "hurt" || happening.kind === "healed")) {
-        shown.hit = { at: now, colour: new THREE.Color(happening.kind === "hurt" ? 0xff4a3a : 0x7cf08a) };
-        if (happening.kind === "hurt") this.#act(shown, "hit");
+        const hurt = happening.kind === "hurt";
+        shown.hit = { at: now, colour: new THREE.Color(hurt ? 0xff4a3a : 0x7cf08a), hurt, acted: false };
       }
     }
     this.#dirty = true;
@@ -270,6 +274,33 @@ export class Map3D {
     this.#camera.position.add(new THREE.Vector3(x - target.x, 0, z - target.z));
     target.set(x, target.y, z);
     this.#controls.update();
+    this.#dirty = true;
+    this.#loop();
+  }
+
+  /// Sets a round's missiles and spells flying, between where things stand now. A
+  /// target hit holds its flash and flinch until the shot lands.
+  fire(effects: Effect[]) {
+    if (this.#still || !effects.length) return;
+    const now = performance.now();
+    const at = (id: string) => this.#shown.get(id)?.to ?? null;
+    const times = shotTimes(effects, at);
+    const shots = effects.flatMap((effect, index) => {
+      const from = this.#shown.get(effect.from);
+      const to = this.#shown.get(effect.to);
+      if (!from || !to) return [];
+      const start = new THREE.Vector3(from.to.x + 0.5, Math.max(0.25, from.height * 0.6), from.to.y + 0.5);
+      let end = new THREE.Vector3(to.to.x + 0.5, Math.max(0.2, to.height * 0.5), to.to.y + 0.5);
+      if (effect.missed) {
+        // Past them, to one side, and into the ground.
+        const along = end.clone().sub(start).setY(0).normalize();
+        end = end.add(new THREE.Vector3(-along.z * 0.55 + along.x * 0.4, 0, along.x * 0.55 + along.z * 0.4)).setY(0.05);
+      } else if (to.hit && to.hit.at > now - 200) {
+        to.hit.at = Math.max(to.hit.at, now + times[index]!.impact);
+      }
+      return [{ effect, from: start, to: end, ...times[index]! }];
+    });
+    this.#projectiles.fire(shots, now);
     this.#dirty = true;
     this.#loop();
   }
@@ -346,6 +377,7 @@ export class Map3D {
     this.#clear(this.#static);
     this.#clear(this.#things);
     this.#models?.dispose();
+    this.#projectiles.dispose();
     for (const texture of this.#textures.values()) texture.dispose();
     this.#light.value?.dispose();
     this.#ghost.dispose();
@@ -977,6 +1009,7 @@ export class Map3D {
     if (living.busy) busy = true;
     if (this.#fadeTrees(living.list)) busy = true;
     if (this.#cutWalls(living.list)) busy = true;
+    if (this.#projectiles.update(now)) busy = true;
 
     if (busy) this.#dirty = true;
     if (this.#dirty) {
@@ -1081,7 +1114,12 @@ export class Map3D {
     let flash: { colour: THREE.Color; amount: number } | null = null;
     if (shown.hit) {
       const t = (now - shown.hit.at) / HIT_MS;
-      if (t < 1) flash = { colour: shown.hit.colour, amount: 0.8 * (1 - t) };
+      if (t >= 0 && shown.hit.hurt && !shown.hit.acted) {
+        shown.hit.acted = true;
+        this.#act(shown, "hit");
+      }
+      if (t < 0) flash = { colour: shown.hit.colour, amount: 0 };
+      else if (t < 1) flash = { colour: shown.hit.colour, amount: 0.8 * (1 - t) };
       else shown.hit = null;
     }
     for (const material of shown.materials) {

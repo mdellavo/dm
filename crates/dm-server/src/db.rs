@@ -185,6 +185,9 @@ const MIGRATIONS: &[&str] = &["
 ", "
     -- What the DM suggested the party might do next, offered as commands.
     ALTER TABLE game_rounds ADD COLUMN suggestions_json TEXT NOT NULL DEFAULT '[]';
+", "
+    -- Missiles and spells the round drew flying across the map.
+    ALTER TABLE game_rounds ADD COLUMN effects_json TEXT NOT NULL DEFAULT '[]';
 "];
 
 #[derive(Debug)]

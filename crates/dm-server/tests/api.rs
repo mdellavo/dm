@@ -47,7 +47,7 @@ async fn fake_claude() -> (Anthropic, Seen) {
             "content": [
                 {"type": "tool_use", "id": "a", "name": "roll_dice", "input": {"dice": "1d20", "reason": "Luck"}},
                 {"type": "tool_use", "id": "b", "name": "update_state", "input": {"changes": changes}},
-                {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around", "suggestions": ["Follow the glow", "  "]}},
+                {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around", "suggestions": ["Follow the glow", "  "], "effects": [{"from": "alice", "to": "bob", "kind": "arrow", "missed": true}, {"from": "alice", "to": "nobody", "kind": "fire"}]}},
             ],
         });
         if !streamed {
@@ -303,6 +303,7 @@ async fn a_party_gathers_and_plays() {
     assert_eq!((game["round"].as_u64(), game["state"]["quest"].as_str()), (Some(2), Some("Go deeper")));
     assert_eq!(game["rounds"].as_array().unwrap().len(), 2);
     assert_eq!(game["rounds"][1]["suggestions"], json!(["Follow the glow"]), "what the DM suggested comes with the round");
+    assert_eq!(game["rounds"][1]["effects"], json!([{"from": "alice", "to": "bob", "kind": "arrow", "missed": true}]), "and what flew, between things on the map");
     assert!(game["pending"].as_array().unwrap().is_empty());
     let (_, list) = bob.get("/api/games").await;
     assert_eq!(list["games"][0]["role"], "player");

@@ -365,14 +365,19 @@ impl Tables {
             }
         };
 
-        self.log(&game, "round", json!({"narration": ending.narration, "summary": ending.summary, "game_over": ending.game_over, "rolls": rolls, "suggestions": ending.suggestions, "actions": actions}));
+        self.log(&game, "round", json!({"narration": ending.narration, "summary": ending.summary, "game_over": ending.game_over, "rolls": rolls, "suggestions": ending.suggestions, "effects": ending.effects, "actions": actions}));
         self.log(&game, "state", serde_json::to_value(&state)?);
         if ending.game_over {
             self.log(&game, "end", json!({"reason": "story ended", "rounds": game.round + 1}));
         }
-        let round = PlayedRound { round: game.round, actions, narration: ending.narration, summary: ending.summary, rolls, suggestions: ending.suggestions };
         // The party is told only what it can see; the log above keeps the whole world.
-        let event = json!({"round": round, "state": state.party_view(), "game_over": ending.game_over});
+        // So it sees only what flew between things it can see, or a hidden archer
+        // would give themself away.
+        let view = state.party_view();
+        let seen = |id: &str| view.entities.iter().any(|entity| entity.id == id);
+        let effects = ending.effects.into_iter().filter(|effect| seen(&effect.from) && seen(&effect.to)).collect();
+        let round = PlayedRound { round: game.round, actions, narration: ending.narration, summary: ending.summary, rolls, suggestions: ending.suggestions, effects };
+        let event = json!({"round": round, "state": view, "game_over": ending.game_over});
         store::finish_round(&self.db, &game, &round, &state, ending.game_over, &event)?;
         self.hub.notify(game.id);
         self.tell_devices(&game, &round, ending.game_over);

@@ -7,13 +7,23 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
   import { happenings, type Happening } from "../lib/map/happenings";
+  import { shotTimes } from "../lib/map/projectiles";
   import { Map3D } from "../lib/map/renderer3d";
   import type { Tileset } from "../lib/tileset";
-  import type { Entity, GameState } from "../lib/types";
+  import type { Effect, Entity, GameState } from "../lib/types";
 
   // `onfail` is told when this browser can't draw in 3D (no WebGL), to show the
-  // map another way.
-  let { state: world, me, tiles, tone = null, onfail }: { state: GameState; me: string; tiles: Tileset; tone?: string | null; onfail: () => void } = $props();
+  // map another way. `effects` are the latest round's missiles and spells, drawn
+  // flying when a new `round` arrives.
+  let {
+    state: world,
+    me,
+    tiles,
+    tone = null,
+    round = 0,
+    effects = [],
+    onfail,
+  }: { state: GameState; me: string; tiles: Tileset; tone?: string | null; round?: number; effects?: Effect[]; onfail: () => void } = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
   let box: HTMLElement | undefined = $state();
@@ -59,11 +69,23 @@
     map?.update(world, me, tone);
   });
 
-  // Words floating up from the squares where things happened, for a moment.
+  // A new round's missiles and spells, fired once the map has its world. Rounds the
+  // page opened with have flown already.
+  let fired = untrack(() => round);
+  $effect(() => {
+    const next = round;
+    if (next === fired) return;
+    fired = next;
+    map?.fire(untrack(() => effects));
+  });
+
+  // Words floating up from the squares where things happened, for a moment: for
+  // something a shot hit, once it lands.
   const FLOAT_MS = 1600;
   let floats = $state<{ key: number; x: number; y: number; lift: number; text: string; kind: Happening["kind"] }[]>([]);
   let floated = 0;
   let previous: GameState | null = null;
+  let floatedRound = untrack(() => round);
   $effect(() => {
     const now = world;
     const before = untrack(() => previous);
@@ -74,9 +96,21 @@
     });
     if (!added.length) return;
     const stacked = added.map((float, index) => ({ ...float, lift: added.slice(0, index).filter((other) => other.x === float.x && other.y === float.y).length }));
-    floats = [...untrack(() => floats), ...stacked];
-    const keys = new Set(stacked.map((float) => float.key));
-    setTimeout(() => (floats = floats.filter((float) => !keys.has(float.key))), FLOAT_MS);
+    // A new round's shots land after it arrives; what they hit waits for them.
+    const shots = untrack(() => (round !== floatedRound ? effects : []));
+    floatedRound = untrack(() => round);
+    const times = shotTimes(shots, (id) => now.entities.find((entity) => entity.id === id) ?? null);
+    const landing = (float: (typeof stacked)[number]) =>
+      Math.max(0, ...shots.flatMap((shot, i) => (!shot.missed && now.entities.some((entity) => entity.id === shot.to && entity.x === float.x && entity.y === float.y) ? [times[i]!.impact] : [])));
+    for (const float of stacked) {
+      const show = () => {
+        floats = [...floats, float];
+        setTimeout(() => (floats = floats.filter((other) => other.key !== float.key)), FLOAT_MS);
+      };
+      const wait = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : landing(float);
+      if (wait) setTimeout(show, wait);
+      else show();
+    }
   });
 
   const marks = $derived(markers(world));
