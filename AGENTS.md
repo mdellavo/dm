@@ -107,6 +107,10 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     - The HTML over the map (badges, floating words) is placed after each frame
       through `onFrame`, which projects map points to the screen.
     - A plain wheel scrolls the page; Ctrl or a trackpad pinch zooms.
+    - Keys, once the map has focus (a click, or Tab): the arrows move it
+      (`Map3D.pan`, a sixteenth of the view a press, kept over the map), Shift
+      with ← or → turns it a quarter, and + and − zoom. Nothing else takes keys
+      from the map, so typing in the action box is never caught.
     - `cargo test -p dm-engine` checks every kit's files, looks and ground exist.
   - **Light** (`lib/map/lighting.ts`) is a texture, two texels a square, that
     everything is multiplied by. The sky lights open ground by the game's `tone`

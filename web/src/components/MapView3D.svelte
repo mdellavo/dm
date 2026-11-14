@@ -128,7 +128,23 @@
   let down: { x: number; y: number; id: number } | null = null;
   let travel = 0;
 
+  /// Keys, once the map has focus (by a click or Tab): the arrows move it, Shift
+  /// with ← or → turns it a quarter, and + and − zoom.
+  function keyDown(event: KeyboardEvent) {
+    if (!map || event.altKey || event.ctrlKey || event.metaKey) return;
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+    const arrow = arrows[event.key];
+    if (arrow && event.shiftKey && arrow[0]) map.quarter(arrow[0]);
+    else if (arrow && !event.shiftKey) map.pan(...arrow);
+    else if (event.key === "+" || event.key === "=") map.zoomBy(1.4);
+    else if (event.key === "-" || event.key === "_") map.zoomBy(1 / 1.4);
+    else return;
+    event.preventDefault();
+  }
+
   function pointerDown(event: PointerEvent) {
+    // Clicking the map gives it the keys, without scrolling the page to it.
+    box?.focus({ preventScroll: true });
     if ((event.target as HTMLElement).closest(".controls")) return;
     down = { x: event.clientX, y: event.clientY, id: event.pointerId };
     travel = 0;
@@ -166,12 +182,17 @@
   }
 </script>
 
+<!-- An application: it takes its own keys (arrows, +, −) once focused, which
+     Svelte's checks don't count as interactive. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="map"
   bind:this={box}
   style:background={tiles.background}
-  role="img"
-  aria-label="Map of the area, in 3D"
+  role="application"
+  tabindex="0"
+  aria-label="Map of the area, in 3D. Arrow keys move it, Shift with left or right turns it, and plus and minus zoom."
+  onkeydown={keyDown}
   onpointerdown={pointerDown}
   onpointermove={pointerMove}
   onpointerup={pointerUp}
@@ -236,6 +257,8 @@
     cursor: grab;
   }
   .map:active { cursor: grabbing; }
+  .map:focus { outline: none; }
+  .map:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .layer { position: absolute; inset: 0; pointer-events: none; }
   .badge {

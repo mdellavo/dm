@@ -256,6 +256,24 @@ export class Map3D {
     this.#loop();
   }
 
+  /// Moves the view across the map: `right` and `forward` as the camera faces, in
+  /// steps of a sixteenth of what's shown, so a step looks the same at any zoom.
+  /// It stays over the map.
+  pan(right: number, forward: number) {
+    const state = this.#state;
+    if (!state) return;
+    const step = ((this.#camera.right - this.#camera.left) / this.#camera.zoom) / 16;
+    const yaw = this.#controls.getAzimuthalAngle();
+    const target = this.#controls.target;
+    const x = THREE.MathUtils.clamp(target.x + (Math.cos(yaw) * right - Math.sin(yaw) * forward) * step, 0, state.width);
+    const z = THREE.MathUtils.clamp(target.z + (-Math.sin(yaw) * right - Math.cos(yaw) * forward) * step, 0, state.height);
+    this.#camera.position.add(new THREE.Vector3(x - target.x, 0, z - target.z));
+    target.set(x, target.y, z);
+    this.#controls.update();
+    this.#dirty = true;
+    this.#loop();
+  }
+
   /// Draws again soon, for HTML over the map that has just appeared.
   redraw() {
     this.#dirty = true;
