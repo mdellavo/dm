@@ -164,7 +164,7 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     projectiles, lunges, shaking and confetti.
   - **Wide screens:** from 960px the game fills the window and never scrolls as a
     page. The map takes everything but a sidebar on the right, whose tabs show the
-    story, the party (cards and the map key) and the chat, each scrolling on its
+    story, the party (cards and the map key), the chat and the game, each scrolling on its
     own, with the action box at the foot. `App.svelte` passes the top bar's height
     down as `--bar-height` for this.
   - The map fills whatever box it's given (`MapView3D` has no shape of its own);
@@ -172,13 +172,13 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     goes back to that.
   - **The story** shows the latest three rounds in full. Earlier ones fold to their
     one-line summary until opened. A "Latest" button appears after scrolling back.
-  - **The header** is one line. Rarer actions (inviting, ending the game) live in
-    `GameMenu.svelte`.
-    Clicking the premise shows it whole (with the quest) in a box over the page,
-    so nothing moves. On a phone the quest leaves the header: it sits over the
-    map's corner and atop the story.
+  - **No header:** the game's premise, quest and tools (sound, presence,
+    notifications, and `GameMenu.svelte` for rarer actions like inviting and
+    ending the game) are the **Game** tab, beside Story, Party and Chat (a dock
+    tab on phones), so nothing above the map pushes it down. The quest also sits
+    over the map's corner, and atop the story on a phone.
   - **Phones:** below 960px, `Game.svelte` shows one view at a time (`view`: story,
-    map, chat, party), picked in a bar at the bottom. The map fills the screen
+    map, chat, party, game), picked in a bar at the bottom. The map fills the screen
     above the action box.
     - Story and chat stay mounted and are hidden with `hidden`, so switching doesn't
       lose a round's dice animation or the chat's place.

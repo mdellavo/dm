@@ -92,7 +92,7 @@
   // party and the party's chat share a sidebar as tabs, with the action box at its
   // foot. On a phone a bar at the bottom picks one of the four, and the action box
   // stays docked above it.
-  type View = "story" | "map" | "chat" | "party";
+  type View = "story" | "map" | "chat" | "party" | "game";
   let view = $state<View>("story");
   const phoneQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 959px)") : null;
   let narrow = $state(phoneQuery?.matches ?? false);
@@ -102,6 +102,7 @@
     phoneQuery.addEventListener("change", changed);
     return () => phoneQuery.removeEventListener("change", changed);
   });
+  // On a wide screen the map is always there, so it isn't a tab.
   const panel = $derived<View>(narrow || view !== "map" ? view : "story");
 
   // Each view counts what arrived while it wasn't showing.
@@ -158,23 +159,6 @@
   // On a phone, the screen stays on while the game is being played.
   onMount(() => keepAwake(() => game?.status === "active"));
 
-  // The premise can run long, so it's one line until it's clicked, and then shown
-  // whole in a box over the page, which moves nothing.
-  let premiseOpen = $state(false);
-  let about: HTMLElement | undefined = $state();
-  $effect(() => {
-    if (!premiseOpen) return;
-    const away = (event: PointerEvent) => {
-      if (!about?.contains(event.target as Node)) premiseOpen = false;
-    };
-    const escape = (event: KeyboardEvent) => event.key === "Escape" && (premiseOpen = false);
-    addEventListener("pointerdown", away, true);
-    addEventListener("keydown", escape);
-    return () => {
-      removeEventListener("pointerdown", away, true);
-      removeEventListener("keydown", escape);
-    };
-  });
   /// The party's goal, while the game is on.
   const quest = $derived(game?.status === "active" ? game.state.quest || null : null);
 
@@ -231,6 +215,7 @@
     { id: "map", icon: "🗺️", label: "Map" },
     { id: "chat", icon: "💬", label: "Chat" },
     { id: "party", icon: "🛡️", label: "Party" },
+    { id: "game", icon: "🎲", label: "Game" },
   ];
   function show(next: View) {
     view = next;
@@ -299,34 +284,9 @@
   <Soundscape {live} {game} me={live.game?.me.entity_id ?? null} />
   <Celebration {game} />
   <div class="page game" class:docked={narrow}>
-    <header class="title">
-      <div class="about" bind:this={about}>
-        <button class="premise" aria-expanded={premiseOpen} title={premiseOpen ? "" : game.premise} onclick={() => (premiseOpen = !premiseOpen)}>
-          {game.premise}
-        </button>
-        <!-- On a phone the quest is on the map and atop the story instead. -->
-        {#if quest && !narrow}<p class="quest">🎯 {quest}</p>{/if}
-        {#if premiseOpen}
-          <div class="premise-full card">
-            <p>{game.premise}</p>
-            {#if quest}<p class="quest whole">🎯 {quest}</p>{/if}
-          </div>
-        {/if}
-      </div>
-      <div class="row tools">
-        {#if !live.game}<span class="watching-tag" title="You're watching through a spectator link">👁 Watching</span>{/if}
-        <SoundButton />
-        <Presence members={game.members} online={live.online} state={game.state} {tiles} me={live.game?.me.user_id} watching={live.watching} />
-        {#if live.connection !== "live"}<span class="faint conn">{live.connection === "polling" ? "Polling" : live.connection === "offline" ? "Offline" : "Connecting…"}</span>{/if}
-        {#if live.game}
-          {#if live.game.status === "active"}<Notify game={live.game} compact />{/if}
-          <GameMenu {live} game={live.game} onend={confirmEnd} />
-        {/if}
-      </div>
-    </header>
     <div class="layout view-{panel}">
       <section class="world card" class:fullscreen bind:this={mapCard}>
-        {#if quest && (narrow || fullscreen) && game.rounds.length}<p class="map-quest">🎯 {quest}</p>{/if}
+        {#if quest && game.rounds.length}<p class="map-quest">🎯 {quest}</p>{/if}
         {#if game.rounds.length === 0}
           <!-- Until the opening is played, the world is only the server's blank
                starting field, so the map waits for the DM's. -->
@@ -378,6 +338,7 @@
                 Chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
               </button>
             {/if}
+            <button role="tab" aria-selected={panel === "game"} class:active={panel === "game"} onclick={() => (view = "game")}>Game</button>
           </div>
         {/if}
         <!-- All stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
@@ -399,13 +360,31 @@
           />
           {#if game.rounds.length > 0}<MapKey state={game.state} {tiles} />{/if}
         </div>
+        <!-- The game's premise, quest and tools have a tab of their own, so nothing
+             above the map pushes it and the story down. -->
+        <div class="game-panel card" hidden={panel !== "game"}>
+            <h2 class="premise-whole">{game.premise}</h2>
+            {#if quest}<p class="quest whole">🎯 {quest}</p>{/if}
+            <div class="row game-tools">
+              {#if !live.game}<span class="watching-tag" title="You're watching through a spectator link">👁 Watching</span>{/if}
+              <Presence members={game.members} online={live.online} state={game.state} {tiles} me={live.game?.me.user_id} watching={live.watching} />
+              <!-- Their menus open leftwards, so they keep to the right. -->
+              <span class="spacer"></span>
+              <SoundButton />
+              {#if live.game}
+                {#if live.game.status === "active"}<Notify game={live.game} compact />{/if}
+                <GameMenu {live} game={live.game} onend={confirmEnd} />
+              {/if}
+            </div>
+            {#if live.connection !== "live"}<p class="faint conn">{live.connection === "polling" ? "Polling for news." : live.connection === "offline" ? "Offline. The game catches up when you're back." : "Connecting…"}</p>{/if}
+          </div>
         {#if live.game}
           <div class="chat-panel" hidden={panel !== "chat"}>
             <Chat {live} me={live.game.me.user_id} members={game.members} />
           </div>
         {/if}
         {#if game.status === "active"}
-          <div class="act" hidden={panel === "chat" || (narrow && panel === "party")}>
+          <div class="act" hidden={panel === "chat" || (narrow && (panel === "party" || panel === "game"))}>
             {#if live.game}
               <ActionBox {live} game={live.game} bind:this={actionBox} />
             {:else if live.watched}
@@ -437,30 +416,7 @@
 {/if}
 
 <style>
-  /* One quiet line: the premise (click for all of it), the quest, and the tools. */
-  .title { display: flex; justify-content: space-between; gap: 0.5rem 1rem; align-items: center; margin-bottom: 0.75rem; }
-  .about { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.25rem 1rem; flex-wrap: wrap; }
-  .premise {
-    flex: 1 1 22rem;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--text);
-    text-align: left;
-    font: 600 1.15rem / 1.35 var(--serif);
-    cursor: pointer;
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .about { position: relative; }
-  .premise-full { position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 20; width: min(36rem, calc(100vw - 2rem)); padding: 0.8rem 1rem; display: grid; gap: 0.5rem; box-shadow: 0 12px 30px rgb(0 0 0 / 0.5); }
-  .premise-full p { margin: 0; font: 500 1.02rem / 1.45 var(--serif); }
-  .premise-full .quest.whole { white-space: normal; font: 0.92rem / 1.4 var(--sans); }
+  .quest.whole { white-space: normal; font: 0.92rem / 1.4 var(--sans); }
   /* The quest over the map's corner, on a phone or full screen: it takes no room. */
   .map-quest {
     position: absolute;
@@ -479,9 +435,13 @@
     text-overflow: ellipsis;
     pointer-events: none;
   }
+  .game-panel { display: grid; gap: 0.75rem; padding: 1rem; }
+  .premise-whole { margin: 0; font: 500 1.08rem / 1.5 var(--serif); }
+  .game-tools { gap: 0.5rem 0.75rem; flex-wrap: wrap; align-items: center; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+  .game-tools .spacer { flex: 1; }
+  .game-panel .conn { margin: 0; font-size: 0.85rem; }
   .story-quest { margin: 0 0 0.6rem; color: var(--accent); font-size: 0.88rem; line-height: 1.4; }
   .quest { color: var(--accent); margin: 0; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-  .tools { flex-shrink: 0; position: relative; gap: 0.25rem; flex-wrap: nowrap; }
   .outsider { max-width: 560px; }
   .tabs { display: flex; gap: 0.25rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.25rem; }
   .tabs button { flex: 1; border: none; background: none; color: var(--muted); padding: 0.45em 0.75em; display: inline-flex; justify-content: center; align-items: center; gap: 0.4rem; }
@@ -548,14 +508,12 @@
   .act { display: contents; }
 
   /* On a phone: one view at a time, picked in the bar at the bottom. */
-  .docked { --dock: 3.6rem; --act-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 0.5rem); --chat-height: max(320px, calc(100dvh - 15rem - var(--dock))); padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 1.5rem); }
-  .docked .title { margin-bottom: 0.5rem; }
-  .docked .about { flex-wrap: nowrap; }
+  .docked { padding-top: 0.5rem; --dock: 3.6rem; --act-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 0.5rem); --chat-height: max(320px, calc(100dvh - 15rem - var(--dock))); padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 1.5rem); }
   /* On a phone, centred just above the docked action box. */
   .docked .latest { position: fixed; bottom: calc(var(--act-bottom) + 9.25rem); left: 50%; transform: translateX(-50%); float: none; margin: 0; }
-  .docked .premise { font-size: 1.02rem; }
   .docked .layout:not(.view-map) .world:not(.fullscreen) { display: none; }
-  .docked .world:not(.fullscreen) { height: max(280px, calc(100dvh - var(--dock) - env(safe-area-inset-bottom) - 15rem)); padding: 0.35rem; }
+  /* The map takes all the height the bar above, the action box and the dock leave. */
+  .docked .world:not(.fullscreen) { height: max(280px, calc(100dvh - var(--bar-height, 3rem) - var(--dock) - env(safe-area-inset-bottom) - 12.75rem)); padding: 0.35rem; }
   .docked .fullscreen-toggle { left: 0.75rem; bottom: 0.75rem; }
   .dock {
     position: fixed;
@@ -596,12 +554,12 @@
      each scrolling on its own, with the action box always at its foot. */
   @media (min-width: 960px) {
     .game { max-width: none; height: calc(100dvh - var(--bar-height, 3.4rem)); display: flex; flex-direction: column; padding-top: 0.75rem; padding-bottom: 0.75rem; }
-    .title { flex: none; margin-bottom: 0.6rem; }
     .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 460px); gap: 0.75rem; align-items: stretch; }
     .world { height: 100%; }
     .play { min-height: 0; gap: 0.6rem; }
     .play > :global(*) { flex: none; }
     .story-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius); scrollbar-gutter: stable; }
+    .game-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
     .party-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
     .party-panel > :global(.party) { grid-template-columns: 1fr; }
     .chat-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; --chat-height: 100%; }

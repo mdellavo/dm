@@ -293,7 +293,11 @@
     event.preventDefault();
   }
 
+  /// Whether the map has been touched yet: the hint for touch screens goes once it has.
+  let touched = $state(false);
+
   function pointerDown(event: PointerEvent) {
+    touched = true;
     // Clicking the map gives it the keys, without scrolling the page to it.
     box?.focus({ preventScroll: true });
     if ((event.target as HTMLElement).closest(".controls, .inspect")) return;
@@ -403,6 +407,9 @@
     <button aria-label="Turn right" title="Turn right" onclick={() => map?.quarter(1)}>⟳</button>
     <button aria-label="Show the whole map" title="Show the whole map" onclick={() => map?.reset()}>⤢</button>
   </div>
+  {#if !pickedHere && !touched}
+    <p class="hint">Tap to see what's there. Drag to turn, pinch to zoom, two fingers to move.</p>
+  {/if}
   {#if pickedHere}
     <div class="inspect" aria-live="polite">
       <button class="close" aria-label="Close" onclick={() => (picked = null)}>✕</button>
@@ -423,9 +430,7 @@
     </div>
   {/if}
 </div>
-{#if !pickedHere}
-  <p class="hint">Tap the map to see what's there. Drag to turn it, pinch to zoom, and use two fingers to move it.</p>
-{/if}
+
 
 <style>
   /* It fills the box it's given, whatever its shape; the camera fits the map in. */
@@ -589,7 +594,8 @@
   .inspect .about { margin: 0.1rem 0 0; color: var(--muted); line-height: 1.4; }
   .inspect .you { color: var(--accent); }
   .inspect .ground { color: var(--muted); }
-  .hint { display: none; margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--faint); }
+  /* Over the foot of the map, clear of the full-screen button, until it's touched. */
+  .hint { display: none; position: absolute; left: 48px; right: 8px; bottom: 10px; z-index: 2; margin: 0; padding: 0.3rem 0.6rem; border-radius: 8px; background: rgb(20 20 24 / 0.78); font-size: 0.75rem; line-height: 1.35; color: var(--muted); pointer-events: none; }
   @media (pointer: coarse) { .hint { display: block; } }
   @media (prefers-reduced-motion: reduce) {
     .float { animation: none; transform: translate(-50%, -60%); }

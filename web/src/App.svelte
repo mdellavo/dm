@@ -95,4 +95,14 @@
     white-space: nowrap;
     font-size: 0.9rem;
   }
+  /* On a phone, one slim line, so the game below gets the room. */
+  @media (max-width: 959px) {
+    .bar { padding-top: max(0.4rem, env(safe-area-inset-top)); padding-bottom: 0.4rem; gap: 0.5rem; }
+    .brand { font-size: 1rem; white-space: nowrap; }
+    .bar .row { flex-wrap: nowrap; gap: 0.6rem; }
+    .bar :global(button) { min-height: 36px; padding: 0.2rem 0.4rem; }
+  }
+  @media (max-width: 480px) {
+    .who { display: none; }
+  }
 </style>
