@@ -158,8 +158,25 @@
   // On a phone, the screen stays on while the game is being played.
   onMount(() => keepAwake(() => game?.status === "active"));
 
-  // The premise can run long, so it's one line until it's clicked.
+  // The premise can run long, so it's one line until it's clicked, and then shown
+  // whole in a box over the page, which moves nothing.
   let premiseOpen = $state(false);
+  let about: HTMLElement | undefined = $state();
+  $effect(() => {
+    if (!premiseOpen) return;
+    const away = (event: PointerEvent) => {
+      if (!about?.contains(event.target as Node)) premiseOpen = false;
+    };
+    const escape = (event: KeyboardEvent) => event.key === "Escape" && (premiseOpen = false);
+    addEventListener("pointerdown", away, true);
+    addEventListener("keydown", escape);
+    return () => {
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("keydown", escape);
+    };
+  });
+  /// The party's goal, while the game is on.
+  const quest = $derived(game?.status === "active" ? game.state.quest || null : null);
 
   // On a wide screen the story scrolls in its own column; on a phone, the page
   // scrolls. Either way, a button brings back the latest round after reading back.
@@ -283,11 +300,18 @@
   <Celebration {game} />
   <div class="page game" class:docked={narrow}>
     <header class="title">
-      <div class="about">
-        <button class="premise" class:open={premiseOpen} aria-expanded={premiseOpen} title={premiseOpen ? "" : game.premise} onclick={() => (premiseOpen = !premiseOpen)}>
+      <div class="about" bind:this={about}>
+        <button class="premise" aria-expanded={premiseOpen} title={premiseOpen ? "" : game.premise} onclick={() => (premiseOpen = !premiseOpen)}>
           {game.premise}
         </button>
-        {#if game.state.quest && game.status === "active"}<p class="quest">🎯 {game.state.quest}</p>{/if}
+        <!-- On a phone the quest is on the map and atop the story instead. -->
+        {#if quest && !narrow}<p class="quest">🎯 {quest}</p>{/if}
+        {#if premiseOpen}
+          <div class="premise-full card">
+            <p>{game.premise}</p>
+            {#if quest}<p class="quest whole">🎯 {quest}</p>{/if}
+          </div>
+        {/if}
       </div>
       <div class="row tools">
         {#if !live.game}<span class="watching-tag" title="You're watching through a spectator link">👁 Watching</span>{/if}
@@ -302,6 +326,7 @@
     </header>
     <div class="layout view-{panel}">
       <section class="world card" class:fullscreen bind:this={mapCard}>
+        {#if quest && (narrow || fullscreen) && game.rounds.length}<p class="map-quest">🎯 {quest}</p>{/if}
         {#if game.rounds.length === 0}
           <!-- Until the opening is played, the world is only the server's blank
                starting field, so the map waits for the DM's. -->
@@ -357,6 +382,7 @@
         {/if}
         <!-- All stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
         <div class="story-panel" hidden={panel !== "story"} bind:this={storyPanel} onscroll={checkLatest}>
+          {#if quest && narrow}<p class="story-quest">🎯 {quest}</p>{/if}
           <Story rounds={game.rounds} members={game.members} thinking={live.thinking} draft={live.draft} acting={live.playing} over={game.status === "over"} />
           {#if awayFromLatest}
             <button class="latest" onclick={toLatest}>Latest <span aria-hidden="true">↓</span></button>
@@ -431,7 +457,29 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .premise.open { display: block; font-size: 1.05rem; font-weight: 500; }
+  .about { position: relative; }
+  .premise-full { position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 20; width: min(36rem, calc(100vw - 2rem)); padding: 0.8rem 1rem; display: grid; gap: 0.5rem; box-shadow: 0 12px 30px rgb(0 0 0 / 0.5); }
+  .premise-full p { margin: 0; font: 500 1.02rem / 1.45 var(--serif); }
+  .premise-full .quest.whole { white-space: normal; font: 0.92rem / 1.4 var(--sans); }
+  /* The quest over the map's corner, on a phone or full screen: it takes no room. */
+  .map-quest {
+    position: absolute;
+    top: 0.85rem;
+    left: 0.85rem;
+    z-index: 4;
+    max-width: calc(100% - 4.5rem);
+    margin: 0;
+    padding: 0.25rem 0.6rem;
+    border-radius: 99px;
+    background: rgb(20 20 24 / 0.8);
+    color: var(--accent);
+    font-size: 0.8rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .story-quest { margin: 0 0 0.6rem; color: var(--accent); font-size: 0.88rem; line-height: 1.4; }
   .quest { color: var(--accent); margin: 0; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .tools { flex-shrink: 0; position: relative; gap: 0.25rem; flex-wrap: nowrap; }
   .outsider { max-width: 560px; }
@@ -501,7 +549,8 @@
 
   /* On a phone: one view at a time, picked in the bar at the bottom. */
   .docked { --dock: 3.6rem; --act-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 0.5rem); --chat-height: max(320px, calc(100dvh - 15rem - var(--dock))); padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 1.5rem); }
-  .docked .title { align-items: flex-start; }
+  .docked .title { margin-bottom: 0.5rem; }
+  .docked .about { flex-wrap: nowrap; }
   /* On a phone, centred just above the docked action box. */
   .docked .latest { position: fixed; bottom: calc(var(--act-bottom) + 9.25rem); left: 50%; transform: translateX(-50%); float: none; margin: 0; }
   .docked .premise { font-size: 1.02rem; }

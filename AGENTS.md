@@ -174,6 +174,9 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     one-line summary until opened. A "Latest" button appears after scrolling back.
   - **The header** is one line. Rarer actions (inviting, ending the game) live in
     `GameMenu.svelte`.
+    Clicking the premise shows it whole (with the quest) in a box over the page,
+    so nothing moves. On a phone the quest leaves the header: it sits over the
+    map's corner and atop the story.
   - **Phones:** below 960px, `Game.svelte` shows one view at a time (`view`: story,
     map, chat, party), picked in a bar at the bottom. The map fills the screen
     above the action box.
