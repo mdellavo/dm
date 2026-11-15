@@ -22,6 +22,8 @@
     "vite": "6.4.6"
   },
   "dependencies": {
+    "@huggingface/transformers": "3.8.1",
+    "kokoro-js": "1.2.1",
     "three": "0.160.0"
   }
 }

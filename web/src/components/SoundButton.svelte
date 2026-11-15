@@ -3,6 +3,8 @@
   // on or off, and reading the story aloud, remembered in this browser. It also says
   // what's playing, and who made it.
   import { sound, track } from "../lib/sound.svelte";
+  import { NARRATORS } from "../lib/voice/cast";
+  import { reader } from "../lib/voice/reader.svelte";
 
   let open = $state(false);
   let host: HTMLElement | undefined = $state();
@@ -70,11 +72,35 @@
         <input type="checkbox" checked={sound.effects} onchange={(event) => sound.set({ effects: event.currentTarget.checked })} />
         Sound effects
       </label>
-      {#if sound.canSpeak}
+      {#if sound.canSpeak || reader.supported}
         <label class="row">
           <input type="checkbox" checked={sound.voice} onchange={(event) => sound.set({ voice: event.currentTarget.checked })} />
           Read the story aloud
         </label>
+      {/if}
+      {#if sound.voice && reader.supported}
+        <div class="voices">
+          <label class="row">
+            <input type="checkbox" checked={sound.natural} onchange={(event) => sound.set({ natural: event.currentTarget.checked })} />
+            Natural voices, one for each character
+          </label>
+          {#if sound.natural}
+            <label class="narrator">
+              Narrator
+              <select value={sound.narrator} onchange={(event) => sound.set({ narrator: event.currentTarget.value })}>
+                {#each NARRATORS as choice (choice.id)}
+                  <option value={choice.id}>{choice.label}</option>
+                {/each}
+              </select>
+            </label>
+            <p class="faint note">
+              {#if reader.status === "loading"}Fetching the voices: {Math.round(reader.progress * 100)}%. This happens once.
+              {:else if reader.status === "ready"}Ready. They run on this device.
+              {:else if reader.status === "failed"}They couldn't load here, so your browser's voice reads instead.
+              {:else}A one-time download of about 185 MB. They run on this device.{/if}
+            </p>
+          {/if}
+        </div>
       {/if}
     </div>
   {/if}
@@ -88,4 +114,8 @@
   .panel input[type="checkbox"] { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
   .panel input[type="range"] { width: 100%; padding: 0; border: 0; background: none; accent-color: var(--accent); }
   .note { margin: 0; font-size: 0.78rem; line-height: 1.35; }
+  .voices { display: grid; gap: 0.45rem; padding-left: 1.4rem; }
+  .narrator { display: grid; gap: 0.25rem; margin: 0; font-size: 0.82rem; color: var(--muted); }
+  .narrator select { width: 100%; font-size: 0.9rem; padding: 0.3rem 0.4rem; }
+  @media (pointer: coarse) { .narrator select { font-size: 16px; } }
 </style>

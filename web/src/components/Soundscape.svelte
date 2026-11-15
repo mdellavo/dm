@@ -11,8 +11,10 @@
   import { exploredCount, visible } from "../lib/fog";
   import { gold } from "../lib/map/happenings";
   import { sound, type Effect } from "../lib/sound.svelte";
-  import type { Entity, GameState, GameView, WatchView } from "../lib/types";
+  import type { Entity, GameState, GameView, PlayedRound, WatchView } from "../lib/types";
   import { voiceOf } from "../lib/voices";
+  import { character, narrator } from "../lib/voice/cast";
+  import { reader, spoken, type Line } from "../lib/voice/reader.svelte";
 
   // `me`: your character's ID, or null when watching.
   let { live, game, me }: { live: LiveGame; game: GameView | WatchView; me: string | null } = $props();
@@ -32,7 +34,32 @@
   $effect(() => {
     sound.setAmbience(game.status === "active" && game.rounds.length ? ambienceFor(game.state, game.tileset) : {});
   });
+  // Natural voices load as soon as they're wanted, so the next round is ready.
+  $effect(() => {
+    if (sound.voice && sound.natural && reader.supported) reader.load();
+    else reader.stop();
+  });
+
+  /// Reads a round aloud, if that's on: the narration in the narrator's voice, then
+  /// each line said on the map in its speaker's. Without natural voices, the
+  /// browser reads the narration alone.
+  function readAloud(round: PlayedRound, state: GameState) {
+    if (!sound.voice) return;
+    if (!sound.natural || !reader.supported || reader.status === "failed") {
+      sound.speak(round.narration);
+      return;
+    }
+    const teller = narrator(sound.narrator, game.tone);
+    const lines: Line[] = [{ text: spoken(round.narration), cast: teller }];
+    for (const said of round.speech ?? []) {
+      const speaker = state.entities.find((entity) => entity.id === said.id);
+      lines.push({ text: said.line, cast: character(speaker, said.id, teller.voice) });
+    }
+    reader.read(lines);
+  }
+
   onDestroy(() => {
+    reader.stop();
     sound.play(null);
     sound.fighting(false);
     sound.setAmbience({});
@@ -73,7 +100,7 @@
           .filter((entity) => entity.kind === "monster" && !known.has(entity.id) && (entity.hp ?? 1) > 0)
           .slice(0, 2)
           .forEach((entity, index) => sound.cue(voiceOf(entity), { delay: AFTER_ROUND_MS + 200 + index * 600, gain: 0.8, rate: 0.92 + Math.random() * 0.16 }));
-        if (latest) sound.speak(latest.narration);
+        if (latest) readAloud(latest, now);
       }
       if (status === "active" && over === "over") {
         const standing = now.entities.some((entity) => entity.kind === "player" && (entity.hp ?? 1) > 0);

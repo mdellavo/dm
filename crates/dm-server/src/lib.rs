@@ -17,6 +17,7 @@ pub mod prompts;
 pub mod push;
 pub mod secret;
 pub mod store;
+pub mod tts;
 pub mod web;
 
 use std::net::SocketAddr;
@@ -52,6 +53,8 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     /// Web Push, if the server has a key.
     pub push: Option<Arc<push::Push>>,
+    /// The voice model's files, fetched once and served from here.
+    pub tts: Arc<tts::Tts>,
 }
 
 impl AppState {
@@ -70,7 +73,7 @@ impl AppState {
         };
         let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.effort.clone(), config.round_timeout, budgets, push.clone());
         let prompts = Arc::new(web::prompts(config.prompts_dir.as_deref())?);
-        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default(), push })
+        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default(), push, tts: Arc::default() })
     }
 }
 
@@ -110,7 +113,10 @@ pub fn router(state: AppState) -> Router {
         .route("/push/subscriptions", post(api::subscribe))
         .route("/push/unsubscribe", post(api::unsubscribe))
         .fallback(|| async { ApiError::NotFound });
-    let app = Router::new().nest("/api", api).route("/health", get(|| async { Json(json!({"ok": true})) }));
+    let app = Router::new()
+        .nest("/api", api)
+        .route("/health", get(|| async { Json(json!({"ok": true})) }))
+        .route("/tts/{*path}", get(tts::serve));
     web::serve(app, state.config.web_dir.as_deref())
         .layer(middleware::from_fn_with_state(state.clone(), guard_writes))
         .layer(middleware::from_fn_with_state(state.clone(), security_headers))
@@ -144,7 +150,9 @@ async fn guard_writes(State(state): State<AppState>, request: Request, next: Nex
 /// scripts, styles, or connections from anywhere else, no framing, and no guessing
 /// content types. HSTS once it's served over HTTPS. `blob:` is the page's own data:
 /// the 3D map's models carry their textures inside, and three.js reads them that way.
-const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+/// `'wasm-unsafe-eval'` lets the page compile WebAssembly (the voice model's runtime,
+/// served from /tts/); it allows no other evaluated code.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
      connect-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
 async fn security_headers(State(state): State<AppState>, request: Request, next: Next) -> Response {

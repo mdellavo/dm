@@ -72,8 +72,11 @@ Milestones 9 to 14 are planned, roughly in order.
   for the ground the party can see and the weather. Effects play for dice (a natural
   20 or 1 too), rounds, new areas, chat, and what happens to your own character; on
   the map, from where they happen, for blows, shots and spells, footsteps, doors,
-  creatures appearing and thunder. The browser's own voice can read each round
-  aloud. All of it can be turned off or down from 🔊 in the game's header. Nothing
+  creatures appearing and thunder. Each round can be read aloud: with WebGPU, by
+  the Kokoro voice model running on the player's own device, a narrator and a
+  voice for each character; otherwise by the browser's own voice. Kokoro-82M (its
+  weights and voices) and kokoro-js are Apache-2.0; the server fetches the files once
+  and serves them itself. All of it can be turned off or down from 🔊 in the game's header. Nothing
   plays until the page is clicked or tapped.
 - **Google sign-in runs on the server,** by redirect, not with Google's JavaScript
   button, so the page loads nothing from Google and the Content Security Policy stays
@@ -415,6 +418,7 @@ The server reads its settings from the environment.
 | `DM_COST_LIMIT_USD` | none | Pauses every game once estimated spend, server-wide, reaches it. Spend is saved, so the limit holds across restarts. |
 | `DM_GAME_COST_LIMIT_USD` | `5` | Pauses a game once its rounds have cost this much. `0` turns it off. |
 | `DM_USER_DAILY_COST_USD` | `2` | Pauses a player's games once the games they own have cost this much in the last 24 hours. `0` turns it off. |
+| `DM_TTS_DIR` | `tts` beside the database | Where the voice model's files are kept once the server has fetched them (about 500 MB at most). |
 | `DM_ROUND_TIMEOUT_SECS` | `60` | How long a round waits after the first action (at most 30 seconds in a fight). Players see it count down. |
 | `DM_MAX_ACTIVE_GAMES` | `20` | Games not yet over, across the whole server. |
 | `DM_MAX_GAMES_PER_USER` | `3` | Games not yet over, per owner. |
