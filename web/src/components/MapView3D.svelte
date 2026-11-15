@@ -129,12 +129,14 @@
   function place(project: Parameters<NonNullable<Map3D["onFrame"]>>[0], positionOf: Parameters<NonNullable<Map3D["onFrame"]>>[1]) {
     for (const element of layer?.querySelectorAll<HTMLElement>("[data-entity]") ?? []) {
       const at = positionOf(element.dataset.entity!);
-      const spot = at && project(at.x + 0.24, at.y, at.height * 0.1);
+      const spot = at && project(at.x + 0.24, at.y, at.base + at.height * 0.1);
       element.hidden = !spot?.shown;
       if (spot) element.style.translate = `${spot.left}px ${spot.top}px`;
     }
     for (const element of layer?.querySelectorAll<HTMLElement>("[data-x]") ?? []) {
-      const spot = project(Number(element.dataset.x) + 0.5, Number(element.dataset.y) + 0.5, 0.95 + Number(element.dataset.lift) * 0.3);
+      const x = Number(element.dataset.x);
+      const y = Number(element.dataset.y);
+      const spot = project(x + 0.5, y + 0.5, (map?.baseAt(x, y) ?? 0) + 0.95 + Number(element.dataset.lift) * 0.3);
       element.hidden = !spot.shown;
       element.style.translate = `${spot.left}px ${spot.top}px`;
     }

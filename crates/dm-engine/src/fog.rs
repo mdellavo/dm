@@ -2,7 +2,7 @@
 //! stand, and remembers the ground they've seen. The DM sees the whole world; the
 //! players are sent `GameState::party_view`.
 //!
-//! Each row's squares are bits of a `u32` (maps are at most 24 wide): `visible` is
+//! Each row's squares are bits of a `u32` (maps are at most 32 wide): `visible` is
 //! what's in sight now, and `explored` everything seen since the party came to this
 //! map. A world with no `explored` rows predates fog, and shows everything.
 
@@ -94,6 +94,7 @@ impl GameState {
                 || self.in_sight(entity.x, entity.y)
                 || (matches!(entity.kind, Kind::Feature | Kind::Item) && self.explored_square(entity.x, entity.y))
         });
+        view.props.retain(|prop| self.explored_square(prop.x, prop.y));
         view
     }
 
@@ -103,7 +104,7 @@ impl GameState {
         if self.explored.len() == self.height && self.visible.len() == self.height {
             return;
         }
-        let whole = if self.explored.is_empty() { (1u32 << self.width) - 1 } else { 0 };
+        let whole = if self.explored.is_empty() { u32::MAX >> (32 - self.width.clamp(1, 32)) } else { 0 };
         self.explored = vec![whole; self.height];
         self.visible = vec![0; self.height];
     }

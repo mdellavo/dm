@@ -316,7 +316,8 @@ impl RoundTools {
                 "description": format!(
                     "Change the world so the map matches the story. Changes are made together, or not at all if \
                     one is wrong. Squares run from (0, 0) at the top left. Map characters: {}. Ops: \
-                    set_map {{rows}} replaces the map for a new area, up to 24 wide and 16 tall, every row the same length; \
+                    set_map {{rows}} replaces the map for a new area, up to {} wide and {} tall, every row the same length, \
+                    and clears its props; \
                     set_tile {{x, y, tile}}; add {{id, kind: monster|npc|item|feature, name, x, y, hp?, max_hp?, look?, description?}}, where a \
                     feature is a place worth naming, like an altar, a den, or a glowing crystal; \
                     set_look {{id, look}}, for anything including players, like one who says they're a wizard; \
@@ -326,7 +327,11 @@ impl RoundTools {
                     set_stat {{id, stat, value}}, for counts like gold, rations, or renown, up to 8 each, with a null value \
                     removing one; set_quest {{quest}}; set_weather {{weather}}, one of clear, rain, storm, snow, or fog, \
                     drawn over open ground outdoors; reveal {{x, y, radius}} shows the party a circle of the map they \
-                    haven't seen, and reveal {{}} all of it, for a map, a scout's report, or a flare. Character sheets: set_sheet {{id, class?, level?, xp?, ac?, max_hp?, \
+                    haven't seen, and reveal {{}} all of it, for a map, a scout's report, or a flare. Scenery: place {{look, x, y}} \
+                    puts a prop on a square: a look drawn there with no name or story, like barrels, tables, or stalls, \
+                    for set dressing that nobody needs to pick up or fight; stamp {{set, x, y}} puts a whole set piece \
+                    of props around a square, one of: {}; clear_props {{x, y}} clears a square's props, and \
+                    clear_props {{}} all of them. At most {} props. Character sheets: set_sheet {{id, class?, level?, xp?, ac?, max_hp?, \
                     abilities?: {{str?, dex?, con?, int?, wis?, cha?}}}}, any of them, with class like \"Elf ranger\", level 1 to 20, \
                     and scores 1 to 30; add_condition {{id, condition}} and remove_condition {{id, condition}}, like poisoned, \
                     prone, or hidden, up to 6; add_talent {{id, talent, description?}} and remove_talent {{id, talent}} for \
@@ -335,6 +340,10 @@ impl RoundTools {
                     and must be one of: {}. Pick the closest; something with no close look is left without one and \
                     drawn as a lettered token.",
                     legend.join(", "),
+                    crate::state::MAX_WIDTH,
+                    crate::state::MAX_HEIGHT,
+                    crate::sets::SETS.iter().map(|set| format!("{} ({})", set.name, set.about)).collect::<Vec<_>>().join(", "),
+                    crate::state::MAX_PROPS,
                     crate::looks::names().join(", ")
                 ),
                 "input_schema": {

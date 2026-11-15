@@ -57,6 +57,10 @@
    "src": "kaykit-bottle_C_green.glb",
    "scale": 0.5
   },
+  "bridge-wood": {
+   "src": "nature-bridge_wood.glb",
+   "fit": 1.0
+  },
   "bucket": {
    "src": "survival-bucket.glb",
    "scale": 0.8
@@ -161,6 +165,10 @@
    "src": "people-character-female-d.glb",
    "scale": 0.85,
    "rig": "kenney"
+  },
+  "floor-wood": {
+   "src": "kaykit-floor_wood_large.glb",
+   "scale": 0.25
   },
   "food-apple": {
    "src": "food-apple.glb",
@@ -603,6 +611,98 @@
    "scale": 0.25,
    "rig": "kaykit"
   },
+  "sc-cactus_short": {
+   "src": "nature-cactus_short.glb",
+   "fit": 0.3
+  },
+  "sc-cactus_tall": {
+   "src": "nature-cactus_tall.glb",
+   "fit": 0.3
+  },
+  "sc-crops_cornStageC": {
+   "src": "nature-crops_cornStageC.glb",
+   "fit": 0.45
+  },
+  "sc-crops_leafsStageB": {
+   "src": "nature-crops_leafsStageB.glb",
+   "fit": 0.4
+  },
+  "sc-crops_wheatStageB": {
+   "src": "nature-crops_wheatStageB.glb",
+   "fit": 0.45
+  },
+  "sc-flower_purpleC": {
+   "src": "nature-flower_purpleC.glb",
+   "fit": 0.2
+  },
+  "sc-flower_redA": {
+   "src": "nature-flower_redA.glb",
+   "fit": 0.2
+  },
+  "sc-flower_yellowB": {
+   "src": "nature-flower_yellowB.glb",
+   "fit": 0.2
+  },
+  "sc-grass": {
+   "src": "nature-grass.glb",
+   "fit": 0.3
+  },
+  "sc-grass_large": {
+   "src": "nature-grass_large.glb",
+   "fit": 0.35
+  },
+  "sc-grass_leafs": {
+   "src": "nature-grass_leafs.glb",
+   "fit": 0.3
+  },
+  "sc-lily_large": {
+   "src": "nature-lily_large.glb",
+   "fit": 0.35
+  },
+  "sc-lily_small": {
+   "src": "nature-lily_small.glb",
+   "fit": 0.25
+  },
+  "sc-mushroom_red": {
+   "src": "nature-mushroom_red.glb",
+   "fit": 0.15
+  },
+  "sc-plant_bushSmall": {
+   "src": "nature-plant_bushSmall.glb",
+   "fit": 0.3
+  },
+  "sc-plant_flatShort": {
+   "src": "nature-plant_flatShort.glb",
+   "fit": 0.3
+  },
+  "sc-rock_smallA": {
+   "src": "nature-rock_smallA.glb",
+   "fit": 0.2
+  },
+  "sc-rock_smallC": {
+   "src": "nature-rock_smallC.glb",
+   "fit": 0.18
+  },
+  "sc-rock_smallFlatA": {
+   "src": "nature-rock_smallFlatA.glb",
+   "fit": 0.25
+  },
+  "sc-snow-pile": {
+   "src": "holiday-snow-pile.glb",
+   "fit": 0.35
+  },
+  "sc-snow-rocks": {
+   "src": "holiday-rocks-small.glb",
+   "fit": 0.3
+  },
+  "sc-stone_smallA": {
+   "src": "nature-stone_smallA.glb",
+   "fit": 0.2
+  },
+  "sc-stump_round": {
+   "src": "nature-stump_round.glb",
+   "fit": 0.28
+  },
   "shop-cash-register": {
    "src": "shop-cash-register.glb",
    "fit": 0.5
@@ -779,6 +879,10 @@
    "src": "nature-tree_pineTallA.glb",
    "scale": 1.15
   },
+  "tree-snow": {
+   "src": "holiday-tree-snow-a.glb",
+   "fit": 0.9
+  },
   "vampire": {
    "src": "graveyard-character-vampire.glb",
    "scale": 0.8,
@@ -800,6 +904,197 @@
   }
  },
  "ground": {
+  ",": {
+   "scatter": [
+    {
+     "model": "sc-rock_smallFlatA",
+     "weight": 2
+    },
+    {
+     "model": "sc-stone_smallA",
+     "weight": 2
+    },
+    {
+     "model": "sc-rock_smallC"
+    },
+    {
+     "model": "sc-grass"
+    }
+   ],
+   "density": 0.3
+  },
+  "s": {
+   "colour": "#d8c08a",
+   "scatter": [
+    {
+     "model": "sc-rock_smallA"
+    },
+    {
+     "model": "sc-rock_smallFlatA"
+    },
+    {
+     "model": "sc-cactus_short"
+    },
+    {
+     "model": "sc-cactus_tall"
+    }
+   ],
+   "density": 0.12
+  },
+  "S": {
+   "colour": "#e8eef4",
+   "scatter": [
+    {
+     "model": "sc-snow-pile",
+     "weight": 3
+    },
+    {
+     "model": "sc-snow-rocks",
+     "weight": 3
+    },
+    {
+     "model": "tree-snow"
+    }
+   ],
+   "density": 0.25
+  },
+  "m": {
+   "colour": "#4a3c28",
+   "scatter": [
+    {
+     "model": "sc-plant_flatShort",
+     "weight": 3
+    },
+    {
+     "model": "sc-grass_leafs",
+     "weight": 2
+    },
+    {
+     "model": "sc-lily_small"
+    }
+   ],
+   "density": 0.6
+  },
+  "l": {
+   "colour": "#ff5a14",
+   "glow": true,
+   "scatter": [
+    {
+     "model": "sc-rock_smallFlatA"
+    }
+   ],
+   "density": 0.15
+  },
+  "f": {
+   "colour": "#5a3d22",
+   "scatter": [
+    {
+     "model": "sc-crops_wheatStageB",
+     "weight": 3
+    },
+    {
+     "model": "sc-crops_cornStageC",
+     "weight": 2
+    },
+    {
+     "model": "sc-crops_leafsStageB",
+     "weight": 2
+    }
+   ],
+   "density": 1.6
+  },
+  "=": {
+   "colour": "#5a5f66"
+  },
+  "w": {
+   "floor": [
+    {
+     "model": "floor-wood"
+    }
+   ]
+  },
+  "r": {
+   "colour": "#7a2632"
+  },
+  "~": {
+   "water": "#3a78b8",
+   "scatter": [
+    {
+     "model": "sc-lily_large"
+    },
+    {
+     "model": "sc-lily_small"
+    }
+   ],
+   "density": 0.12
+  },
+  "W": {
+   "water": "#1c4682"
+  },
+  "b": {
+   "water": "#3a78b8",
+   "bridge": "bridge-wood"
+  },
+  "h": {
+   "colour": "#5d8a3e",
+   "raise": 0.5,
+   "scatter": [
+    {
+     "model": "sc-grass",
+     "weight": 4
+    },
+    {
+     "model": "sc-grass_leafs",
+     "weight": 3
+    },
+    {
+     "model": "sc-rock_smallA"
+    },
+    {
+     "model": "sc-flower_yellowB"
+    }
+   ],
+   "density": 0.6
+  },
+  ".": {
+   "scatter": [
+    {
+     "model": "sc-grass",
+     "weight": 5
+    },
+    {
+     "model": "sc-grass_large",
+     "weight": 3
+    },
+    {
+     "model": "sc-grass_leafs",
+     "weight": 4
+    },
+    {
+     "model": "sc-flower_redA"
+    },
+    {
+     "model": "sc-flower_yellowB"
+    },
+    {
+     "model": "sc-flower_purpleC"
+    },
+    {
+     "model": "sc-mushroom_red"
+    },
+    {
+     "model": "sc-plant_bushSmall",
+     "weight": 2
+    },
+    {
+     "model": "sc-rock_smallA"
+    },
+    {
+     "model": "sc-stump_round"
+    }
+   ],
+   "density": 0.9
+  },
   "_": {
    "floor": [
     {

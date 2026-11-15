@@ -23,9 +23,10 @@ import { colour, markers } from "../look";
 import { lookName, type Tileset, type TileRef } from "../tileset";
 import type { Effect, Entity, GameState } from "../types";
 import { happenings } from "./happenings";
-import { LightMap } from "./lighting";
+import { LightMap, isOutdoors, sky } from "./lighting";
 import { Models, shared, type KitGround, type Model, type Move } from "./models";
 import { Projectiles, shotTimes } from "./projectiles";
+import { Weather } from "./weather";
 
 /// How long a move takes to show.
 const TWEEN_MS = 650;
@@ -154,9 +155,15 @@ export class Map3D {
   readonly #ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   /// Drawn only where something stands in front, so nobody seen plainly is tinted.
   readonly #projectiles = new Projectiles(this.#scene);
+  readonly #weather = new Weather(this.#scene);
+  /// Seconds, for water moving and lava breathing.
+  readonly #time = { value: 0 };
+  /// Ground that glows, pulsing a little: its materials and their own colours.
+  #glowing: { material: THREE.MeshBasicMaterial; base: THREE.Color }[] = [];
+  #water = false;
   readonly #ghost = new THREE.MeshBasicMaterial({ color: 0xb8c4ff, transparent: true, opacity: 0.32, depthFunc: THREE.GreaterDepth, depthWrite: false });
   /// Called after each frame, to place the HTML over the map.
-  onFrame: ((project: Project, positionOf: (id: string) => { x: number; y: number; height: number } | null) => void) | null = null;
+  onFrame: ((project: Project, positionOf: (id: string) => { x: number; y: number; height: number; base: number } | null) => void) | null = null;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -209,7 +216,7 @@ export class Map3D {
     this.#state = state;
     this.#me = me;
     this.#tone = tone;
-    const rows = `${state.width}x${state.height}:${state.rows.join("")}`;
+    const rows = `${state.width}x${state.height}:${state.rows.join("")}|${JSON.stringify(state.props ?? [])}`;
     const newArea = before === null || before.width !== state.width || before.height !== state.height;
     if (rows !== this.#rows) {
       this.#rows = rows;
@@ -218,6 +225,8 @@ export class Map3D {
     if (before !== state || toneChanged) {
       this.#lightMap = new LightMap(state, tone);
       this.#lastLight = -1;
+      this.#background(state, tone);
+      if (!this.#still) this.#weather.set(state, tone);
     }
     if (newArea) this.reset(false);
     const hits = before && !this.#still ? happenings(before, state) : [];
@@ -289,8 +298,9 @@ export class Map3D {
       const from = this.#shown.get(effect.from);
       const to = this.#shown.get(effect.to);
       if (!from || !to) return [];
-      const start = new THREE.Vector3(from.to.x + 0.5, Math.max(0.25, from.height * 0.6), from.to.y + 0.5);
-      let end = new THREE.Vector3(to.to.x + 0.5, Math.max(0.2, to.height * 0.5), to.to.y + 0.5);
+      const state = this.#state!;
+      const start = new THREE.Vector3(from.to.x + 0.5, this.#baseAt(state, from.to.x, from.to.y) + Math.max(0.25, from.height * 0.6), from.to.y + 0.5);
+      let end = new THREE.Vector3(to.to.x + 0.5, this.#baseAt(state, to.to.x, to.to.y) + Math.max(0.2, to.height * 0.5), to.to.y + 0.5);
       if (effect.missed) {
         // Past them, to one side, and into the ground.
         const along = end.clone().sub(start).setY(0).normalize();
@@ -378,6 +388,7 @@ export class Map3D {
     this.#clear(this.#things);
     this.#models?.dispose();
     this.#projectiles.dispose();
+    this.#weather.dispose();
     for (const texture of this.#textures.values()) texture.dispose();
     this.#light.value?.dispose();
     this.#ghost.dispose();
@@ -539,7 +550,10 @@ export class Map3D {
     const tops = new Map<string, { x: number; y: number }[]>();
     const blocks = new Map<string, { x: number; y: number; height: number }[]>();
     const placements = new Map<string, Placement[]>();
+    const colours = new Map<string, { x: number; y: number }[]>();
+    const waters = new Map<string, { x: number; y: number }[]>();
     const models = this.#models;
+    this.#glowing = [];
 
     for (let y = 0; y < state.height; y++) {
       for (let x = 0; x < state.width; x++) {
@@ -550,7 +564,12 @@ export class Map3D {
         const floor = kit?.floor && models ? models.pick(kit.floor, x, y, 0) : null;
         const block = kit?.block && models ? models.pick(kit.block, x, y, 2) : null;
         const over = kit?.over && models ? models.pick(kit.over, x, y, 1) : null;
-        if (block && this.#model(block)) {
+        if (kit?.water) {
+          add(waters, kit.water, { x, y });
+          if (kit.bridge && this.#model(kit.bridge)) add(placements, kit.bridge, { matrix: at(x + 0.5, y + 0.5, this.#bridgeRuns(state, x, y) ? 0 : Math.PI / 2) });
+        } else if (kit?.colour) {
+          add(colours, `${kit.colour}|${kit.raise ?? 0}|${kit.glow ? 1 : 0}`, { x, y });
+        } else if (block && this.#model(block)) {
           // Rock is uneven, and turned every which way; walls stand level and square.
           const rock = char === "^";
           const height = rock ? 0.8 + ((x * 3 + y * 5) % 4) * 0.12 : 1;
@@ -570,9 +589,13 @@ export class Map3D {
         if (tree) this.#modelTree(x, y, tree);
         else if (square.over) this.#tree(x, y, square.over);
         if (char === "*") this.#glow(x, y);
+        if (kit?.scatter?.length && kit.density && models) this.#scatter(kit, x, y, kit.water ? -0.1 : (kit.raise ?? 0), placements);
       }
     }
     this.#walls(state, placements);
+    this.#props(state, placements);
+    this.#colourTops(colours);
+    this.#waterTops(state, waters);
 
     // Floors: one instanced set of flat squares for each texture.
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -697,14 +720,199 @@ export class Map3D {
   }
 
   #tree(x: number, y: number, over: TileRef) {
-    const size = TREE * ((over.scale ?? 1) / 1.5);
-    const material = this.#lit({ map: this.#texture(over), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }, { x: x + 0.5, y: y + 0.5 });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size).translate(0, size / 2, 0), material);
     const { tx, tz } = offCentre(x, y);
-    mesh.position.set(tx, 0, tz);
+    this.#picture(tx, tz, 0, over, TREE * ((over.scale ?? 1) / 1.5));
+  }
+
+  /// A picture standing at (x, z), `base` up, turned to the camera like a tree, and
+  /// fading like one in front of someone.
+  #picture(x: number, z: number, base: number, tile: TileRef, size: number) {
+    const tall = tile.top !== undefined;
+    const height = tall ? size * 2 : size;
+    const material = this.#lit({ map: tall ? this.#tallTexture(tile) : this.#texture(tile), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }, { x, y: z });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, height).translate(0, height / 2, 0), material);
+    mesh.position.set(x, base, z);
     this.#static.add(mesh);
-    this.#static.add(blob(tx, tz, size * 0.7));
-    this.#trees.push({ object: mesh, materials: [material], billboard: true, x: tx, z: tz, height: size, fade: 1 });
+    this.#static.add(blob(x, z, size * 0.7, base));
+    this.#trees.push({ object: mesh, materials: [material], billboard: true, x, z, height, fade: 1 });
+  }
+
+  /// The scenery spread over a square: a few small things round its middle, chosen
+  /// and placed by the square alone, so they stay put from round to round.
+  #scatter(kit: KitGround, x: number, y: number, base: number, placements: Map<string, Placement[]>) {
+    const density = kit.density ?? 0;
+    const count = Math.floor(density) + (noise(x, y, 0, 1) < density % 1 ? 1 : 0);
+    for (let i = 0; i < count; i++) {
+      const name = this.#models!.pick(kit.scatter!, Math.floor(noise(x, y, i, 2) * 997), x * 31 + y + i, 4);
+      if (!this.#model(name)) continue;
+      // Kept off the square's middle, where whoever stands there stands.
+      const angle = noise(x, y, i, 3) * Math.PI * 2;
+      const reach = 0.24 + noise(x, y, i, 4) * 0.2;
+      const px = x + 0.5 + Math.cos(angle) * reach;
+      const pz = y + 0.5 + Math.sin(angle) * reach;
+      add(placements, name, { matrix: placedAt(px, base, pz, noise(x, y, i, 5) * Math.PI * 2, 0.8 + noise(x, y, i, 6) * 0.45) });
+    }
+  }
+
+  /// The map's props: models where the kit has them, pictures where not. Several on
+  /// one square stand round its middle.
+  #props(state: GameState, placements: Map<string, Placement[]>) {
+    const counts = new Map<string, number>();
+    for (const prop of state.props ?? []) {
+      const key = `${prop.x},${prop.y}`;
+      const n = counts.get(key) ?? 0;
+      counts.set(key, n + 1);
+      const angle = n * 2.4;
+      const reach = n ? 0.3 : 0;
+      const px = prop.x + 0.5 + Math.cos(angle) * reach;
+      const pz = prop.y + 0.5 + Math.sin(angle) * reach;
+      const base = this.#baseAt(state, prop.x, prop.y);
+      const model = this.#models?.look(prop.look, `${prop.x},${prop.y},${n}`) ?? null;
+      if (model && !model.animated) {
+        add(placements, model.name, { matrix: placedAt(px, base, pz, ((prop.x * 3 + prop.y * 5 + n) % 8) * (Math.PI / 4), 1) });
+        continue;
+      }
+      // A picture until its model loads, or for good if there's none to draw it still.
+      const tile = this.tileset.manifest.looks[prop.look];
+      if (tile) this.#picture(px, pz, base, tile, ITEM);
+    }
+  }
+
+  /// Ground drawn as flat colours: tops, raised into blocks for high ground, and
+  /// glowing for lava.
+  #colourTops(colours: Map<string, { x: number; y: number }[]>) {
+    for (const [key, squares] of colours) {
+      const [colour, raise, glow] = key.split("|");
+      const height = Number(raise);
+      const tint = screenColour(colour!);
+      let top: THREE.Material;
+      if (glow === "1") {
+        const material = this.#molten(new THREE.MeshBasicMaterial({ color: tint }));
+        this.#glowing.push({ material, base: tint.clone() });
+        top = material;
+      } else {
+        top = this.#shade(new THREE.MeshLambertMaterial({ color: tint }));
+      }
+      let material: THREE.Material | THREE.Material[] = top;
+      let geometry: THREE.BufferGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      if (height > 0) {
+        // High ground's sides are earth, darker where they face away.
+        geometry = new THREE.BoxGeometry(1, height, 1).translate(0, height / 2, 0);
+        material = [0.72, 0.72, 1, 0.5, 0.6, 0.6].map((shade, face) => (face === 2 ? top : this.#shade(new THREE.MeshLambertMaterial({ color: screenColour("#6e5638").multiplyScalar(shade) }))));
+      }
+      const mesh = new THREE.InstancedMesh(geometry, material, squares.length);
+      squares.forEach((square, i) => mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(square.x + 0.5, 0, square.y + 0.5)));
+      this.#static.add(mesh);
+    }
+  }
+
+  /// Water: a surface a little below the ground, rippling, with earth banks where it
+  /// meets the land.
+  #waterTops(state: GameState, waters: Map<string, { x: number; y: number }[]>) {
+    const DEPTH = 0.1;
+    this.#water = waters.size > 0;
+    const wet = (x: number, y: number) => !!this.#kitGround(state.rows[y]?.[x] ?? " ")?.water;
+    const banks: THREE.Matrix4[] = [];
+    for (const [colour, squares] of waters) {
+      const material = this.#ripple(this.#shade(new THREE.MeshLambertMaterial({ color: screenColour(colour) })));
+      const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, squares.length);
+      squares.forEach((square, i) => {
+        mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(square.x + 0.5, -DEPTH, square.y + 0.5));
+        for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+          const char = state.rows[square.y + dy]?.[square.x + dx];
+          if (!char || char === " " || wet(square.x + dx, square.y + dy)) continue;
+          // A bank on this edge, facing into the water.
+          banks.push(new THREE.Matrix4().makeTranslation(square.x + 0.5 + dx / 2, -DEPTH / 2, square.y + 0.5 + dy / 2).multiply(new THREE.Matrix4().makeRotationY(Math.atan2(-dx, -dy))));
+        }
+      });
+      this.#static.add(mesh);
+    }
+    if (banks.length) {
+      const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, DEPTH), this.#shade(new THREE.MeshLambertMaterial({ color: screenColour("#5a4632") })), banks.length);
+      banks.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      this.#static.add(mesh);
+    }
+  }
+
+  /// Water's surface moves: its light rises and falls in slow waves.
+  #ripple<T extends THREE.Material>(material: T): T {
+    const lit = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      lit.call(material, shader, renderer);
+      shader.uniforms.uTime = this.#time;
+      shader.fragmentShader = shader.fragmentShader.replace("uniform sampler2D uLight;", "uniform sampler2D uLight;\nuniform float uTime;").replace(
+        "vec4 lightHere = texture2D(uLight, vLightAt / uSize);",
+        `float wave = sin(vLightAt.x * 5.3 + uTime * 1.6) * sin(vLightAt.y * 4.1 - uTime * 1.2) + 0.5 * sin((vLightAt.x + vLightAt.y) * 9.0 + uTime * 2.3);
+          outgoingLight *= 0.9 + 0.1 * wave;
+          vec4 lightHere = texture2D(uLight, vLightAt / uSize);`,
+      );
+    };
+    material.customProgramCacheKey = () => "lit-by-map-water";
+    return material;
+  }
+
+  /// Lava moves: bright channels through a darker crust, shifting slowly.
+  #molten(material: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.#time;
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vFlow;").replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+        vec4 flowWorld = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          flowWorld = instanceMatrix * flowWorld;
+        #endif
+        vFlow = (modelMatrix * flowWorld).xz;`,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying vec2 vFlow;").replace(
+        "#include <opaque_fragment>",
+        `float flow = sin(vFlow.x * 3.1 + uTime * 0.6 + sin(vFlow.y * 2.3 + uTime * 0.4) * 1.5) * sin(vFlow.y * 3.7 - uTime * 0.5 + sin(vFlow.x * 1.9) * 1.2);
+        outgoingLight *= mix(0.45, 1.25, smoothstep(-0.6, 0.8, flow));
+        #include <opaque_fragment>`,
+      );
+    };
+    material.customProgramCacheKey = () => "molten";
+    return material;
+  }
+
+  /// Whether a bridge on a square runs east to west: with land, not water, either side.
+  #bridgeRuns(state: GameState, x: number, y: number): boolean {
+    const land = (dx: number, dy: number) => {
+      const char = state.rows[y + dy]?.[x + dx] ?? " ";
+      return char !== " " && !this.#kitGround(char)?.water;
+    };
+    return land(-1, 0) || land(1, 0);
+  }
+
+  /// How high a square's ground stands: high ground's raise, or nothing.
+  #baseAt(state: GameState, x: number, y: number): number {
+    return this.#kitGround(state.rows[y]?.[x] ?? " ")?.raise ?? 0;
+  }
+
+  /// How high the ground stands at a square, for the HTML laid over the map.
+  baseAt(x: number, y: number): number {
+    return this.#state ? this.#baseAt(this.#state, x, y) : 0;
+  }
+
+  /// The sky behind an outdoor map: dim, in the sky's colour; indoors, the dark.
+  #background(state: GameState, tone: string | null) {
+    let open = 0;
+    let known = 0;
+    for (const row of state.rows) {
+      for (const char of row) {
+        if (char === " ") continue;
+        known++;
+        if (isOutdoors(char)) open++;
+      }
+    }
+    const dark = new THREE.Color(this.tileset.manifest.background ?? "#0c0d10");
+    if (!known || open / known < 0.4) {
+      this.#scene.background = dark;
+      return;
+    }
+    const { level, tint } = sky(tone, state.weather);
+    const above = new THREE.Color(tint[0] * 0.32, tint[1] * 0.4, tint[2] * 0.55).multiplyScalar(Math.min(1, level));
+    this.#scene.background = dark.lerp(above, 0.85);
   }
 
   /// A tree from the kit, with its own materials so it can fade on its own.
@@ -1010,6 +1218,14 @@ export class Map3D {
     if (this.#fadeTrees(living.list)) busy = true;
     if (this.#cutWalls(living.list)) busy = true;
     if (this.#projectiles.update(now)) busy = true;
+    // Water moves, lava breathes, and the weather falls.
+    if (!this.#still) {
+      this.#time.value = seconds;
+      if (this.#water) busy = true;
+      for (const { material, base } of this.#glowing) material.color.copy(base).multiplyScalar(0.85 + 0.15 * Math.sin(seconds * 1.7));
+      if (this.#glowing.length) busy = true;
+      if (this.#weather.update(seconds, delta)) busy = true;
+    }
 
     if (busy) this.#dirty = true;
     if (this.#dirty) {
@@ -1072,7 +1288,9 @@ export class Map3D {
       const bob = this.#still || !isLiving || moving || down || !shown.billboard ? 0 : Math.max(0, Math.sin(seconds * 2.2 + shown.seed)) * 0.025;
       const x = at.x + 0.5;
       const z = at.y + 0.5;
-      shown.object.position.set(x, bob, z);
+      // On high ground, a step up.
+      const base = this.#baseAt(this.#state!, Math.round(at.x), Math.round(at.y));
+      shown.object.position.set(x, base + bob, z);
       shown.ghost?.position.copy(shown.object.position);
       if (shown.billboard) {
         shown.object.rotation.set(-lean, yaw, 0, "YXZ");
@@ -1081,8 +1299,8 @@ export class Map3D {
       if (shown.acting) {
         if (this.#animate(shown, moving, down, delta)) busy = true;
       }
-      shown.shadow?.position.set(x, 0.012, z);
-      shown.ring?.position.set(x, 0.02, z);
+      shown.shadow?.position.set(x, base + 0.012, z);
+      shown.ring?.position.set(x, base + 0.02, z);
       if (shown.ghost) (shown.ghost.material as THREE.MeshBasicMaterial).opacity = shown.size > 0 ? 0.32 * alpha : 0;
       if (this.#colour(shown, now, x, z, alpha, down && !shown.acting?.actions.dead)) busy = true;
       if (shown.size > 0 || !shown.billboard) list.push({ x, z, size: shown.billboard ? shown.size : 0.6, height: shown.height, billboard: shown.billboard });
@@ -1205,7 +1423,7 @@ export class Map3D {
     const shown = this.#shown.get(id);
     if (!shown) return null;
     const at = this.#position(shown, performance.now());
-    return { x: at.x + 0.5, y: at.y + 0.5, height: shown.height };
+    return { x: at.x + 0.5, y: at.y + 0.5, height: shown.height, base: this.#state ? this.#baseAt(this.#state, Math.round(at.x), Math.round(at.y)) : 0 };
   };
 }
 
@@ -1275,10 +1493,27 @@ function nearest(from: number, to: number): number {
 }
 
 /// A soft round shadow lying on the ground.
-function blob(x: number, z: number, size: number): THREE.Mesh {
+function blob(x: number, z: number, size: number, base = 0): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * 0.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial("rgba(0,0,0,0.5)"), transparent: true, depthWrite: false }));
-  mesh.position.set(x, 0.012, z);
+  mesh.position.set(x, base + 0.012, z);
   return mesh;
+}
+
+/// Standing at (x, y, z), turned by `turn`, at `scale` times its size.
+function placedAt(x: number, y: number, z: number, turn: number, scale: number): THREE.Matrix4 {
+  return new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationY(turn)).multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
+}
+
+/// A number from 0 to 1 that depends only on its arguments, for scenery that stays
+/// where it is.
+function noise(x: number, y: number, i: number, salt: number): number {
+  const value = Math.sin(x * 12.9898 + y * 78.233 + i * 37.719 + salt * 4.581) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+/// A colour as written, taken as it should look on screen, as the map's colours are.
+function screenColour(hex: string): THREE.Color {
+  return new THREE.Color().setStyle(hex, THREE.LinearSRGBColorSpace);
 }
 
 const radials = new Map<string, THREE.Texture>();

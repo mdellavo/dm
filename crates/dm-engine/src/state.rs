@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 use crate::sheet::{AbilityChanges, Sheet, SheetChanges};
 
 pub const MIN_SIZE: usize = 4;
-pub const MAX_WIDTH: usize = 24;
-pub const MAX_HEIGHT: usize = 16;
+pub const MAX_WIDTH: usize = 32;
+pub const MAX_HEIGHT: usize = 24;
 const MAX_ENTITIES: usize = 30;
+/// Scenery placed with `place` or `stamp`: drawn, but not tracked.
+pub const MAX_PROPS: usize = 120;
 const MAX_NAME_CHARS: usize = 40;
 const MAX_ITEMS: usize = 20;
 const MAX_QUEST_CHARS: usize = 200;
@@ -34,8 +36,32 @@ pub const TILES: &[(char, &str)] = &[
     ('+', "door"),
     ('c', "cave mouth"),
     ('*', "glowing or magical spot"),
+    ('s', "sand or beach"),
+    ('S', "snow or ice"),
+    ('m', "mud or swamp"),
+    ('l', "lava"),
+    ('f', "farmland or crops"),
+    ('=', "paved road or cobbles"),
+    ('w', "wooden floor or deck"),
+    ('r', "rug or carpet"),
+    ('b', "bridge"),
+    ('W', "deep water"),
+    ('h', "high ground: a hill, ledge, or raised platform"),
     (' ', "darkness or unexplored"),
 ];
+
+/// Ground nobody stands on.
+pub fn impassable(tile: char) -> bool {
+    matches!(tile, '#' | '^' | '~' | 'W' | 'T' | 'l' | ' ')
+}
+
+/// Scenery on a square: a look, drawn there, with no name, hit points, or story.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prop {
+    pub look: String,
+    pub x: usize,
+    pub y: usize,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -105,6 +131,9 @@ pub struct GameState {
     /// draws it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weather: Option<String>,
+    /// Scenery: barrels, stalls, tables and the like, drawn but not tracked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<Prop>,
 }
 
 /// The weather `set_weather` takes. "clear" clears it.
@@ -156,6 +185,17 @@ pub enum Change {
         #[serde(default)]
         radius: Option<usize>,
     },
+    /// Scenery: a look drawn on a square, with no name or story of its own.
+    Place { look: String, x: usize, y: usize },
+    /// Takes away the scenery on a square, or with no square, all of it.
+    ClearProps {
+        #[serde(default)]
+        x: Option<usize>,
+        #[serde(default)]
+        y: Option<usize>,
+    },
+    /// A set piece from `sets::SETS`, like a camp or a market, centred on a square.
+    Stamp { set: String, x: usize, y: usize },
     /// Describes something on the map (`id`), players' characters included, or an item
     /// someone carries (`item`).
     Describe {
@@ -231,6 +271,7 @@ impl GameState {
             explored: Vec::new(),
             visible: Vec::new(),
             weather: None,
+            props: Vec::new(),
         };
         state.forget_map();
         state.look();
@@ -268,7 +309,7 @@ impl GameState {
     /// `(x, y)` itself on a map with none.
     fn open_square_near(&self, (x, y): (usize, usize)) -> (usize, usize) {
         let open = |sx: usize, sy: usize| {
-            !matches!(self.tile(sx, sy), '#' | '^' | '~' | 'T' | ' ') && !self.entities.iter().any(|entity| (entity.x, entity.y) == (sx, sy))
+            !impassable(self.tile(sx, sy)) && !self.entities.iter().any(|entity| (entity.x, entity.y) == (sx, sy))
         };
         let mut squares: Vec<(usize, usize)> = (0..self.height).flat_map(|sy| (0..self.width).map(move |sx| (sx, sy))).collect();
         squares.sort_by_key(|&(sx, sy)| (sx.abs_diff(x).max(sy.abs_diff(y)), sx.abs_diff(x) + sy.abs_diff(y)));
@@ -311,6 +352,7 @@ impl GameState {
                     return Err(format!("row {row} isn't {width} characters long like the first"));
                 }
                 (self.width, self.height, self.rows) = (width, height, rows.clone());
+                self.props.clear();
                 self.forget_map();
             }
             Change::SetTile { x, y, tile } => {
@@ -380,6 +422,37 @@ impl GameState {
                     None => {
                         entity.stats.remove(stat);
                     }
+                }
+            }
+            Change::Place { look, x, y } => {
+                check_look(look)?;
+                self.in_bounds(*x, *y)?;
+                if self.props.len() >= MAX_PROPS {
+                    return Err(format!("there can be at most {MAX_PROPS} props on the map; clear some first"));
+                }
+                self.props.push(Prop { look: look.clone(), x: *x, y: *y });
+            }
+            Change::ClearProps { x, y } => match (x, y) {
+                (None, None) => self.props.clear(),
+                (Some(x), Some(y)) => self.props.retain(|prop| (prop.x, prop.y) != (*x, *y)),
+                _ => return Err("clear_props takes both x and y, or neither to clear them all".to_string()),
+            },
+            Change::Stamp { set, x, y } => {
+                let Some(found) = crate::sets::find(set) else {
+                    let names: Vec<&str> = crate::sets::SETS.iter().map(|set| set.name).collect();
+                    return Err(format!("there's no set called {set}; there are {}", names.join(", ")));
+                };
+                self.in_bounds(*x, *y)?;
+                // Pieces that would land off the map, or in a wall or the water, are left out.
+                for (dx, dy, look) in found.props {
+                    let (Some(px), Some(py)) = (x.checked_add_signed(*dx as isize), y.checked_add_signed(*dy as isize)) else { continue };
+                    if px >= self.width || py >= self.height || impassable(self.tile(px, py)) {
+                        continue;
+                    }
+                    if self.props.len() >= MAX_PROPS {
+                        return Err(format!("there's no room for the {set}: at most {MAX_PROPS} props on the map; clear some first"));
+                    }
+                    self.props.push(Prop { look: look.to_string(), x: px, y: py });
                 }
             }
             Change::SetLook { id, look } => {
@@ -589,6 +662,40 @@ mod tests {
     }
 
     #[test]
+    fn dresses_the_map_with_props_and_set_pieces() {
+        let mut state = state();
+        state.apply(&changes(r#"[{"op": "place", "look": "barrel", "x": 3, "y": 3}, {"op": "place", "look": "barrel", "x": 3, "y": 3}, {"op": "stamp", "set": "camp", "x": 8, "y": 5}]"#)).unwrap();
+        let camp = crate::sets::find("camp").unwrap().props.len();
+        assert_eq!(state.props.len(), 2 + camp);
+        assert!(state.props.iter().any(|prop| (prop.look.as_str(), prop.x, prop.y) == ("campfire", 8, 5)));
+        state.apply(&changes(r#"[{"op": "clear_props", "x": 3, "y": 3}]"#)).unwrap();
+        assert_eq!(state.props.len(), camp, "both barrels on the square");
+
+        // A set piece leaves out what would land off the map or in a wall.
+        state.apply(&changes(r#####"[{"op": "set_map", "rows": ["####", "#__#", "#__#", "####"]}, {"op": "move", "id": "alice", "x": 1, "y": 1}, {"op": "stamp", "set": "storeroom", "x": 1, "y": 1}]"#####)).unwrap();
+        assert!(state.props.iter().all(|prop| state.tile(prop.x, prop.y) == '_'), "{:?}", state.props);
+        assert!(!state.props.is_empty());
+        state.apply(&changes(r#"[{"op": "clear_props"}]"#)).unwrap();
+        assert!(state.props.is_empty());
+
+        for refused in [r#"[{"op": "place", "look": "spaceship-of-theseus", "x": 1, "y": 1}]"#, r#"[{"op": "place", "look": "barrel", "x": 9, "y": 1}]"#, r#"[{"op": "stamp", "set": "volcano", "x": 1, "y": 1}]"#, r#"[{"op": "clear_props", "x": 1}]"#] {
+            assert!(state.apply(&changes(refused)).is_err(), "{refused}");
+        }
+        let many: Vec<String> = (0..=MAX_PROPS).map(|_| r#"{"op": "place", "look": "crate", "x": 1, "y": 2}"#.to_string()).collect();
+        assert!(state.apply(&changes(&format!("[{}]", many.join(",")))).is_err(), "at most {MAX_PROPS}");
+
+        // A new map clears them, and the party sees only those on ground it knows.
+        state.apply(&changes(r#"[{"op": "place", "look": "crate", "x": 2, "y": 2}]"#)).unwrap();
+        let wide = vec![".".repeat(MAX_WIDTH); MAX_HEIGHT];
+        state.apply(&[Change::SetMap { rows: wide }, Change::Move { id: "alice".into(), x: 0, y: 0 }, Change::Place { look: "crate".into(), x: MAX_WIDTH - 1, y: MAX_HEIGHT - 1 }, Change::Place { look: "crate".into(), x: 1, y: 1 }]).unwrap();
+        assert_eq!(state.props.len(), 2, "the old map's props are gone");
+        let view = state.party_view();
+        assert_eq!(view.props, [Prop { look: "crate".into(), x: 1, y: 1 }], "the far corner is out of sight");
+        state.apply(&changes(r#"[{"op": "reveal"}]"#)).unwrap();
+        assert!(state.explored_square(MAX_WIDTH - 1, MAX_HEIGHT - 1), "a 32-wide map's last column");
+    }
+
+    #[test]
     fn a_late_player_joins_beside_the_party() {
         let mut state = state();
         state.apply(&changes("[{\"op\": \"set_map\", \"rows\": [\"####\", \"#__#\", \"#__#\", \"####\"]}, {\"op\": \"move\", \"id\": \"alice\", \"x\": 1, \"y\": 1}]")).unwrap();
@@ -774,7 +881,7 @@ mod tests {
         for (json, error) in [
             (r#"[{"op": "move", "id": "alice", "x": 40, "y": 0}]"#, "off the 16x10 map"),
             (r#"[{"op": "move", "id": "bob", "x": 1, "y": 1}]"#, "nothing on the map is called bob"),
-            (r#"[{"op": "set_map", "rows": ["....", "..."]}]"#, "must be 4 to 24 wide"),
+            (r#"[{"op": "set_map", "rows": ["....", "..."]}]"#, "must be 4 to 32 wide"),
             (r#"[{"op": "set_map", "rows": ["....", "...", "....", "...."]}]"#, "row 1 isn't 4 characters"),
             (r#"[{"op": "set_map", "rows": ["....", "....", "....", "...."]}]"#, "alice is at (2, 8), off the new map"),
             (r#"[{"op": "remove", "id": "alice"}]"#, "can't be removed"),

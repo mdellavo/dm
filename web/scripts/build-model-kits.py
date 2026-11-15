@@ -104,6 +104,21 @@ fitted = {
 }
 for src, fit in fitted.items():
     model(src, src, fit=fit)
+# Scenery scattered over the ground, sized to fit beside whoever stands there.
+for name, fit in [("grass", 0.3), ("grass_large", 0.35), ("grass_leafs", 0.3), ("flower_redA", 0.2), ("flower_yellowB", 0.2), ("flower_purpleC", 0.2),
+                  ("mushroom_red", 0.15), ("mushroom_tanGroup", 0.22), ("plant_bushSmall", 0.3), ("plant_flatShort", 0.3), ("rock_smallA", 0.2),
+                  ("rock_smallC", 0.18), ("rock_smallFlatA", 0.25), ("stone_smallA", 0.2), ("stump_round", 0.28), ("log", 0.45),
+                  ("crops_cornStageC", 0.45), ("crops_wheatStageB", 0.45), ("crops_leafsStageB", 0.4), ("cactus_short", 0.3), ("cactus_tall", 0.3),
+                  ("lily_large", 0.35), ("lily_small", 0.25)]:
+    model(f"sc-{name}", f"nature-{name}", fit=fit)
+model("bridge-wood", "nature-bridge_wood", fit=1.0)
+for name, src, fit in [("sc-rubble", "kaykit-rubble_half", 0.4), ("sc-candle", "kaykit-candle_lit", 0.1), ("sc-bone-a", "kaykit-bone_A", 0.22),
+                       ("sc-bone-b", "kaykit-bone_B", 0.22), ("sc-skull", "kaykit-skull", 0.15), ("sc-trash-a", "kaykit-trash_A", 0.22),
+                       ("sc-trash-b", "kaykit-trash_B", 0.22), ("sc-snow-rocks", "holiday-rocks-small", 0.3), ("sc-snow-pile", "holiday-snow-pile", 0.35),
+                       ("tree-snow", "holiday-tree-snow-a", 0.9)]:
+    model(name, src, fit=fit)
+model("floor-wood", "kaykit-floor_wood_large", 0.25)
+
 # The present day's rooms: Kenney's Mini Market, a unit to a square.
 for n in ["floor", "floor-wood", "wall", "wall-window", "wall-door-rotate", "column"]:
     model(f"shop-{n}", f"shop-{n}", 1)
@@ -174,8 +189,33 @@ def picks(*names, weights=None):
     return [{"model": n, **({"weight": weights[i]} if weights and weights[i] != 1 else {})} for i, n in enumerate(names)]
 
 
+def scatter(density, *names, weights=None):
+    """Scenery spread over a kind of ground: about `density` pieces a square."""
+    return {"scatter": picks(*names, weights=weights), "density": density}
+
+
+GRASS = scatter(0.9, "sc-grass", "sc-grass_large", "sc-grass_leafs", "sc-flower_redA", "sc-flower_yellowB", "sc-flower_purpleC", "sc-mushroom_red",
+                "sc-plant_bushSmall", "sc-rock_smallA", "sc-stump_round", weights=[5, 3, 4, 1, 1, 1, 1, 2, 1, 1])
+# The new kinds of ground, the same in every kit: flat colours, with scenery.
+LANDS = {
+    ",": scatter(0.3, "sc-rock_smallFlatA", "sc-stone_smallA", "sc-rock_smallC", "sc-grass", weights=[2, 2, 1, 1]),
+    "s": {"colour": "#d8c08a", **scatter(0.12, "sc-rock_smallA", "sc-rock_smallFlatA", "sc-cactus_short", "sc-cactus_tall")},
+    "S": {"colour": "#e8eef4", **scatter(0.25, "sc-snow-pile", "sc-snow-rocks", "tree-snow", weights=[3, 3, 1])},
+    "m": {"colour": "#4a3c28", **scatter(0.6, "sc-plant_flatShort", "sc-grass_leafs", "sc-lily_small", weights=[3, 2, 1])},
+    "l": {"colour": "#ff5a14", "glow": True, **scatter(0.15, "sc-rock_smallFlatA")},
+    "f": {"colour": "#5a3d22", **scatter(1.6, "sc-crops_wheatStageB", "sc-crops_cornStageC", "sc-crops_leafsStageB", weights=[3, 2, 2])},
+    "=": {"colour": "#8a8781"},
+    "w": {"floor": picks("floor-wood")},
+    "r": {"colour": "#7a2632"},
+    "~": {"water": "#3a78b8", **scatter(0.12, "sc-lily_large", "sc-lily_small")},
+    "W": {"water": "#1c4682"},
+    "b": {"water": "#3a78b8", "bridge": "bridge-wood"},
+    "h": {"colour": "#5d8a3e", "raise": 0.5, **scatter(0.6, "sc-grass", "sc-grass_leafs", "sc-rock_smallA", "sc-flower_yellowB", weights=[4, 3, 1, 1])},
+}
+
 KAYKIT_DUNGEON = {
-    "_": {"floor": picks("floor-tile-large", "floor-tile-large-rocks", weights=[4, 1])},
+    "_": {"floor": picks("floor-tile-large", "floor-tile-large-rocks", weights=[4, 1]),
+          **scatter(0.12, "sc-rubble", "sc-bone-a", "sc-bone-b", "sc-skull", "sc-candle", weights=[3, 2, 2, 1, 1])},
     "*": {"floor": picks("floor-tile-large")},
     "+": {"floor": picks("floor-tile-large"), "door": "wall-doorway"},
     "#": {"wall": picks("wall", "wall-cracked", weights=[6, 1]), "pillar": "pillar", "height": 1},
@@ -184,19 +224,23 @@ NATURE_TREES = picks("tree-oak", "tree-default", "tree-detailed", "tree-pineRoun
 KITS = {
     "fantasy": ("KayKit and Kenney together: KayKit's dungeon, heroes, skeletons and buildings, Kenney's trees, folk, ships and the rest.",
                 "fantasy", lambda m: True,
-                {**KAYKIT_DUNGEON, "T": {"over": NATURE_TREES + picks("pine", "pine-crooked", "town-tree", "town-tree-crooked", "town-tree-high-round")}}),
+                {**LANDS, **KAYKIT_DUNGEON, ".": GRASS,
+                 "T": {"over": NATURE_TREES + picks("pine", "pine-crooked", "town-tree", "town-tree-crooked", "town-tree-high-round"), **scatter(0.5, "sc-grass_leafs", "sc-mushroom_tanGroup", "sc-log", "sc-plant_bushSmall", weights=[3, 1, 1, 2])}}),
     "modern": ("Sci-fi: Kenney's Space Station Kit and people, with KayKit's Space Base and everything modern besides.",
                "modern", lambda m: True,
-               {"_": {"floor": picks("station-floor")}, "*": {"floor": picks("station-floor")},
+               {**LANDS, ".": GRASS, "=": {"colour": "#5a5f66"},
+                "_": {"floor": picks("station-floor")}, "*": {"floor": picks("station-floor")},
                 "+": {"floor": picks("station-floor"), "door": "station-wall-door"},
                 "#": {"wall": picks("station-wall", "station-wall-window", weights=[5, 1]), "pillar": "station-wall-corner", "height": 1},
                 "T": {"over": NATURE_TREES}}),
     "present": ("The present day: Kenney's Mini Market rooms, city streets, cars, homes, food and people, with KayKit's city and restaurant pieces.",
                 "modern", lambda m: True,
-                {"_": {"floor": picks("shop-floor", "shop-floor-wood")}, "*": {"floor": picks("shop-floor")},
+                {**LANDS, ".": GRASS, "=": {"colour": "#43474d", **scatter(0.05, "sc-trash-a", "sc-trash-b")},
+                 "w": {"floor": picks("shop-floor-wood")},
+                 "_": {"floor": picks("shop-floor", "shop-floor-wood")}, "*": {"floor": picks("shop-floor")},
                  "+": {"floor": picks("shop-floor"), "door": "shop-wall-door-rotate"},
                  "#": {"wall": picks("shop-wall", "shop-wall-window", weights=[4, 1]), "pillar": "shop-column", "height": 1},
-                 ",": {"floor": picks("roads-road-square")},
+                 ",": {"floor": picks("roads-road-square"), **scatter(0.04, "sc-trash-a", "sc-trash-b")},
                  "T": {"over": picks("suburb-tree-large", "suburb-tree-small", "tree-oak", "tree-default")}}),
 }
 
@@ -204,10 +248,10 @@ for name, (comment, style, allowed, ground) in KITS.items():
     looks = looks_for(style, allowed)
     used = {m for value in looks.values() for m in ([value] if isinstance(value, str) else value)}
     for parts in ground.values():
-        for value in parts.values():
+        for key, value in parts.items():
             if isinstance(value, list):
                 used |= {p["model"] for p in value}
-            elif isinstance(value, str):
+            elif isinstance(value, str) and key in ("door", "pillar", "bridge"):
                 used.add(value)
     rigs = {MODELS[m]["rig"] for m in used if "rig" in MODELS[m]}
     kit = {

@@ -89,6 +89,15 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
       `web/scripts/add-look-fallbacks.py`) until they have art.
     - Characters keep only the clips a kit's `rigs` name: idle, walk, hit and
       dead.
+    - Ground the kit gives a `colour` is drawn as flat tops (raised into blocks
+      by `raise`, so whatever stands there stands on top, `#baseAt`), `water` as
+      a rippling surface a little below the ground with earth banks, `glow`
+      unlit and flowing (`#molten`), and a `bridge` across its water.
+    - **Scatter:** a kind of ground's `scatter` spreads about `density` small
+      models a square (grass, flowers, stones, crops, bones, litter), placed by
+      the square alone (`noise`), kept off its middle, so they never move.
+    - Props are drawn like things standing still: the look's model, instanced,
+      or its picture where there's none. Several on a square stand round it.
     - Floors, walls and pillars are instanced, and walls are cut down like blocks.
       Characters and trees get their own copies of their materials, lit at their
       square, so they can flash and fade on their own.
@@ -119,6 +128,10 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     (`lightOf`) and `*` squares give off their own, stopped by walls as sight is.
     Its alpha says what the party knows of each square, and the shader draws
     remembered ground as a dim, cold memory.
+  - **Weather** (`lib/map/weather.ts`): rain and storms as falling streaks, snow,
+    and drifting fog banks over open ground the party knows; embers rising from
+    fires, fiery props and lava; fireflies over grass when the sky is dark. An
+    outdoor map has a dim sky behind it (`#background`).
   - **Happenings** (`lib/map/happenings.ts`) are what a round did, worked out by
     comparing states: hurt, healed, levelled, a new condition, fell, or gone from
     sight. The map flashes characters for them, plays their hit and fall, and
@@ -190,10 +203,23 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     carries are dropped after every batch.
   - In the web app, `Tip.svelte` shows a description on hover, focus or tap. Its
     bubble is fixed to the screen, so lists that clip long names don't clip it.
-- **Ground characters** are `TILES` in `dm-engine/src/state.rs`. A new one needs:
-  - an entry in every manifest
-  - `TILES` in `web/src/lib/look.ts`, for the CSS fallback and key colours
-  - possibly a shader effect
+- **Ground characters** are `TILES` in `dm-engine/src/state.rs` (and `impassable`
+  for what nobody stands on). A new one needs:
+  - an entry in every manifest: `GROUND_FALLBACKS` in
+    `web/scripts/add-look-fallbacks.py` borrows the nearest ground's tiles
+  - its look in each model kit (`LANDS` in `build-model-kits.py`): a model floor,
+    a `colour`, `water`, `raise` for high ground, `glow`, a `bridge`, `scatter`
+  - `TILES` in `web/src/lib/look.ts`, for the CSS fallback and key colours, and
+    `tile_style` in `dm-cli/src/display.rs`
+  - `INDOORS` in `lighting.ts` if it's under a roof, and `blocks_sight` and
+    `BLOCKS` if it blocks sight and light
+- **Maps** are up to 32×24 (`MAX_WIDTH`, `MAX_HEIGHT`): fog keeps each row in a
+  `u32`, so 32 is as wide as they go.
+- **Props** (`GameState.props`) are scenery: a look on a square, with no name or
+  story, up to `MAX_PROPS` (120). `place`, `clear_props` and `stamp` (a set piece
+  from `dm-engine/src/sets.rs`) change them; a new map clears them. Claude gets
+  them summed up in a line (`props_summary`), not in the world's JSON. The party
+  sees those on ground it has explored.
 - **Exact versions in `web/package.json`.** Node here is 20.8, so stay on Vite 6 and
   `@sveltejs/vite-plugin-svelte` 5. Pin new packages to an exact, existing version.
 - **Same origin.** The server refuses changes whose `Origin` isn't `DM_PUBLIC_URL`.

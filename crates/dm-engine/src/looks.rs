@@ -151,12 +151,12 @@ mod tests {
             }
             for (char, ground) in kit["ground"].as_object().unwrap() {
                 assert!(TILES.iter().any(|(tile, _)| tile.to_string() == *char), "{name} builds {char:?}, which isn't ground");
-                for part in ["floor", "wall", "block", "over"] {
+                for part in ["floor", "wall", "block", "over", "scatter"] {
                     for pick in ground[part].as_array().into_iter().flatten() {
                         known(&format!("ground {char:?}"), pick["model"].as_str().unwrap());
                     }
                 }
-                for part in ["pillar", "door"] {
+                for part in ["pillar", "door", "bridge"] {
                     if let Some(model) = ground[part].as_str() {
                         known(&format!("ground {char:?}"), model);
                     }

@@ -47,6 +47,21 @@ export interface KitGround {
   over?: KitPick[];
   /// How tall the square stands under its walls (in squares).
   height?: number;
+  /// A flat top of this colour (as on screen), for ground drawn without a model.
+  colour?: string;
+  /// It glows whatever the light, like lava.
+  glow?: boolean;
+  /// Raised this far (in squares), with sides: a hill, a ledge, a stage. Whatever
+  /// stands on it stands on top.
+  raise?: number;
+  /// Water of this colour, a little below the ground, moving.
+  water?: string;
+  /// Laid across the square, over its water, turned to join the land either side.
+  bridge?: string;
+  /// Scenery spread over its squares, about `density` pieces each, kept to the edges
+  /// so whoever stands there isn't hidden.
+  scatter?: KitPick[];
+  density?: number;
 }
 
 export interface Kit {

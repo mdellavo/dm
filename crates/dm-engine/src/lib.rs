@@ -8,6 +8,7 @@
 pub mod fog;
 pub mod game;
 pub mod looks;
+pub mod sets;
 pub mod sheet;
 pub mod state;
 pub mod tools;

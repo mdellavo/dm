@@ -340,8 +340,13 @@ prompts/        the library of starting prompts (Markdown with frontmatter)
 ### Tilesets
 
 The game only ever names looks (from `assets/looks.json`) and kinds of ground (`.`
-grass, `,` path, `_` floor, `#` wall, `^` mountain, `T` tree, `~` water, `+` door,
-`c` cave, `*` glow, and space for darkness). Every map is drawn in 3D from one of
+grass, `,` path, `_` floor, `#` wall, `^` mountain, `T` tree, `~` water, `W` deep
+water, `+` door, `c` cave, `*` glow, `s` sand, `S` snow, `m` mud, `l` lava, `f`
+farmland, `=` road, `w` wooden floor, `r` rug, `b` bridge, `h` high ground, and
+space for darkness), on maps up to 32 by 24. Besides the things it tracks, the DM
+can dress a map with props (scenery like barrels, stalls and tables) and set
+pieces (`dm-engine/src/sets.rs`), and the map scatters grass, stones, crops and
+the like over the ground by itself. Every map is drawn in 3D from one of
 three tilesets of models, which the server picks by the game's story: its prompt's
 genre, or the premise's words.
 

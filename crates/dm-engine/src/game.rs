@@ -107,6 +107,7 @@ pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: 
     }
 
     prompt.push_str(&format!("\nThe world now:\n{}\n", world_json(&game.state)));
+    prompt.push_str(&props_summary(&game.state));
     if game.round == 0 {
         prompt.push_str(
             "\nThis is the opening. Set the scene from the premise: draw the map with set_map, put the party and \
@@ -130,12 +131,27 @@ pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: 
     prompt
 }
 
-/// The world as JSON, without the fog's bits, which mean nothing to Claude.
+/// The world as JSON, without the fog's bits, which mean nothing to Claude, or the
+/// props, which are summed up after it (`props_summary`).
 fn world_json(state: &GameState) -> String {
     let mut world = state.clone();
     world.explored.clear();
     world.visible.clear();
+    world.props.clear();
     serde_json::to_string(&world).unwrap_or_default()
+}
+
+/// The map's scenery in a line: how many of each look, so it costs little to know.
+fn props_summary(state: &GameState) -> String {
+    if state.props.is_empty() {
+        return String::new();
+    }
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for prop in &state.props {
+        *counts.entry(prop.look.as_str()).or_default() += 1;
+    }
+    let each: Vec<String> = counts.iter().map(|(look, count)| if *count == 1 { (*look).to_string() } else { format!("{look} x{count}") }).collect();
+    format!("Props on the map ({} of {}): {}.\n", state.props.len(), crate::state::MAX_PROPS, each.join(", "))
 }
 
 /// What the party can see now, besides themselves, so the narration keeps to it.

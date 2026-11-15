@@ -100,10 +100,13 @@ fn entity_style(entity: &Entity) -> &'static str {
 
 fn tile_style(tile: char) -> &'static str {
     match tile {
-        '.' | 'T' => GREEN,
-        ',' | '+' => BROWN,
-        '~' => BLUE,
-        '*' => MAGENTA,
+        '.' | 'T' | 'h' | 'f' => GREEN,
+        ',' | '+' | 'm' | 'w' | 'b' => BROWN,
+        '~' | 'W' => BLUE,
+        '*' | 'r' => MAGENTA,
+        's' => YELLOW,
+        'l' => RED,
+        'S' => CYAN,
         _ => GREY,
     }
 }
@@ -235,7 +238,7 @@ mod tests {
         // Tests don't run in a terminal, so there's no colour.
         let drawn = map(&state, &party);
         assert!(drawn.starts_with("T T 1 . \n~ ~ . a \n. . . . \n"), "{drawn}");
-        assert!(drawn.contains("  1 Alice 12/12 hp\n  a Wolf (wolf) 5/5 hp\n  b Coin\n"), "{drawn}");
+        assert!(drawn.contains("  1 Alice 12/12 hp\n  a Wolf (wolf) 5/5 hp\n  d Coin\n"), "{drawn}");
         assert!(drawn.contains(". grass  T tree  ~ water"), "{drawn}");
         let line = party_line(&state, &party);
         assert!(line.contains("Alice ██████████ 12/12 hp"), "{line}");

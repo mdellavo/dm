@@ -97,6 +97,14 @@ export interface GameState {
   visible?: number[];
   /// Rain, storm, snow, or fog outdoors; missing for clear skies.
   weather?: string;
+  /// Scenery: looks drawn on squares, with no name or story.
+  props?: Prop[];
+}
+
+export interface Prop {
+  look: string;
+  x: number;
+  y: number;
 }
 
 export interface Action {

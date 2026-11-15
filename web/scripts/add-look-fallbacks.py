@@ -126,6 +126,12 @@ FALLBACKS = {
     "solar-panel": ["terminal"],
 }
 
+# Kinds of ground a tileset has no art for borrow the nearest it has: the same tiles,
+# and the same 3D textures. The 3D models draw them properly.
+GROUND_FALLBACKS = {
+    "s": ",", "S": "_", "m": ",", "l": "*", "f": ",", "=": "_", "w": "_", "r": "_", "b": "_", "W": "~", "h": ".",
+}
+
 names = json.load(open("assets/looks.json"))["looks"]
 for path in sys.argv[1:]:
     manifest = json.load(open(path))
@@ -139,6 +145,12 @@ for path in sys.argv[1:]:
             sys.exit(f"{path}: nothing to draw {name} with")
         looks[name] = dict(borrowed)
         added.append(name)
+    for char, nearest in GROUND_FALLBACKS.items():
+        for section in ("ground", "solid"):
+            table = manifest.get(section)
+            if table is not None and char not in table and nearest in table:
+                table[char] = json.loads(json.dumps(table[nearest]))
+                added.append(f"ground {char}")
     # Keep the looks in the shared list's order.
     manifest["looks"] = {name: looks[name] for name in names if name in looks} | {k: v for k, v in looks.items() if k not in names}
     ending = "\n" if open(path).read().endswith("\n") else ""

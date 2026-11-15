@@ -34,8 +34,9 @@ const WEATHER: Record<string, { level: number; tint: Rgb }> = {
   fog: { level: 0.8, tint: [0.92, 0.94, 0.96] },
 };
 
-/// Ground under a roof, as far as the map says: floors, walls, doors, and caves.
-const INDOORS = new Set(["_", "#", "+", "c", " "]);
+/// Ground under a roof, as far as the map says: floors, wooden floors, rugs, walls,
+/// doors, and caves.
+const INDOORS = new Set(["_", "w", "r", "#", "+", "c", " "]);
 /// What blocks light, as it blocks sight (`dm_engine::fog::blocks_sight`).
 const BLOCKS = new Set(["#", "^", "T", "+"]);
 /// What the party can always make out in sight, however dark it is.
@@ -96,9 +97,20 @@ export function lights(state: GameState): Light[] {
     if (kind === "fire") found.push({ x: entity.x, y: entity.y, radius: 4, colour: [1, 0.6, 0.32], strength: 0.8, kind, seed });
     if (kind === "glow") found.push({ x: entity.x, y: entity.y, radius: 2.8, colour: [0.62, 0.78, 1], strength: 0.6, kind, seed });
   });
+  // Props light as things do: a campfire, a lamp, a crystal.
+  (state.props ?? []).forEach((prop, index) => {
+    const kind = lightOf({ id: "", kind: "feature", name: prop.look, look: prop.look, x: prop.x, y: prop.y } as Entity);
+    const seed = ((index + 7) * 0.618) % 1;
+    if (kind === "fire") found.push({ x: prop.x, y: prop.y, radius: 3.5, colour: [1, 0.6, 0.32], strength: 0.7, kind, seed });
+    if (kind === "glow") found.push({ x: prop.x, y: prop.y, radius: 2.4, colour: [0.62, 0.78, 1], strength: 0.5, kind, seed });
+  });
   for (let y = 0; y < state.height; y++) {
     for (let x = 0; x < state.width; x++) {
-      if (state.rows[y]?.[x] === "*") found.push({ x, y, radius: 2.6, colour: [0.78, 0.62, 1], strength: 0.65, kind: "glow", seed: ((x * 7 + y * 13) % 10) / 10 });
+      const tile = state.rows[y]?.[x];
+      const seed = ((x * 7 + y * 13) % 10) / 10;
+      if (tile === "*") found.push({ x, y, radius: 2.6, colour: [0.78, 0.62, 1], strength: 0.65, kind: "glow", seed });
+      // Lava glows, every other square of it, which is light enough and fewer lights.
+      if (tile === "l" && (x + y) % 2 === 0) found.push({ x, y, radius: 2.4, colour: [1, 0.45, 0.18], strength: 0.75, kind: "fire", seed });
     }
   }
   return found;

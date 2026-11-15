@@ -109,6 +109,13 @@ const MODELS = [
   ...["boat-speed-a", "boat-fishing-small", "ship-large", "ship-small"].map((name) => [`boats-${name}`, `${BOATS}/${name}.glb`]),
   ...["tent", "campfire-pit", "tool-pickaxe", "tool-shovel", "box", "barrel"].map((name) => [`survival-${name}`, `${SURVIVAL}/${name}.glb`]),
   ...["hay-bale", "bench", "lantern-candle"].map((name) => [`graveyard-${name}`, `${GRAVEYARD}/${name}.glb`]),
+  // Scenery scattered over the ground: grass, flowers, stones, crops, lilies, rubble,
+  // bones and litter, and the bridge.
+  ...["grass", "grass_large", "grass_leafs", "flower_redA", "flower_yellowB", "flower_purpleC", "mushroom_red", "mushroom_tanGroup", "plant_bushSmall", "plant_flatShort", "rock_smallA", "rock_smallC", "rock_smallFlatA", "stone_smallA", "stump_round", "log", "crops_cornStageC", "crops_wheatStageB", "crops_leafsStageB", "cactus_short", "cactus_tall", "lily_large", "lily_small", "bridge_wood"].map((name) => [`nature-${name}`, `${NATURE}/${name}.glb`]),
+  ...["rubble_half", "floor_wood_large", "candle_lit"].map((name) => [`kaykit-${name}`, `${DUNGEON}/${name}`]),
+  ...["bone_A", "bone_B", "skull"].map((name) => [`kaykit-${name}`, `${HALLOWEEN}/${name}.gltf`]),
+  ...["trash_A", "trash_B"].map((name) => [`kaykit-${name}`, `${CITY}/${name}.gltf`]),
+  ...["rocks-small", "snow-pile", "tree-snow-a"].map((name) => [`holiday-${name}`, `${HOLIDAY}/${name}.glb`]),
 ];
 
 /// KayKit's dungeon pieces come as `name.gltf.glb`, a few as `name.glb`.

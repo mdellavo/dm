@@ -23,6 +23,17 @@ export const TILES: Record<string, { name: string; colour: string; glyph?: strin
   "+": { name: "door", colour: "#a0682f", glyph: "▯" },
   c: { name: "cave mouth", colour: "#24201e", glyph: "◖" },
   "*": { name: "glowing or magical spot", colour: "#7d5bd6", glyph: "✦" },
+  s: { name: "sand or beach", colour: "#d6c08a" },
+  S: { name: "snow or ice", colour: "#e6edf3" },
+  m: { name: "mud or swamp", colour: "#4b3e2a" },
+  l: { name: "lava", colour: "#e8521a", glyph: "≋" },
+  f: { name: "farmland or crops", colour: "#6a5a2a", glyph: "≡" },
+  "=": { name: "paved road or cobbles", colour: "#8a8782" },
+  w: { name: "wooden floor or deck", colour: "#8a5e36" },
+  r: { name: "rug or carpet", colour: "#7a2632" },
+  b: { name: "bridge", colour: "#9a6b3c", glyph: "═" },
+  W: { name: "deep water", colour: "#1f4a86", glyph: "≈" },
+  h: { name: "high ground: a hill, ledge, or raised platform", colour: "#6f8f4f", glyph: "◢" },
   " ": { name: "darkness or unexplored", colour: "#0d0d10" },
 };
 

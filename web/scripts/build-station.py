@@ -263,6 +263,8 @@ manifest = {
     },
 }
 json.dump(manifest, open(f"{OUT}/manifest.json", "w"), indent=1)
+# Ground it has no art for borrows the nearest it has.
+subprocess.run([sys.executable, f"{REPO}/web/scripts/add-look-fallbacks.py", f"{OUT}/manifest.json"], cwd=REPO, check=True)
 # Its twin with 3D models (kaykit-kenney or kenney-scifi) borrows its sheets.
 subprocess.run([sys.executable, f"{REPO}/web/scripts/add-model-tilesets.py"], cwd=REPO, check=True)
 print("ground:", len(ground_list), "sprites:", len(sprite_list))
