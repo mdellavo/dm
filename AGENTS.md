@@ -40,7 +40,9 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **`dm-server`** has three main parts:
   - `api.rs` holds the handlers, and `store.rs` holds all SQL.
   - `play.rs` (`Tables`) decides when rounds run: one at a time per game, through a
-    per-game lock. A timer is tied to the round it was set for.
+    per-game lock. A timer is tied to the round it was set for, and is shorter in
+    a fight (`FIGHT_TIMEOUT`). Setting one publishes `round_timer` with `plays_at`,
+    which the action box counts down.
   - `hub.rs` numbers events per game in the `events` table and wakes listeners through
     a broadcast channel. Presence lives only in memory.
   - The round being played lives only in memory too: `Hub::set_draft` keeps its
@@ -146,8 +148,20 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     thrown blades arc; shots and spells glow; lasers and lightning flash. A hit
     target's flash, flinch and floating number wait for the shot to land
     (`shotTimes`), and a miss lands beside it.
-  - `prefers-reduced-motion` turns off flicker, animation, turning, fades and
-    projectiles.
+    A blow in reach is `melee`: nothing flies, the attacker lunges (`Shown.lunge`)
+    and it lands about 250 ms later.
+  - **Speech:** `end_round` also takes `speech` (id and line, at most 6 of 120
+    characters, stored in `game_rounds.speech_json`, only from things the party can
+    see). `MapView3D` shows each line in a bubble over the speaker.
+  - **Over heads** (`MapView3D`): an HP bar for creatures that are hurt, and a mark
+    for each condition. Conditions also tint and fade characters (`conditionLook`
+    in the renderer). A hard hit shakes the map; a level gained raises a beam of
+    light (`Projectiles.beam`); money gained floats up.
+  - **Acting from the map:** picking a square (a click, or a tap) opens a panel over
+    the map with things to do there ("Attack the Goblin", "Go to the grass"). Like
+    the command palette, they only fill the action box.
+  - `prefers-reduced-motion` turns off flicker, animation, turning, fades,
+    projectiles, lunges, shaking and confetti.
   - **Wide screens:** from 960px the game fills the window and never scrolls as a
     page. The map takes everything but a sidebar on the right, whose tabs show the
     story, the party (cards and the map key) and the chat, each scrolling on its
@@ -350,6 +364,18 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     given something). `Dice` plays the dice as they tumble.
   - Browsers allow sound only after a click or key press, so nothing plays before.
     Choices are kept in `localStorage` (`dm.sound`), per browser.
+  - **Battle music** replaces the tone's track while a monster is in the party's
+    sight (`sound.fighting`).
+  - **Ambience** (`lib/ambience.ts`) mixes loops in `public/audio/ambience` by the
+    ground the party can see, the weather and fires in sight, crossfading as it
+    changes. It has its own switch and volume.
+  - **Map sounds:** the renderer reports each sound through `Map3D.onSound` (a file
+    in `sfx` and a square), and `MapView3D` pans it by where the square is on
+    screen: shots and hits by kind, blows, misses, footsteps by ground
+    (`stepOn`), and doors. Creatures' voices (`lib/voices.ts`, by look) and storm
+    thunder play from `Soundscape`.
+  - **Read aloud** uses the browser's `speechSynthesis`, off by default; the music
+    dips while it speaks.
   - Files in `web/public/audio` are MP3 (every browser plays it) and must be CC0 or
     similarly free, credited in its README. Audio is cached for a day.
 - **The admin panel** (`admin.rs`, `routes/Admin.svelte`, at `/admin`) shows

@@ -1,12 +1,18 @@
 <script lang="ts">
-  // The game's sound: its tone's music while it's played, and an effect for each
-  // thing that happens to the party, worked out by comparing the world before and
-  // after each round. Dice sound in `Dice` as they tumble. Nothing is drawn here.
+  // The game's sound: its tone's music while it's played (battle music in a fight),
+  // ambience for what the party can see, a voice for each creature that appears,
+  // and an effect for each thing that happens to the party, worked out by comparing
+  // the world before and after each round. Each new round's narration can be read
+  // aloud. Dice sound in `Dice` as they tumble, and the map plays what happens on
+  // it. Nothing is drawn here.
   import { onDestroy, untrack } from "svelte";
   import type { LiveGame } from "../lib/game.svelte";
-  import { exploredCount } from "../lib/fog";
+  import { ambienceFor } from "../lib/ambience";
+  import { exploredCount, visible } from "../lib/fog";
+  import { gold } from "../lib/map/happenings";
   import { sound, type Effect } from "../lib/sound.svelte";
   import type { Entity, GameState, GameView, WatchView } from "../lib/types";
+  import { voiceOf } from "../lib/voices";
 
   // `me`: your character's ID, or null when watching.
   let { live, game, me }: { live: LiveGame; game: GameView | WatchView; me: string | null } = $props();
@@ -18,7 +24,20 @@
   $effect(() => {
     sound.play(game.status === "active" ? game.tone : null);
   });
-  onDestroy(() => sound.play(null));
+  // A fight: a monster standing in the party's sight.
+  $effect(() => {
+    const state = game.state;
+    sound.fighting(game.status === "active" && state.entities.some((entity) => entity.kind === "monster" && (entity.hp ?? 1) > 0 && visible(state, entity.x, entity.y)));
+  });
+  $effect(() => {
+    sound.setAmbience(game.status === "active" && game.rounds.length ? ambienceFor(game.state, game.tileset) : {});
+  });
+  onDestroy(() => {
+    sound.play(null);
+    sound.fighting(false);
+    sound.setAmbience({});
+    sound.hush();
+  });
 
   // A round turns its page as its narration starts: as it's streamed, or when it
   // arrives whole.
@@ -48,6 +67,13 @@
         }
         heard.push(...changes(before, now));
         heard.forEach((effect, index) => sound.effect(effect, index === 0 && effect === "page" ? 0 : AFTER_ROUND_MS + index * BETWEEN_MS));
+        // Creatures that came into sight, one voice each, at most two.
+        const known = new Set(before.entities.map((entity) => entity.id));
+        now.entities
+          .filter((entity) => entity.kind === "monster" && !known.has(entity.id) && (entity.hp ?? 1) > 0)
+          .slice(0, 2)
+          .forEach((entity, index) => sound.cue(voiceOf(entity), { delay: AFTER_ROUND_MS + 200 + index * 600, gain: 0.8, rate: 0.92 + Math.random() * 0.16 }));
+        if (latest) sound.speak(latest.narration);
       }
       if (status === "active" && over === "over") {
         const standing = now.entities.some((entity) => entity.kind === "player" && (entity.hp ?? 1) > 0);
@@ -57,6 +83,20 @@
       status = over;
       before = $state.snapshot(now) as GameState;
     });
+  });
+
+  // Thunder now and then in a storm.
+  $effect(() => {
+    if (game.status !== "active" || game.state.weather !== "storm") return;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = () => {
+      timer = setTimeout(() => {
+        sound.cue("thunder", { gain: 0.45 + Math.random() * 0.35, pan: Math.random() * 1.2 - 0.6, rate: 0.8 + Math.random() * 0.3 });
+        next();
+      }, 12000 + Math.random() * 26000);
+    };
+    next();
+    return () => clearTimeout(timer);
   });
 
   // Someone else writing in the party's chat.
@@ -80,8 +120,6 @@
       was.height === now.height &&
       (now.explored?.length ? exploredCount(now) >= exploredCount(was) : was.rows.filter((row, y) => row !== now.rows[y]).length <= now.height / 3);
     if (!sameMap) heard.push("door");
-    const known = new Set(was.entities.map((entity) => entity.id));
-    if (now.entities.some((entity) => entity.kind === "monster" && !known.has(entity.id))) heard.push("foe");
     const then = was.entities.find((entity) => entity.id === me);
     const mine = now.entities.find((entity) => entity.id === me);
     if (then && mine) {
@@ -92,12 +130,6 @@
       if (gained(then, mine)) heard.push("item");
     }
     return heard;
-  }
-
-  function gold(entity: Entity): number {
-    return Object.entries(entity.stats ?? {})
-      .filter(([stat]) => /gold|coin|silver/i.test(stat))
-      .reduce((sum, [, value]) => sum + value, 0);
   }
 
   /// Whether they carry something they didn't before.

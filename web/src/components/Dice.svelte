@@ -48,6 +48,9 @@
           landed[index] = true;
           // A phone buzzes as the roll's last die lands, more for a natural 20.
           if (index === faces.length - 1) buzz(sides === 20 && faces.includes(20) ? BUZZ.crit : BUZZ.landed);
+          // A natural 20 rings out, and a 1 groans.
+          if (sides === 20 && face === 20) sound.effect("crit");
+          else if (sides === 20 && face === 1) sound.effect("fumble");
         }, start + TUMBLE_MS + index * STAGGER_MS),
       );
     });
@@ -217,5 +220,22 @@
   @keyframes land {
     0% { transform: scale(1.3); }
     100% { transform: scale(1); }
+  }
+  /* A natural 20 lands bigger, in a burst of gold. */
+  .landed.crit {
+    animation: crit-land 0.9s ease-out;
+  }
+  @keyframes crit-land {
+    0% { transform: scale(1.7); filter: drop-shadow(0 0 18px var(--accent)) brightness(1.6); }
+    40% { transform: scale(1.1); }
+    100% { transform: scale(1); filter: drop-shadow(0 0 6px var(--accent)); }
+  }
+  .landed.fumble {
+    animation: fumble-land 0.5s ease-out;
+  }
+  @keyframes fumble-land {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-3px) rotate(-6deg); }
+    60% { transform: translateX(3px) rotate(4deg); }
   }
 </style>

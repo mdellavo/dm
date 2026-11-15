@@ -133,13 +133,21 @@ export interface PlayedRound {
   suggestions?: string[];
   /// What flew across the map: missiles and spells, drawn flying. Older rounds have none.
   effects?: Effect[];
+  /// What things on the map said aloud, shown over their heads. Older rounds have none.
+  speech?: Speech[];
+}
+
+/// A line said aloud by someone on the map.
+export interface Speech {
+  id: string;
+  line: string;
 }
 
 /// Something that flew from one thing on the map to another.
 export interface Effect {
   from: string;
   to: string;
-  kind: "arrow" | "bullet" | "laser" | "fire" | "frost" | "lightning" | "magic" | "rock" | "thrown";
+  kind: "melee" | "arrow" | "bullet" | "laser" | "fire" | "frost" | "lightning" | "magic" | "rock" | "thrown";
   missed?: boolean;
 }
 
@@ -223,6 +231,8 @@ export interface GameView {
   playing: number | null;
   /// Why the next round is waiting, if the last try at it was paused.
   paused: string | null;
+  /// When the waiting round plays by itself (ms since the epoch), if a timer is on.
+  plays_at?: number | null;
   /// People waiting to be let in.
   requests: JoinRequest[];
   /// The latest chat messages, oldest first.
@@ -251,6 +261,7 @@ export interface WatchView {
   last_seq: number;
   playing: number | null;
   paused: string | null;
+  plays_at?: number | null;
   watching: number;
 }
 

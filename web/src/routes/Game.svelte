@@ -16,6 +16,7 @@
   import Notify from "../components/Notify.svelte";
   import Spectating from "../components/Spectating.svelte";
   import Soundscape from "../components/Soundscape.svelte";
+  import Celebration from "../components/Celebration.svelte";
   import SoundButton from "../components/SoundButton.svelte";
   import { BUZZ, buzz, keepAwake, showUnread } from "../lib/device";
 
@@ -279,6 +280,7 @@
   </div>
 {:else if game}
   <Soundscape {live} {game} me={live.game?.me.entity_id ?? null} />
+  <Celebration {game} />
   <div class="page game" class:docked={narrow}>
     <header class="title">
       <div class="about">
@@ -321,6 +323,8 @@
                   tone={game.tone}
                   round={game.rounds.length}
                   effects={game.rounds[game.rounds.length - 1]?.effects ?? []}
+                  speech={game.rounds[game.rounds.length - 1]?.speech ?? []}
+                  onact={live.game && game.status === "active" ? fromSheet : null}
                   onfail={() => (plain = true)}
                 />
             {:catch}

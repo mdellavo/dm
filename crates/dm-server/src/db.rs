@@ -188,6 +188,9 @@ const MIGRATIONS: &[&str] = &["
 ", "
     -- Missiles and spells the round drew flying across the map.
     ALTER TABLE game_rounds ADD COLUMN effects_json TEXT NOT NULL DEFAULT '[]';
+", "
+    -- What things on the map said aloud in the round.
+    ALTER TABLE game_rounds ADD COLUMN speech_json TEXT NOT NULL DEFAULT '[]';
 "];
 
 #[derive(Debug)]

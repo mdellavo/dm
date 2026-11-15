@@ -47,7 +47,7 @@ async fn fake_claude() -> (Anthropic, Seen) {
             "content": [
                 {"type": "tool_use", "id": "a", "name": "roll_dice", "input": {"dice": "1d20", "reason": "Luck"}},
                 {"type": "tool_use", "id": "b", "name": "update_state", "input": {"changes": changes}},
-                {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around", "suggestions": ["Follow the glow", "  "], "effects": [{"from": "alice", "to": "bob", "kind": "arrow", "missed": true}, {"from": "alice", "to": "nobody", "kind": "fire"}]}},
+                {"type": "tool_use", "id": "c", "name": "end_round", "input": {"narration": "The cave **glows**.", "summary": "the party looked around", "suggestions": ["Follow the glow", "  "], "effects": [{"from": "alice", "to": "bob", "kind": "arrow", "missed": true}, {"from": "alice", "to": "nobody", "kind": "fire"}], "speech": [{"id": "bob", "line": "Wait for me!"}, {"id": "nobody", "line": "Boo"}]}},
             ],
         });
         if !streamed {
@@ -304,6 +304,7 @@ async fn a_party_gathers_and_plays() {
     assert_eq!(game["rounds"].as_array().unwrap().len(), 2);
     assert_eq!(game["rounds"][1]["suggestions"], json!(["Follow the glow"]), "what the DM suggested comes with the round");
     assert_eq!(game["rounds"][1]["effects"], json!([{"from": "alice", "to": "bob", "kind": "arrow", "missed": true}]), "and what flew, between things on the map");
+    assert_eq!(game["rounds"][1]["speech"], json!([{"id": "bob", "line": "Wait for me!"}]), "and what was said, by things on the map");
     assert!(game["pending"].as_array().unwrap().is_empty());
     let (_, list) = bob.get("/api/games").await;
     assert_eq!(list["games"][0]["role"], "player");
@@ -391,7 +392,7 @@ async fn a_lone_action_plays_after_the_timeout_and_streams_as_events() {
             kinds.push(event["kind"].as_str().unwrap().to_string());
         }
     }
-    assert_eq!(kinds, ["action", "round_started", "round_played"]);
+    assert_eq!(kinds, ["action", "round_timer", "round_started", "round_played"], "the page is told when the round will play by itself");
 }
 
 #[tokio::test]

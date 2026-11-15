@@ -68,9 +68,13 @@ Milestones 9 to 14 are planned, roughly in order.
   most 24×16 tiles, so a library would mostly add weight.
 - **Music and sound effects:** CC0 files in `web/public/audio`, credited in its README.
   Each game plays the track for its premise's tone, guessed from the words of a
-  custom premise. Effects play for dice, rounds, new areas, monsters, chat, and what
-  happens to your own character. Both can be turned off, or the music turned down,
-  from 🔊 in the game's header. Nothing plays until the page is clicked or tapped.
+  custom premise, and battle music while a monster is in sight. Ambience loops play
+  for the ground the party can see and the weather. Effects play for dice (a natural
+  20 or 1 too), rounds, new areas, chat, and what happens to your own character; on
+  the map, from where they happen, for blows, shots and spells, footsteps, doors,
+  creatures appearing and thunder. The browser's own voice can read each round
+  aloud. All of it can be turned off or down from 🔊 in the game's header. Nothing
+  plays until the page is clicked or tapped.
 - **Google sign-in runs on the server,** by redirect, not with Google's JavaScript
   button, so the page loads nothing from Google and the Content Security Policy stays
   closed.
@@ -411,7 +415,7 @@ The server reads its settings from the environment.
 | `DM_COST_LIMIT_USD` | none | Pauses every game once estimated spend, server-wide, reaches it. Spend is saved, so the limit holds across restarts. |
 | `DM_GAME_COST_LIMIT_USD` | `5` | Pauses a game once its rounds have cost this much. `0` turns it off. |
 | `DM_USER_DAILY_COST_USD` | `2` | Pauses a player's games once the games they own have cost this much in the last 24 hours. `0` turns it off. |
-| `DM_ROUND_TIMEOUT_SECS` | `60` | How long a round waits after the first action. |
+| `DM_ROUND_TIMEOUT_SECS` | `60` | How long a round waits after the first action (at most 30 seconds in a fight). Players see it count down. |
 | `DM_MAX_ACTIVE_GAMES` | `20` | Games not yet over, across the whole server. |
 | `DM_MAX_GAMES_PER_USER` | `3` | Games not yet over, per owner. |
 | `DM_WEB_DIR` | built in, or `web/dist` | The built frontend. Any path outside `/api` serves it, falling back to `index.html`. A binary built with `--features embed` carries its own copy and needs none. |

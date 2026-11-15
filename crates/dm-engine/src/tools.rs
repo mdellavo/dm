@@ -23,8 +23,11 @@ const MAX_SUMMARY_CHARS: usize = 200;
 /// commands they can pick and change.
 const MAX_SUGGESTIONS: usize = 4;
 const MAX_SUGGESTION_CHARS: usize = 80;
-/// Missiles and spells a round can draw flying across the map.
+/// Missiles, spells and blows a round can draw on the map.
 const MAX_EFFECTS: usize = 8;
+/// Lines spoken aloud a round can show over the speakers' heads.
+const MAX_SPEECH: usize = 6;
+const MAX_LINE_CHARS: usize = 120;
 
 /// One roll of the dice, kept so the party can see it: what it was for, each die's
 /// face, and the total.
@@ -83,6 +86,16 @@ pub struct Ending {
     /// spells, from one thing on it to another.
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// What characters on the map say aloud this round, shown over their heads.
+    #[serde(default)]
+    pub speech: Vec<Speech>,
+}
+
+/// A line said aloud by someone on the map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Speech {
+    pub id: String,
+    pub line: String,
 }
 
 /// Something that flew from one thing on the map to another: an arrow, a shot, a
@@ -100,6 +113,8 @@ pub struct Effect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EffectKind {
+    /// A blow in melee: the attacker lunges and strikes.
+    Melee,
     Arrow,
     Bullet,
     Laser,
@@ -112,7 +127,7 @@ pub enum EffectKind {
 }
 
 impl EffectKind {
-    pub const NAMES: &str = "arrow, bullet, laser, fire, frost, lightning, magic, rock, or thrown";
+    pub const NAMES: &str = "melee, arrow, bullet, laser, fire, frost, lightning, magic, rock, or thrown";
 }
 
 /// The narration so far from `end_round`'s input while it's still being written:
@@ -262,11 +277,20 @@ impl RoundTools {
             }
             END_ROUND => {
                 let ending: Ending = serde_json::from_value(input.clone()).map_err(|error| format!("the ending couldn't be read: {error}"))?;
-                // Effects between things on the map, and not something at itself.
-                let effects = {
+                // Effects between things on the map, and not something at itself; lines
+                // from things on it, short.
+                let (effects, speech) = {
                     let state = self.state.lock().expect("state mutex poisoned");
                     let here = |id: &str| state.entities.iter().any(|entity| entity.id == id);
-                    ending.effects.iter().filter(|effect| effect.from != effect.to && here(&effect.from) && here(&effect.to)).take(MAX_EFFECTS).cloned().collect()
+                    let effects = ending.effects.iter().filter(|effect| effect.from != effect.to && here(&effect.from) && here(&effect.to)).take(MAX_EFFECTS).cloned().collect();
+                    let speech: Vec<Speech> = ending
+                        .speech
+                        .iter()
+                        .filter(|said| here(&said.id) && !said.line.trim().is_empty())
+                        .take(MAX_SPEECH)
+                        .map(|said| Speech { id: said.id.clone(), line: truncate(said.line.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), MAX_LINE_CHARS) })
+                        .collect();
+                    (effects, speech)
                 };
                 if ending.narration.trim().is_empty() || ending.summary.trim().is_empty() {
                     return Err("both narration and summary are needed".to_string());
@@ -284,6 +308,7 @@ impl RoundTools {
                         .map(|suggestion| truncate(suggestion, MAX_SUGGESTION_CHARS))
                         .collect(),
                     effects,
+                    speech,
                 };
                 *self.ending.lock().expect("ending mutex poisoned") = Some(ending);
                 Ok("The round is over and will be shown to the party. Stop here.".to_string())
@@ -375,12 +400,24 @@ impl RoundTools {
                                 "properties": {
                                     "from": {"type": "string", "description": "The id of who or what shot, threw or cast it."},
                                     "to": {"type": "string", "description": "The id of who or what it was aimed at."},
-                                    "kind": {"type": "string", "enum": ["arrow", "bullet", "laser", "fire", "frost", "lightning", "magic", "rock", "thrown"]},
+                                    "kind": {"type": "string", "enum": ["melee", "arrow", "bullet", "laser", "fire", "frost", "lightning", "magic", "rock", "thrown"]},
                                     "missed": {"type": "boolean", "description": "True if it missed."}
                                 },
                                 "required": ["from", "to", "kind"]
                             },
-                            "description": format!("Missiles and spells that flew across the map this round, in the order they flew, drawn as they happened: up to {MAX_EFFECTS}, each from one thing on the map to another, of kind {}. Only for ranged attacks and spells, never for blows in melee.", EffectKind::NAMES)
+                            "description": format!("The round's attacks and spells, in the order they happened, drawn on the map: up to {MAX_EFFECTS}, each from one thing on the map to another, of kind {}. Melee for a blow struck in reach, the others for what flies.", EffectKind::NAMES)
+                        },
+                        "speech": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string", "description": "The id of who says it: anyone on the map but the party."},
+                                    "line": {"type": "string", "description": "What they say, in their own words, short."}
+                                },
+                                "required": ["id", "line"]
+                            },
+                            "description": format!("Up to {MAX_SPEECH} lines that people and creatures on the map say aloud this round, shown over their heads: a taunt, a plea, a warning, a shopkeeper's greeting. At most {MAX_LINE_CHARS} characters each.")
                         }
                     },
                     "required": ["narration", "summary"]
@@ -510,6 +547,20 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_few_short_lines_from_things_on_the_map() {
+        let tools = RoundTools::new(GameState::new(&[("u1".to_string(), "Alice".to_string(), "alice".to_string())]));
+        tools.run_tool(UPDATE_STATE, &json!({"changes": [{"op": "add", "id": "mira", "kind": "npc", "name": "Mira", "x": 3, "y": 3}]})).unwrap();
+        let long = "word ".repeat(60);
+        let speech = json!([{"id": "mira", "line": "  Welcome,\n traveller! "}, {"id": "ghost", "line": "Boo"}, {"id": "mira", "line": "  "}, {"id": "mira", "line": long}]);
+        tools.run_tool(END_ROUND, &json!({"narration": "n", "summary": "s", "speech": speech, "effects": [{"from": "mira", "to": "alice", "kind": "melee"}]})).unwrap();
+        let ending = tools.ending.lock().unwrap().clone().unwrap();
+        assert_eq!(ending.speech[0], Speech { id: "mira".into(), line: "Welcome, traveller!".into() });
+        assert_eq!(ending.speech.len(), 2, "nobody who isn't there, and no empty lines");
+        assert!(ending.speech[1].line.chars().count() <= MAX_LINE_CHARS);
+        assert_eq!(ending.effects[0].kind, EffectKind::Melee);
+    }
+
+    #[test]
     fn plays_a_round_through_its_tools() {
         let tools = RoundTools::new(GameState::new(&[("u1".to_string(), "Alice".to_string(), "alice".to_string())]));
         let rolled = tools.run_tool(ROLL_DICE, &json!({"dice": "1d20", "reason": "Alice attacks"})).unwrap();
@@ -527,7 +578,7 @@ mod tests {
         tools.run_tool(END_ROUND, &json!({"narration": "The wolves flee.", "summary": "the wolves ran away"})).unwrap();
         assert_eq!(
             *tools.ending.lock().unwrap(),
-            Some(Ending { narration: "The wolves flee.".to_string(), summary: "the wolves ran away".to_string(), game_over: false, suggestions: Vec::new(), effects: Vec::new() })
+            Some(Ending { narration: "The wolves flee.".to_string(), summary: "the wolves ran away".to_string(), game_over: false, suggestions: Vec::new(), effects: Vec::new(), speech: Vec::new() })
         );
         assert!(tools.run_tool("teleport", &json!({})).is_err());
     }

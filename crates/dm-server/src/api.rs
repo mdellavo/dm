@@ -128,7 +128,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": true, "me": me, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": last_seq,
-        "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id),
+        "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id), "plays_at": state.tables.plays_at(game.id, game.round),
         "requests": store::pending_requests(&state.db, game.id)?,
         "chat": store::chat(&state.db, game.id, None, CHAT_PAGE)?,
         "watch_url": store::watch_token(&state.db, game.id)?.map(|token| watch_url(state, &token)), "watching": state.hub.watching(game.id),
@@ -589,7 +589,7 @@ async fn wait_for_events(state: &AppState, game_id: i64, after: i64) -> ApiResul
 
 /// What spectators are sent, out of everything that happens in a game. Anything
 /// new stays out until it's added here.
-const SPECTATOR_EVENTS: &[&str] = &["game_started", "member_joined", "action", "round_started", "round_played", "round_failed", "paused", "game_over"];
+const SPECTATOR_EVENTS: &[&str] = &["game_started", "member_joined", "action", "round_started", "round_played", "round_failed", "paused", "game_over", "round_timer"];
 /// Spectators' event streams open on one game at once.
 const MAX_SPECTATORS: usize = 50;
 
@@ -637,7 +637,7 @@ pub async fn watch_game(State(state): State<AppState>, Path(token): Path<String>
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": false, "spectator": true, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": last_seq,
-        "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id),
+        "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id), "plays_at": state.tables.plays_at(game.id, game.round),
         "watching": state.hub.watching(game.id),
     })))
 }

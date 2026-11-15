@@ -1,12 +1,13 @@
 <script lang="ts">
-  // The header's sound button: music on or off and how loud, and effects on or off,
-  // remembered in this browser. It also says what's playing, and who made it.
+  // The header's sound button: music and ambience on or off and how loud, effects
+  // on or off, and reading the story aloud, remembered in this browser. It also says
+  // what's playing, and who made it.
   import { sound, track } from "../lib/sound.svelte";
 
   let open = $state(false);
   let host: HTMLElement | undefined = $state();
-  const now = $derived(track(sound.tone));
-  const silent = $derived(!sound.music && !sound.effects);
+  const now = $derived(track(sound.tone, sound.fight));
+  const silent = $derived(!sound.music && !sound.effects && !sound.ambience && !sound.voice);
 
   // A click elsewhere or Escape closes it.
   $effect(() => {
@@ -52,9 +53,29 @@
         </p>
       {/if}
       <label class="row">
+        <input type="checkbox" checked={sound.ambience} onchange={(event) => sound.set({ ambience: event.currentTarget.checked })} />
+        Ambience
+      </label>
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        aria-label="Ambience volume"
+        disabled={!sound.ambience}
+        value={sound.ambienceVolume}
+        oninput={(event) => sound.set({ ambienceVolume: Number(event.currentTarget.value) })}
+      />
+      <label class="row">
         <input type="checkbox" checked={sound.effects} onchange={(event) => sound.set({ effects: event.currentTarget.checked })} />
         Sound effects
       </label>
+      {#if sound.canSpeak}
+        <label class="row">
+          <input type="checkbox" checked={sound.voice} onchange={(event) => sound.set({ voice: event.currentTarget.checked })} />
+          Read the story aloud
+        </label>
+      {/if}
     </div>
   {/if}
 </div>

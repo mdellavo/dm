@@ -229,8 +229,13 @@ export class LiveGame {
         this.thinking = null;
         this.draft = null;
         this.playing = [];
+        if (game) game.plays_at = null;
         break;
       }
+      case "round_timer":
+        // A countdown for the round being waited for.
+        if (game && event.payload.round === game.round) game.plays_at = event.payload.plays_at;
+        break;
       case "round_failed":
       case "paused":
         // A failed round's actions go back to waiting, and come with the refetch.

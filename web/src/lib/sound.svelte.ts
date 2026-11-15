@@ -1,6 +1,8 @@
-// Background music that matches the game's tone, and sound effects for what happens
-// in it, played through the Web Audio API: loops without a gap, fades between
-// tracks, and one volume for each. The files and their credits are in
+// Background music that matches the game's tone (and battle music in a fight),
+// ambience for where the party is, and sound effects for what happens in it, played
+// through the Web Audio API: loops without a gap, fades between tracks, and a volume
+// for each. Map sounds come from where they happen, left or right. The narration can
+// be read aloud by the browser's own voice. The files and their credits are in
 // `public/audio` (see its README).
 //
 // Browsers only let a page make sound after someone has clicked or typed on it, so
@@ -19,31 +21,63 @@ const MUSIC: Record<string, { file: string; title: string; by: string }> = {
   survival: { file: "dungeon-ambience", title: "Dungeon Ambience", by: "JaggedStone" },
 };
 
-export type Effect = "dice" | "page" | "hurt" | "heal" | "coins" | "item" | "door" | "foe" | "chat" | "level-up" | "victory" | "defeat";
+/// Played in any tone while the party is in a fight.
+const BATTLE = { file: "battle", title: "Battle Theme A", by: "cynicmusic" };
 
-/// Some effects have a few takes, picked at random so repeats don't grate.
-const TAKES: Partial<Record<Effect, number>> = { dice: 3 };
+export type Effect = "dice" | "page" | "hurt" | "heal" | "coins" | "item" | "door" | "chat" | "level-up" | "victory" | "defeat" | "crit" | "fumble";
+
+/// Some sounds have a few takes, picked at random so repeats don't grate.
+const TAKES: Record<string, number> = { dice: 3, melee: 3, step: 5, wood: 3, wet: 3 };
 /// How loud each effect is next to the others.
 const LOUDNESS: Partial<Record<Effect, number>> = { chat: 0.5, page: 0.7, dice: 0.8 };
 
+/// The ambience loops, and how loud each is at full.
+export type Bed = "woods" | "river" | "wind" | "rain" | "storm" | "fire" | "city" | "hum" | "cave" | "snow" | "stream";
+/// Short loops with no fade of their own: a hair is cut from each end, so they
+/// loop without a click.
+const TRIMMED = new Set<Bed>(["hum", "cave", "stream", "snow"]);
+
 const FADE_S = 1.5;
+const BED_FADE_S = 2.5;
 const KEY = "dm.sound";
 
 interface Choices {
   music: boolean;
   effects: boolean;
+  ambience: boolean;
+  /// Reading each round's narration aloud.
+  voice: boolean;
   /// Music volume, 0 to 1. Effects play at a fixed level.
   volume: number;
+  ambienceVolume: number;
 }
 
-export function track(tone: string | null | undefined) {
+/// Where a sound comes from and how: `pan` from -1 (left) to 1 (right), `gain` next
+/// to its usual loudness, after `delay` ms.
+export interface Cue {
+  delay?: number;
+  pan?: number;
+  gain?: number;
+  /// Played a little faster or slower, so repeats differ.
+  rate?: number;
+}
+
+export function track(tone: string | null | undefined, fight = false) {
+  if (fight) return BATTLE;
   return MUSIC[tone ?? ""] ?? MUSIC.adventure!;
 }
 
 class Sound {
   music = $state(true);
   effects = $state(true);
+  ambience = $state(true);
+  voice = $state(false);
   volume = $state(0.4);
+  ambienceVolume = $state(0.5);
+  /// Whether the party is in a fight, which brings on the battle music.
+  fight = $state(false);
+  /// Whether this browser can read aloud.
+  readonly canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
   /// Whether the browser has let the page make sound yet.
   unlocked = $state(false);
   /// The tone whose music is wanted, or null for none.
@@ -52,6 +86,10 @@ class Sound {
   #context: AudioContext | null = null;
   #musicGain: GainNode | null = null;
   #effectsGain: GainNode | null = null;
+  #bedsGain: GainNode | null = null;
+  /// The ambience wanted, and how loud each bed of it is.
+  #wanted = new Map<Bed, number>();
+  #beds = new Map<Bed, { source: AudioBufferSourceNode; gain: GainNode } | "loading">();
   #buffers = new Map<string, Promise<AudioBuffer | null>>();
   #playing: { file: string; source: AudioBufferSourceNode; gain: GainNode } | null = null;
 
@@ -61,6 +99,9 @@ class Sound {
       if (saved) {
         this.music = saved.music ?? this.music;
         this.effects = saved.effects ?? this.effects;
+        this.ambience = saved.ambience ?? this.ambience;
+        this.voice = saved.voice ?? this.voice;
+        this.ambienceVolume = typeof saved.ambienceVolume === "number" ? Math.min(1, Math.max(0, saved.ambienceVolume)) : this.ambienceVolume;
         this.volume = typeof saved.volume === "number" ? Math.min(1, Math.max(0, saved.volume)) : this.volume;
       }
     } catch {}
@@ -86,12 +127,55 @@ class Sound {
   set(choices: Partial<Choices>) {
     if (choices.music !== undefined) this.music = choices.music;
     if (choices.effects !== undefined) this.effects = choices.effects;
+    if (choices.ambience !== undefined) this.ambience = choices.ambience;
+    if (choices.voice !== undefined) this.voice = choices.voice;
     if (choices.volume !== undefined) this.volume = choices.volume;
+    if (choices.ambienceVolume !== undefined) this.ambienceVolume = choices.ambienceVolume;
+    if (!this.voice && this.canSpeak) speechSynthesis.cancel();
     try {
-      localStorage.setItem(KEY, JSON.stringify({ music: this.music, effects: this.effects, volume: this.volume }));
+      const saved: Choices = { music: this.music, effects: this.effects, ambience: this.ambience, voice: this.voice, volume: this.volume, ambienceVolume: this.ambienceVolume };
+      localStorage.setItem(KEY, JSON.stringify(saved));
     } catch {}
     this.#applyVolume();
     this.#score();
+    this.#layBeds();
+  }
+
+  /// Battle music from now on, or the tone's again.
+  fighting(fight: boolean) {
+    if (fight === this.fight) return;
+    this.fight = fight;
+    this.#score();
+  }
+
+  /// The ambience to play from now on: each bed and how loud, 0 to 1. Beds fade in
+  /// and out as they come and go.
+  setAmbience(beds: Partial<Record<Bed, number>>) {
+    this.#wanted = new Map(Object.entries(beds).filter(([, level]) => (level ?? 0) > 0.01) as [Bed, number][]);
+    this.#layBeds();
+  }
+
+  /// Reads words aloud, if reading aloud is on, stopping whatever was being read.
+  /// The music dips while it speaks.
+  speak(text: string) {
+    if (!this.voice || !this.canSpeak || !this.unlocked) return;
+    const words = text
+      .replace(/\*\*|__|[*_`#>]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!words) return;
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(words);
+    utterance.rate = 1;
+    utterance.onstart = () => this.#duck(true);
+    utterance.onend = utterance.onerror = () => this.#duck(false);
+    speechSynthesis.speak(utterance);
+  }
+
+  /// Stops reading aloud.
+  hush() {
+    if (this.canSpeak) speechSynthesis.cancel();
+    this.#duck(false);
   }
 
   /// Plays the music for a tone from now on, or none with null.
@@ -101,18 +185,31 @@ class Sound {
   }
 
   /// Plays an effect, after `delay` ms. Nothing happens before the page may make sound.
-  async effect(effect: Effect, delay = 0) {
+  effect(effect: Effect, delay = 0) {
+    return this.cue(effect, { delay, gain: LOUDNESS[effect] ?? 1 });
+  }
+
+  /// Plays one of the files in `sfx` by name (a take at random, for those with a
+  /// few), as `cue` says. Nothing happens before the page may make sound.
+  async cue(name: string, cue: Cue = {}) {
     if (!this.effects || !this.#context || !this.#effectsGain || this.#context.state !== "running") return;
-    const takes = TAKES[effect];
-    const file = `sfx/${takes ? `${effect}-${1 + Math.floor(Math.random() * takes)}` : effect}`;
-    const buffer = await this.#load(file);
-    if (!buffer || !this.#context || !this.#effectsGain) return;
-    const source = this.#context.createBufferSource();
+    const takes = TAKES[name];
+    const buffer = await this.#load(`sfx/${takes ? `${name}-${1 + Math.floor(Math.random() * takes)}` : name}`);
+    const context = this.#context;
+    if (!buffer || !context || !this.#effectsGain) return;
+    const source = context.createBufferSource();
     source.buffer = buffer;
-    const gain = this.#context.createGain();
-    gain.gain.value = LOUDNESS[effect] ?? 1;
-    source.connect(gain).connect(this.#effectsGain);
-    source.start(this.#context.currentTime + delay / 1000);
+    source.playbackRate.value = cue.rate ?? 1;
+    const gain = context.createGain();
+    gain.gain.value = cue.gain ?? 1;
+    let out: AudioNode = source.connect(gain);
+    if (cue.pan && context.createStereoPanner) {
+      const panner = context.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, cue.pan));
+      out = out.connect(panner);
+    }
+    out.connect(this.#effectsGain);
+    source.start(context.currentTime + Math.max(0, cue.delay ?? 0) / 1000);
   }
 
   #start() {
@@ -125,6 +222,8 @@ class Sound {
       this.#effectsGain = this.#context.createGain();
       this.#effectsGain.gain.value = 0.7;
       this.#effectsGain.connect(this.#context.destination);
+      this.#bedsGain = this.#context.createGain();
+      this.#bedsGain.connect(this.#context.destination);
       this.#applyVolume();
     }
     if (document.hidden) return;
@@ -132,6 +231,7 @@ class Sound {
       () => {
         this.unlocked = true;
         this.#score();
+        this.#layBeds();
       },
       () => {},
     );
@@ -140,20 +240,70 @@ class Sound {
   #applyVolume() {
     if (!this.#context || !this.#musicGain) return;
     // Loudness is heard on a curve, so the slider's middle sounds like the middle.
-    this.#musicGain.gain.setTargetAtTime(this.volume * this.volume, this.#context.currentTime, 0.05);
+    this.#musicGain.gain.setTargetAtTime(this.volume * this.volume * (this.#ducked ? 0.35 : 1), this.#context.currentTime, this.#ducked ? 0.3 : 0.05);
+    this.#bedsGain?.gain.setTargetAtTime(this.ambienceVolume * this.ambienceVolume * 0.8 * (this.#ducked ? 0.5 : 1), this.#context.currentTime, 0.1);
+  }
+
+  #ducked = false;
+  #duck(on: boolean) {
+    this.#ducked = on;
+    this.#applyVolume();
+  }
+
+  /// Starts, changes and stops the ambience to match what's wanted.
+  #layBeds() {
+    const context = this.#context;
+    if (!context || !this.#bedsGain || !this.unlocked) return;
+    const wanted = this.ambience ? this.#wanted : new Map<Bed, number>();
+    for (const [bed, playing] of this.#beds) {
+      if (wanted.has(bed) || playing === "loading") continue;
+      this.#beds.delete(bed);
+      playing.gain.gain.cancelScheduledValues(context.currentTime);
+      playing.gain.gain.setValueAtTime(playing.gain.gain.value, context.currentTime);
+      playing.gain.gain.linearRampToValueAtTime(0, context.currentTime + BED_FADE_S);
+      playing.source.stop(context.currentTime + BED_FADE_S + 0.05);
+    }
+    for (const [bed, level] of wanted) {
+      const playing = this.#beds.get(bed);
+      if (playing === "loading") continue;
+      if (playing) {
+        playing.gain.gain.setTargetAtTime(level, context.currentTime, BED_FADE_S / 3);
+        continue;
+      }
+      this.#beds.set(bed, "loading");
+      this.#load(`ambience/${bed}`).then((buffer) => {
+        this.#beds.delete(bed);
+        const now = this.ambience ? this.#wanted.get(bed) : undefined;
+        if (!buffer || now === undefined || !this.#bedsGain) return;
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        if (TRIMMED.has(bed) && buffer.duration > 0.5) {
+          source.loopStart = 0.05;
+          source.loopEnd = buffer.duration - 0.05;
+        }
+        const gain = context.createGain();
+        gain.gain.setValueAtTime(0, context.currentTime);
+        gain.gain.linearRampToValueAtTime(now, context.currentTime + BED_FADE_S);
+        source.connect(gain).connect(this.#bedsGain);
+        // Each starts somewhere in its loop, so two of a kind never line up.
+        source.start(0, TRIMMED.has(bed) ? 0.05 : Math.random() * buffer.duration * 0.8);
+        this.#beds.set(bed, { source, gain });
+      });
+    }
   }
 
   /// Starts, changes or stops the music to match what's wanted.
   async #score() {
     const context = this.#context;
     if (!context || !this.#musicGain || !this.unlocked) return;
-    const wanted = this.music && this.tone !== null ? track(this.tone).file : null;
+    const wanted = this.music && this.tone !== null ? track(this.tone, this.fight).file : null;
     if (this.#playing?.file === wanted) return;
     this.#fadeOut();
     if (!wanted) return;
     const buffer = await this.#load(`music/${wanted}`);
     // Something else may have been asked for while it loaded.
-    const still = this.music && this.tone !== null ? track(this.tone).file : null;
+    const still = this.music && this.tone !== null ? track(this.tone, this.fight).file : null;
     if (!buffer || still !== wanted || this.#playing?.file === wanted || !this.#musicGain) return;
     const source = context.createBufferSource();
     source.buffer = buffer;

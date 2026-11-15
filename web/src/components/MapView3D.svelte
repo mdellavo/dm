@@ -3,18 +3,23 @@
   // or two fingers to move it, pinch or Ctrl-scroll to zoom, or use the buttons.
   // Hovering (or tapping, on a touch screen) says what's on a square, creatures wear
   // their key's letter, and what a round did floats up from where it happened.
+  // What's said aloud shows over the speaker's head, the hurt show how hurt they
+  // are, and sounds come from where they happen, left or right. Picking a square
+  // offers things to do there, which only fill the action box.
   // It's loaded on its own, so three.js isn't in the main bundle.
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
   import { happenings, type Happening } from "../lib/map/happenings";
   import { shotTimes } from "../lib/map/projectiles";
-  import { Map3D } from "../lib/map/renderer3d";
+  import { Map3D, type Project } from "../lib/map/renderer3d";
+  import { sound } from "../lib/sound.svelte";
   import type { Tileset } from "../lib/tileset";
-  import type { Effect, Entity, GameState } from "../lib/types";
+  import type { Effect, Entity, GameState, Speech } from "../lib/types";
 
   // `onfail` is told when this browser can't draw in 3D (no WebGL), to show the
   // map another way. `effects` are the latest round's missiles and spells, drawn
-  // flying when a new `round` arrives.
+  // flying when a new `round` arrives, and `speech` what was said in it. `onact`
+  // (for players) takes an action picked on the map, to fill the action box.
   let {
     state: world,
     me,
@@ -22,8 +27,20 @@
     tone = null,
     round = 0,
     effects = [],
+    speech = [],
+    onact = null,
     onfail,
-  }: { state: GameState; me: string; tiles: Tileset; tone?: string | null; round?: number; effects?: Effect[]; onfail: () => void } = $props();
+  }: {
+    state: GameState;
+    me: string;
+    tiles: Tileset;
+    tone?: string | null;
+    round?: number;
+    effects?: Effect[];
+    speech?: Speech[];
+    onact?: ((text: string) => void) | null;
+    onfail: () => void;
+  } = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
   let box: HTMLElement | undefined = $state();
@@ -43,6 +60,7 @@
       return;
     }
     map.onFrame = place;
+    map.onSound = heard;
     map.update(world, me, tone);
     const resize = new ResizeObserver(() => map?.redraw());
     resize.observe(canvas);
@@ -77,7 +95,50 @@
     if (next === fired) return;
     fired = next;
     map?.fire(untrack(() => effects));
+    say(untrack(() => speech));
   });
+
+  /// The last frame's projection, to tell where a sound comes from.
+  let lastProject: Project | null = null;
+  /// A sound from a square: panned by where it is across the map, and quieter off
+  /// the screen.
+  function heard(name: string, at: { x: number; y: number }, cue: { delay?: number; gain?: number }) {
+    const width = box?.clientWidth ?? 0;
+    const spot = lastProject?.(at.x + 0.5, at.y + 0.5, 0.5);
+    const across = spot && width ? (spot.left / width) * 2 - 1 : 0;
+    const off = !spot?.shown || Math.abs(across) > 1.1;
+    sound.cue(name, { delay: cue.delay, gain: (cue.gain ?? 1) * (off ? 0.5 : 1), pan: Math.max(-1, Math.min(1, across)) * 0.75, rate: 0.94 + Math.random() * 0.12 });
+  }
+
+  // Words said aloud, over the speaker's head one after another, for a while.
+  const SAY_MS = 5200;
+  const SAY_GAP_MS = 1400;
+  let bubbles = $state<{ key: number; id: string; line: string }[]>([]);
+  let said = 0;
+  function say(lines: Speech[]) {
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    lines.forEach((line, index) => {
+      const bubble = { key: ++said, id: line.id, line: line.line };
+      setTimeout(() => {
+        // One at a time over each head.
+        bubbles = [...bubbles.filter((other) => other.id !== line.id), bubble];
+        setTimeout(() => (bubbles = bubbles.filter((other) => other.key !== bubble.key)), SAY_MS);
+      }, reduced ? 0 : 900 + index * SAY_GAP_MS);
+    });
+  }
+
+  // A hard blow shakes the map for a moment, once it lands.
+  let shaking = $state(false);
+  function shake(after: number) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    setTimeout(() => {
+      shaking = false;
+      requestAnimationFrame(() => {
+        shaking = true;
+        setTimeout(() => (shaking = false), 420);
+      });
+    }, after);
+  }
 
   // Words floating up from the squares where things happened, for a moment: for
   // something a shot hit, once it lands.
@@ -90,8 +151,20 @@
     const now = world;
     const before = untrack(() => previous);
     previous = now;
-    const added = happenings(before, now).flatMap((happening) => {
-      const text = happening.kind === "hurt" ? `−${happening.amount}` : happening.kind === "healed" ? `+${happening.amount}` : happening.kind === "levelled" ? `Level ${happening.level}!` : happening.kind === "condition" ? happening.condition : null;
+    const found = happenings(before, now);
+    const added = found.flatMap((happening) => {
+      const text =
+        happening.kind === "hurt"
+          ? `−${happening.amount}`
+          : happening.kind === "healed"
+            ? `+${happening.amount}`
+            : happening.kind === "levelled"
+              ? `Level ${happening.level}!`
+              : happening.kind === "condition"
+                ? happening.condition
+                : happening.kind === "gold"
+                  ? `+${happening.amount} gold`
+                  : null;
       return text ? [{ key: ++floated, x: happening.entity.x, y: happening.entity.y, lift: 0, text, kind: happening.kind }] : [];
     });
     if (!added.length) return;
@@ -100,8 +173,11 @@
     const shots = untrack(() => (round !== floatedRound ? effects : []));
     floatedRound = untrack(() => round);
     const times = shotTimes(shots, (id) => now.entities.find((entity) => entity.id === id) ?? null);
-    const landing = (float: (typeof stacked)[number]) =>
+    const landing = (float: { x: number; y: number }) =>
       Math.max(0, ...shots.flatMap((shot, i) => (!shot.missed && now.entities.some((entity) => entity.id === shot.to && entity.x === float.x && entity.y === float.y) ? [times[i]!.impact] : [])));
+    // A big hit on anyone, or any hit on you, or someone falling.
+    const hard = found.filter((happening) => (happening.kind === "hurt" && (happening.amount >= 6 || happening.entity.id === me)) || (happening.kind === "fell" && happening.entity.kind === "player"));
+    if (hard.length) shake(Math.max(...hard.map((happening) => landing({ x: happening.entity.x, y: happening.entity.y }))));
     for (const float of stacked) {
       const show = () => {
         floats = [...floats, float];
@@ -117,19 +193,56 @@
   /// Badges for creatures with a picture, so they match the key. Tokens carry their
   /// letter in their own picture.
   const badges = $derived(world.entities.filter((entity) => (entity.kind === "monster" || entity.kind === "npc") && tiles.lookOf(world, entity)));
+  /// Over each head: how hurt a creature is, once it's hurt, and any conditions.
+  const heads = $derived(
+    world.entities
+      .filter((entity) => entity.kind !== "item" && entity.kind !== "feature")
+      .map((entity) => ({
+        entity,
+        health: entity.kind !== "player" && entity.hp !== undefined && entity.max_hp && entity.hp > 0 && entity.hp < entity.max_hp ? entity.hp / entity.max_hp : null,
+        marks: (entity.sheet?.conditions ?? []).map(conditionMark).filter((mark, index, all) => mark && all.indexOf(mark) === index).slice(0, 3),
+      }))
+      .filter((head) => head.health !== null || head.marks.length),
+  );
+
+  /// A small sign for a condition, or nothing for one without.
+  function conditionMark(condition: string): string {
+    const words = condition.toLowerCase();
+    const MARKS: [RegExp, string][] = [
+      [/poison|sick|diseas/, "☠"],
+      [/prone|knocked down/, "⤓"],
+      [/fright|fear|terrif/, "!"],
+      [/hidden|invisib|stealth/, "◌"],
+      [/stun|daze|paraly/, "✶"],
+      [/asleep|sleep|unconscious/, "z"],
+      [/charm/, "♥"],
+      [/burn|fire/, "🔥"],
+      [/frozen|chill|slow/, "❄"],
+      [/restrain|grappl|bound|entangl/, "⛓"],
+      [/bless|inspir|haste|shield|protect/, "✦"],
+      [/bleed/, "🩸"],
+      [/blind/, "◐"],
+    ];
+    return MARKS.find(([pattern]) => pattern.test(words))?.[1] ?? "•";
+  }
 
   // New HTML over the map needs a frame to be placed.
   $effect(() => {
     void badges.length;
     void floats.length;
+    void bubbles.length;
+    void heads.length;
     map?.redraw();
   });
 
   /// Puts the HTML over the map where its things are on the screen, after each frame.
-  function place(project: Parameters<NonNullable<Map3D["onFrame"]>>[0], positionOf: Parameters<NonNullable<Map3D["onFrame"]>>[1]) {
+  function place(project: Project, positionOf: Parameters<NonNullable<Map3D["onFrame"]>>[1]) {
+    lastProject = project;
     for (const element of layer?.querySelectorAll<HTMLElement>("[data-entity]") ?? []) {
       const at = positionOf(element.dataset.entity!);
-      const spot = at && project(at.x + 0.24, at.y, at.base + at.height * 0.1);
+      // Badges sit at the feet; what's over a head, over it.
+      const over = element.dataset.over === "1";
+      const spot = at && (over ? project(at.x, at.y, at.base + at.height + 0.12) : project(at.x + 0.24, at.y, at.base + at.height * 0.1));
       element.hidden = !spot?.shown;
       if (spot) element.style.translate = `${spot.left}px ${spot.top}px`;
     }
@@ -145,7 +258,8 @@
   /// What's on a square, and its ground.
   function at(spot: { x: number; y: number }) {
     const here = world.entities.filter((entity) => entity.x === spot.x && entity.y === spot.y);
-    return { here, ground: tile(world.rows[spot.y]?.[spot.x] ?? " ").name };
+    const char = world.rows[spot.y]?.[spot.x] ?? " ";
+    return { here, ground: tile(char).name, walkable: !"# ^T~W".includes(char) };
   }
   const hovered = $derived(hover ? at(hover) : null);
   const pickedHere = $derived(picked ? at(picked) : null);
@@ -174,6 +288,7 @@
     else if (arrow && !event.shiftKey) map.pan(...arrow);
     else if (event.key === "+" || event.key === "=") map.zoomBy(1.4);
     else if (event.key === "-" || event.key === "_") map.zoomBy(1 / 1.4);
+    else if (event.key === "Escape" && picked) picked = null;
     else return;
     event.preventDefault();
   }
@@ -181,7 +296,7 @@
   function pointerDown(event: PointerEvent) {
     // Clicking the map gives it the keys, without scrolling the page to it.
     box?.focus({ preventScroll: true });
-    if ((event.target as HTMLElement).closest(".controls")) return;
+    if ((event.target as HTMLElement).closest(".controls, .inspect")) return;
     down = { x: event.clientX, y: event.clientY, id: event.pointerId };
     travel = 0;
     hover = null;
@@ -200,17 +315,35 @@
     const tapped = down && down.id === event.pointerId && travel <= TAP_SLOP;
     down = null;
     if (!tapped) return;
-    if (event.pointerType === "mouse") {
-      hover = squareAt(event);
-      return;
-    }
     const spot = squareAt(event);
+    // A click shows what's on the square (and what to do there) until another.
+    if (event.pointerType === "mouse") hover = spot;
     picked = spot && !(picked && picked.x === spot.x && picked.y === spot.y) ? { x: spot.x, y: spot.y } : null;
   }
 
   $effect(() => {
     map?.pick(picked);
   });
+
+  /// What a player might do with something on the map, said as they'd say it.
+  function actionsFor(entity: Entity): string[] {
+    if (entity.id === me) return [];
+    const name = entity.kind === "player" ? entity.name : `the ${entity.name}`;
+    if (entity.kind === "monster") return entity.hp === 0 ? [`Search ${name}`] : [`Attack ${name}`, `Sneak past ${name}`];
+    if (entity.kind === "npc") return [`Talk to ${name}`, `Ask ${name} about the quest`];
+    if (entity.kind === "player") return entity.hp === 0 ? [`Help ${name} up`] : [`Go to ${name}`];
+    if (entity.kind === "item") return [`Pick up ${name}`];
+    return [`Examine ${name}`];
+  }
+  const pickedActions = $derived(
+    picked && pickedHere && onact
+      ? [...pickedHere.here.flatMap(actionsFor).slice(0, 4), ...(pickedHere.here.length || !pickedHere.walkable ? [] : [`Go to the ${pickedHere.ground.split(/:|,| or /)[0]}`])]
+      : [],
+  );
+  function act(text: string) {
+    onact?.(text);
+    picked = null;
+  }
 
   function describe(entity: Entity): string {
     const hp = entity.hp === undefined ? "" : entity.hp === 0 ? " · fallen" : ` · ${entity.hp}/${entity.max_hp ?? entity.hp} hp`;
@@ -223,6 +356,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="map"
+  class:shaking
   bind:this={box}
   style:background={tiles.background}
   role="application"
@@ -239,6 +373,15 @@
   <div class="layer" bind:this={layer}>
     {#each badges as entity (entity.id)}
       <span class="badge" data-entity={entity.id} style:background={colour(world, entity)} hidden>{marks.get(entity.id)}</span>
+    {/each}
+    {#each heads as head (head.entity.id)}
+      <span class="head" data-entity={head.entity.id} data-over="1" hidden>
+        {#if head.marks.length}<span class="marks" title={(head.entity.sheet?.conditions ?? []).join(", ")}>{head.marks.join("")}</span>{/if}
+        {#if head.health !== null}<span class="health" class:low={head.health <= 0.34}><span style:width="{Math.round(head.health * 100)}%"></span></span>{/if}
+      </span>
+    {/each}
+    {#each bubbles as bubble (bubble.key)}
+      <span class="bubble" data-entity={bubble.id} data-over="1" style:--say="{SAY_MS}ms" hidden>{bubble.line}</span>
     {/each}
     {#each floats as float (float.key)}
       <span class="float {float.kind}" aria-hidden="true" data-x={float.x} data-y={float.y} data-lift={float.lift} style:--float="{FLOAT_MS}ms" hidden>{float.text}</span>
@@ -260,18 +403,27 @@
     <button aria-label="Turn right" title="Turn right" onclick={() => map?.quarter(1)}>⟳</button>
     <button aria-label="Show the whole map" title="Show the whole map" onclick={() => map?.reset()}>⤢</button>
   </div>
+  {#if pickedHere}
+    <div class="inspect" aria-live="polite">
+      <button class="close" aria-label="Close" onclick={() => (picked = null)}>✕</button>
+      {#each pickedHere.here as entity (entity.id)}
+        <div>
+          <span class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</span>
+          {#if entity.description}<p class="about">{entity.description}</p>{/if}
+        </div>
+      {/each}
+      <span class="ground">{pickedHere.ground}</span>
+      {#if pickedActions.length}
+        <div class="acts">
+          {#each pickedActions as text (text)}
+            <button onclick={() => act(text)}>{text}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
 </div>
-{#if pickedHere}
-  <div class="inspect" aria-live="polite">
-    {#each pickedHere.here as entity (entity.id)}
-      <div>
-        <span class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</span>
-        {#if entity.description}<p class="about">{entity.description}</p>{/if}
-      </div>
-    {/each}
-    <span class="ground">{pickedHere.ground}</span>
-  </div>
-{:else}
+{#if !pickedHere}
   <p class="hint">Tap the map to see what's there. Drag to turn it, pinch to zoom, and use two fingers to move it.</p>
 {/if}
 
@@ -325,6 +477,7 @@
   .float.healed { color: #7cf08a; }
   .float.levelled { color: #ffd65c; font-size: clamp(11px, 2.8cqi, 20px); }
   .float.condition { color: #d9c2ff; font-weight: 700; font-size: clamp(9px, 1.9cqi, 14px); }
+  .float.gold { color: #ffd65c; font-size: clamp(10px, 2.1cqi, 16px); }
   @keyframes float {
     0% { opacity: 0; transform: translate(-50%, 10%) scale(0.7); }
     12% { opacity: 1; transform: translate(-50%, -30%) scale(1.15); }
@@ -364,7 +517,75 @@
   .tip.left { transform: translate(calc(-100% - 12px), 12px); }
   .tip .you { color: var(--accent); }
   .tip .ground { color: var(--muted); font-size: 0.75rem; }
-  .inspect { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; font-size: 0.85rem; }
+  .inspect {
+    position: absolute;
+    /* Clear of the full-screen button in the corner. */
+    left: 48px;
+    bottom: 8px;
+    z-index: 3;
+    max-width: min(22rem, calc(100% - 56px));
+    max-height: 60%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.55rem 2rem 0.6rem 0.7rem;
+    font-size: 0.85rem;
+    background: rgb(20 20 24 / 0.92);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: auto;
+  }
+  .inspect .close { position: absolute; top: 4px; right: 4px; min-height: 0; width: 24px; height: 24px; padding: 0; font-size: 0.75rem; line-height: 1; background: none; border: 0; color: var(--muted); }
+  .acts { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.2rem; }
+  .acts button { min-height: 0; padding: 0.25rem 0.55rem; font-size: 0.8rem; border-radius: 99px; }
+  @media (pointer: coarse) { .acts button { padding: 0.45rem 0.7rem; font-size: 0.85rem; } }
+  .head {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate(-50%, -100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .marks { font: 700 clamp(9px, 1.7cqi, 13px) / 1 var(--sans); color: #e8dcff; text-shadow: 0 0 3px #000, 0 1px 0 #000; letter-spacing: 0.08em; }
+  .health { display: block; width: clamp(22px, 4cqi, 36px); height: 4px; border-radius: 2px; background: rgb(0 0 0 / 0.7); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6); overflow: hidden; }
+  .health > span { display: block; height: 100%; background: var(--good); transition: width 0.6s ease-out; }
+  .health.low > span { background: var(--bad); }
+  .bubble {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate(-50%, calc(-100% - 14px));
+    max-width: 14rem;
+    width: max-content;
+    padding: 0.3rem 0.55rem;
+    border-radius: 10px;
+    background: #f4efe6;
+    color: #1b1a18;
+    font: italic 500 clamp(11px, 1.8cqi, 14px) / 1.3 var(--serif);
+    box-shadow: 0 3px 12px rgb(0 0 0 / 0.45);
+    animation: say var(--say) ease-out forwards;
+    z-index: 1;
+  }
+  .bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; translate: -50% 0; border: 6px solid transparent; border-bottom: 0; border-top-color: #f4efe6; }
+  @keyframes say {
+    0% { opacity: 0; scale: 0.85; }
+    6% { opacity: 1; scale: 1; }
+    88% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  .map.shaking canvas { animation: shake 0.4s ease-out; }
+  @keyframes shake {
+    0%, 100% { translate: 0 0; }
+    15% { translate: -5px 2px; }
+    30% { translate: 4px -3px; }
+    45% { translate: -3px 1px; }
+    60% { translate: 2px 2px; }
+    80% { translate: -1px -1px; }
+  }
   .inspect .about { margin: 0.1rem 0 0; color: var(--muted); line-height: 1.4; }
   .inspect .you { color: var(--accent); }
   .inspect .ground { color: var(--muted); }
@@ -372,5 +593,6 @@
   @media (pointer: coarse) { .hint { display: block; } }
   @media (prefers-reduced-motion: reduce) {
     .float { animation: none; transform: translate(-50%, -60%); }
+    .bubble { animation: none; }
   }
 </style>

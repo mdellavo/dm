@@ -71,6 +71,8 @@ interface Shown {
   /// A flash, from `at` (which a shot landing can put off), and for a hurt, a
   /// flinch once it comes.
   hit: { at: number; colour: THREE.Color; hurt: boolean; acted: boolean } | null;
+  /// A lunge toward someone struck in reach: out and back, from `start` to `end`.
+  lunge: { start: number; end: number; dx: number; dz: number } | null;
   seed: number;
   /// A picture (turned to face the camera each frame), or a model.
   object: THREE.Object3D;
@@ -162,6 +164,9 @@ export class Map3D {
   #glowing: { material: THREE.MeshBasicMaterial; base: THREE.Color }[] = [];
   #water = false;
   readonly #ghost = new THREE.MeshBasicMaterial({ color: 0xb8c4ff, transparent: true, opacity: 0.32, depthFunc: THREE.GreaterDepth, depthWrite: false });
+  /// Called for each sound something on the map makes: a file in `sfx` (a take at
+  /// random for those with several), from a square, after `delay` ms.
+  onSound: ((name: string, at: { x: number; y: number }, cue: { delay?: number; gain?: number }) => void) | null = null;
   /// Called after each frame, to place the HTML over the map.
   onFrame: ((project: Project, positionOf: (id: string) => { x: number; y: number; height: number; base: number } | null) => void) | null = null;
 
@@ -230,6 +235,7 @@ export class Map3D {
     }
     if (newArea) this.reset(false);
     const hits = before && !this.#still ? happenings(before, state) : [];
+    if (before && !newArea) this.#sounds(before, state);
     this.#place(state, now, newArea || before === null);
     for (const happening of hits) {
       const shown = this.#shown.get(happening.entity.id);
@@ -237,6 +243,7 @@ export class Map3D {
         const hurt = happening.kind === "hurt";
         shown.hit = { at: now, colour: new THREE.Color(hurt ? 0xff4a3a : 0x7cf08a), hurt, acted: false };
       }
+      if (shown && happening.kind === "levelled") this.#projectiles.beam(new THREE.Vector3(shown.to.x + 0.5, this.#baseAt(state, shown.to.x, shown.to.y), shown.to.y + 0.5), now + TWEEN_MS);
     }
     this.#dirty = true;
     this.#loop();
@@ -308,7 +315,19 @@ export class Map3D {
       } else if (to.hit && to.hit.at > now - 200) {
         to.hit.at = Math.max(to.hit.at, now + times[index]!.impact);
       }
-      return [{ effect, from: start, to: end, ...times[index]! }];
+      const time = times[index]!;
+      if (effect.kind === "melee") {
+        // A step toward them and back, landing as the blow does.
+        const dx = to.to.x - from.to.x;
+        const dz = to.to.y - from.to.y;
+        const length = Math.hypot(dx, dz) || 1;
+        from.lunge = { start: now + time.start, end: now + time.impact + 180, dx: dx / length, dz: dz / length };
+        this.onSound?.(effect.missed ? "miss" : "melee", to.to, { delay: time.impact, gain: 0.8 });
+      } else {
+        this.onSound?.(`shot-${effect.kind}`, from.to, { delay: time.start, gain: 0.7 });
+        this.onSound?.(effect.missed ? "miss" : `hit-${effect.kind === "thrown" ? "rock" : effect.kind}`, to.to, { delay: time.impact, gain: 0.8 });
+      }
+      return [{ effect, from: start, to: end, ...time }];
     });
     this.#projectiles.fire(shots, now);
     this.#dirty = true;
@@ -953,6 +972,37 @@ export class Map3D {
     this.#static.add(glow);
   }
 
+  /// What the map hears in a round: doors opening and closing, and footsteps of
+  /// those who moved, on the ground they walk on.
+  #sounds(before: GameState, state: GameState) {
+    if (!this.onSound) return;
+    let doors = 0;
+    for (let y = 0; y < state.height && doors < 2; y++) {
+      for (let x = 0; x < state.width && doors < 2; x++) {
+        const was = before.rows[y]?.[x];
+        const now = state.rows[y]?.[x];
+        if (was !== now && was !== " " && now !== " " && (was === "+" || now === "+")) {
+          this.onSound("creak", { x, y }, { delay: 150 + doors * 300, gain: 0.7 });
+          doors++;
+        }
+      }
+    }
+    const was = new Map(before.entities.map((entity) => [entity.id, entity]));
+    let walkers = 0;
+    for (const entity of state.entities) {
+      const old = was.get(entity.id);
+      if (!old || (old.x === entity.x && old.y === entity.y) || entity.kind === "item" || entity.kind === "feature" || entity.hp === 0) continue;
+      if (walkers++ >= 4) break;
+      const steps = Math.min(3, Math.max(1, Math.round(Math.hypot(entity.x - old.x, entity.y - old.y))));
+      for (let i = 0; i < steps + 1; i++) {
+        const t = (i + 0.5) / (steps + 1);
+        const x = Math.round(old.x + (entity.x - old.x) * t);
+        const y = Math.round(old.y + (entity.y - old.y) * t);
+        this.onSound(stepOn(state.rows[y]?.[x] ?? "."), { x, y }, { delay: walkers * 60 + (i * TWEEN_MS) / (steps + 1), gain: entity.id === this.#me ? 0.4 : 0.25 });
+      }
+    }
+  }
+
   // What's on the map.
 
   /// Places the things on the map, moving what moved and fading in what's new.
@@ -1012,7 +1062,7 @@ export class Map3D {
     const ghost = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: flat ? 0 : 0.32, depthTest: false, depthWrite: false, color: 0xb8c4ff }));
     ghost.renderOrder = 5;
     this.#things.add(ghost);
-    return { ...this.#marks(state, entity, living, size), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, seed: Math.random() * 10, object: mesh, materials: [material], billboard: !flat, acting: null, ghost, size: flat ? 0 : size, height: flat ? 0 : height, key };
+    return { ...this.#marks(state, entity, living, size), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, lunge: null, seed: Math.random() * 10, object: mesh, materials: [material], billboard: !flat, acting: null, ghost, size: flat ? 0 : size, height: flat ? 0 : height, key };
   }
 
   /// Something drawn as a model, animated if it has a skeleton.
@@ -1042,7 +1092,7 @@ export class Map3D {
         if (acting && event.action === actions.hit) acting.doing = null;
       });
     }
-    const shown: Shown = { ...this.#marks(state, entity, living, 0.6), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, seed: Math.random() * 10, object, materials, billboard: false, acting, ghost: null, size: 0.6, height: model.height, key };
+    const shown: Shown = { ...this.#marks(state, entity, living, 0.6), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, lunge: null, seed: Math.random() * 10, object, materials, billboard: false, acting, ghost: null, size: 0.6, height: model.height, key };
     object.rotation.y = living ? AZIMUTH : ((at.x * 3 + at.y) % 4) * (Math.PI / 2);
     return shown;
   }
@@ -1286,8 +1336,18 @@ export class Map3D {
       const isLiving = shown.entity.kind !== "item" && shown.entity.kind !== "feature";
       const down = shown.entity.hp === 0;
       const bob = this.#still || !isLiving || moving || down || !shown.billboard ? 0 : Math.max(0, Math.sin(seconds * 2.2 + shown.seed)) * 0.025;
-      const x = at.x + 0.5;
-      const z = at.y + 0.5;
+      let x = at.x + 0.5;
+      let z = at.y + 0.5;
+      if (shown.lunge) {
+        const t = (now - shown.lunge.start) / (shown.lunge.end - shown.lunge.start);
+        if (t >= 1) shown.lunge = null;
+        else if (t > 0) {
+          const reach = Math.sin(Math.PI * t) * 0.38;
+          x += shown.lunge.dx * reach;
+          z += shown.lunge.dz * reach;
+        }
+        busy = true;
+      }
       // On high ground, a step up.
       const base = this.#baseAt(this.#state!, Math.round(at.x), Math.round(at.y));
       shown.object.position.set(x, base + bob, z);
@@ -1340,13 +1400,16 @@ export class Map3D {
       else if (t < 1) flash = { colour: shown.hit.colour, amount: 0.8 * (1 - t) };
       else shown.hit = null;
     }
+    const { tint, faded } = conditionLook(shown.entity);
+    const shownAlpha = alpha * faded;
     for (const material of shown.materials) {
       (material.userData.fixed as { value: THREE.Vector3 }).value.set(x, z, 1);
-      material.opacity = alpha;
-      if (!shown.billboard) material.transparent = alpha < 1;
+      material.opacity = shownAlpha;
+      if (!shown.billboard) material.transparent = shownAlpha < 1;
       const base = material.userData.base as THREE.Color;
       material.color.copy(base);
       if (grey) material.color.multiply(new THREE.Color(0.55, 0.55, 0.6));
+      else if (tint) material.color.lerp(tint, 0.35);
       if (flash) material.color.lerp(flash.colour, flash.amount);
     }
     return flash !== null;
@@ -1497,6 +1560,31 @@ function blob(x: number, z: number, size: number, base = 0): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * 0.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial("rgba(0,0,0,0.5)"), transparent: true, depthWrite: false }));
   mesh.position.set(x, base + 0.012, z);
   return mesh;
+}
+
+/// How a character's conditions show on the map: a tint (green for poison, blue for
+/// frozen, and so on), and faded when hidden or invisible.
+const TINTS: [RegExp, THREE.Color][] = [
+  [/poison|sick|diseas/, new THREE.Color(0x6fdc4a)],
+  [/frozen|chill|slow/, new THREE.Color(0x8fd0ff)],
+  [/burn|fire|on fire/, new THREE.Color(0xff7a2a)],
+  [/charm|enthrall/, new THREE.Color(0xff8ad8)],
+  [/fright|fear|terrif/, new THREE.Color(0xb59aff)],
+  [/stun|daze|paraly|petrif|restrain|grappl|asleep|sleep|unconscious/, new THREE.Color(0xd8d8a0)],
+  [/bless|inspir|haste|shield|protect|rage/, new THREE.Color(0xffe08a)],
+];
+function conditionLook(entity: Entity): { tint: THREE.Color | null; faded: number } {
+  const conditions = (entity.sheet?.conditions ?? []).join(" ").toLowerCase();
+  if (!conditions) return { tint: null, faded: 1 };
+  const tint = TINTS.find(([pattern]) => pattern.test(conditions))?.[1] ?? null;
+  return { tint, faded: /hidden|invisib|stealth|sneak/.test(conditions) ? 0.45 : 1 };
+}
+
+/// The footstep for a kind of ground: on wood, splashing, or plain.
+function stepOn(char: string): string {
+  if (char === "w" || char === "r" || char === "b") return "wood";
+  if (char === "~" || char === "W" || char === "m" || char === "S" || char === "s") return "wet";
+  return "step";
 }
 
 /// Standing at (x, y, z), turned by `turn`, at `scale` times its size.

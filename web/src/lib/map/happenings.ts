@@ -12,6 +12,7 @@ export type Happening =
   | { kind: "levelled"; entity: Entity; level: number }
   | { kind: "condition"; entity: Entity; condition: string }
   | { kind: "fell"; entity: Entity }
+  | { kind: "gold"; entity: Entity; amount: number }
   | { kind: "gone"; entity: Entity };
 
 /// Whether the party is somewhere else now: another map, not just more of this one.
@@ -19,6 +20,13 @@ export function newArea(before: GameState, after: GameState): boolean {
   if (before.width !== after.width || before.height !== after.height) return true;
   if (after.explored?.length && before.explored?.length) return exploredCount(after) < exploredCount(before);
   return before.rows.join("\n") !== after.rows.join("\n");
+}
+
+/// How much money someone has: their gold, coins and silver, together.
+export function gold(entity: Entity): number {
+  return Object.entries(entity.stats ?? {})
+    .filter(([stat]) => /gold|coin|silver|credit|cash|money/i.test(stat))
+    .reduce((sum, [, value]) => sum + value, 0);
 }
 
 export function happenings(before: GameState | null, after: GameState): Happening[] {
@@ -34,6 +42,8 @@ export function happenings(before: GameState | null, after: GameState): Happenin
       else found.push({ kind: "healed", entity, amount: entity.hp - old.hp });
       if (entity.hp === 0) found.push({ kind: "fell", entity });
     }
+    const richer = gold(entity) - gold(old);
+    if (richer > 0) found.push({ kind: "gold", entity, amount: richer });
     const level = entity.sheet?.level ?? 1;
     if (old.sheet && level > (old.sheet.level ?? 1)) found.push({ kind: "levelled", entity, level });
     const had = new Set(old.sheet?.conditions ?? []);

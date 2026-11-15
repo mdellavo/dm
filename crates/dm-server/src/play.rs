@@ -25,6 +25,8 @@ use crate::push::{Push, Sent};
 use crate::secret;
 use crate::store::{self, GameRow, Member, PlayedRound};
 
+/// How long a round waits in a fight before it plays without everyone, at most.
+const FIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 /// As in the Matrix bot: a game ends after this many rounds.
 pub const MAX_ROUNDS: u32 = 150;
 
@@ -48,8 +50,9 @@ pub struct Tables {
     pub model: String,
     pub effort: Option<String>,
     pub round_timeout: Duration,
-    /// The round a game's timer was set for, so a late timer can't play the next one.
-    timers: Mutex<HashMap<i64, u32>>,
+    /// The round a game's timer was set for, so a late timer can't play the next one,
+    /// and when it plays it (ms since the epoch), for the page's countdown.
+    timers: Mutex<HashMap<i64, (u32, i64)>>,
     locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
     /// Games with a round being played right now.
     playing: Mutex<HashSet<i64>>,
@@ -182,19 +185,26 @@ impl Tables {
         if self.closing() {
             return;
         }
+        // In a fight, the round comes round sooner, to keep it moving.
+        let fighting = store::by_id(&self.db, game_id).ok().flatten().is_some_and(|game| game.state.in_fight());
+        let wait = if fighting { self.round_timeout.min(FIGHT_TIMEOUT) } else { self.round_timeout };
+        let plays_at = crate::db::now_ms() + wait.as_millis() as i64;
         {
             let mut timers = self.timers.lock().expect("timers mutex poisoned");
-            if timers.get(&game_id) == Some(&round) {
+            if timers.get(&game_id).is_some_and(|(timed, _)| *timed == round) {
                 return;
             }
-            timers.insert(game_id, round);
+            timers.insert(game_id, (round, plays_at));
+        }
+        if let Err(err) = self.hub.publish(game_id, "round_timer", json!({"round": round, "plays_at": plays_at, "fight": fighting})) {
+            warn!(err = format!("{err:#}"), game = game_id, "couldn't announce the round's timer");
         }
         let tables = Arc::clone(self);
         tokio::spawn(async move {
-            tokio::time::sleep(tables.round_timeout).await;
+            tokio::time::sleep(wait).await;
             let still_waiting = {
                 let mut timers = tables.timers.lock().expect("timers mutex poisoned");
-                let waiting = timers.get(&game_id) == Some(&round);
+                let waiting = timers.get(&game_id).is_some_and(|(timed, _)| *timed == round);
                 if waiting {
                     timers.remove(&game_id);
                 }
@@ -230,6 +240,11 @@ impl Tables {
     /// partway through one.
     pub fn is_playing(&self, game_id: i64) -> bool {
         self.playing.lock().expect("playing mutex poisoned").contains(&game_id)
+    }
+
+    /// When the round being waited for plays by itself, if a timer is running for it.
+    pub fn plays_at(&self, game_id: i64, round: u32) -> Option<i64> {
+        self.timers.lock().expect("timers mutex poisoned").get(&game_id).filter(|(timed, _)| *timed == round).map(|(_, at)| *at)
     }
 
     /// Why the game's next round is waiting, if its last try was paused, so a page
@@ -365,7 +380,7 @@ impl Tables {
             }
         };
 
-        self.log(&game, "round", json!({"narration": ending.narration, "summary": ending.summary, "game_over": ending.game_over, "rolls": rolls, "suggestions": ending.suggestions, "effects": ending.effects, "actions": actions}));
+        self.log(&game, "round", json!({"narration": ending.narration, "summary": ending.summary, "game_over": ending.game_over, "rolls": rolls, "suggestions": ending.suggestions, "effects": ending.effects, "speech": ending.speech, "actions": actions}));
         self.log(&game, "state", serde_json::to_value(&state)?);
         if ending.game_over {
             self.log(&game, "end", json!({"reason": "story ended", "rounds": game.round + 1}));
@@ -376,7 +391,8 @@ impl Tables {
         let view = state.party_view();
         let seen = |id: &str| view.entities.iter().any(|entity| entity.id == id);
         let effects = ending.effects.into_iter().filter(|effect| seen(&effect.from) && seen(&effect.to)).collect();
-        let round = PlayedRound { round: game.round, actions, narration: ending.narration, summary: ending.summary, rolls, suggestions: ending.suggestions, effects };
+        let speech = ending.speech.into_iter().filter(|said| seen(&said.id)).collect();
+        let round = PlayedRound { round: game.round, actions, narration: ending.narration, summary: ending.summary, rolls, suggestions: ending.suggestions, effects, speech };
         let event = json!({"round": round, "state": view, "game_over": ending.game_over});
         store::finish_round(&self.db, &game, &round, &state, ending.game_over, &event)?;
         self.hub.notify(game.id);

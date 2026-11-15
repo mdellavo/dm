@@ -1,7 +1,9 @@
 // Missiles and spells flying across the 3D map: what a round's `effects` say flew,
 // from one thing to another. Arrows, rocks and thrown blades arc; shots and spells
 // fly straight, glowing; lasers and lightning flash between the two at once. Each
-// ends in a burst where it lands, beside its target if it missed.
+// ends in a burst where it lands, beside its target if it missed. A blow in reach
+// (`melee`) flies nothing: the attacker lunges (in the renderer) and it lands as a
+// flash on the target.
 //
 // `shotTimes` says when each lands, so the map can hold a target's flinch, and the
 // page its floating numbers, until then.
@@ -24,6 +26,7 @@ interface Style {
 }
 
 const STYLES: Record<Kind, Style> = {
+  melee: { speed: 4, arc: 0, colour: 0xffffff, glow: 0, burst: 0.55 },
   arrow: { speed: 11, arc: 0.12, colour: 0xd8c39a, glow: 0, burst: 0.5 },
   thrown: { speed: 8, arc: 0.18, colour: 0xc9ced6, glow: 0, burst: 0.5 },
   rock: { speed: 7, arc: 0.3, colour: 0x8a847c, glow: 0, burst: 0.7 },
@@ -41,6 +44,7 @@ const BETWEEN_MS = 260;
 /// A flash between two things lasts this long.
 const FLASH_MS = 260;
 const BURST_MS = 380;
+const BEAM_MS = 1800;
 
 /// When each effect starts and lands, in ms after the round arrives, for things
 /// at `at` (squares apart). Flashes land as they start.
@@ -51,7 +55,7 @@ export function shotTimes(effects: Effect[], at: (id: string) => { x: number; y:
     const from = at(effect.from);
     const to = at(effect.to);
     const distance = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
-    const flight = style.speed ? THREE.MathUtils.clamp((distance / style.speed) * 1000, 140, 1100) : 0;
+    const flight = effect.kind === "melee" ? 250 : style.speed ? THREE.MathUtils.clamp((distance / style.speed) * 1000, 140, 1100) : 0;
     return { start, impact: start + flight };
   });
 }
@@ -75,6 +79,8 @@ export class Projectiles {
   readonly #group = new THREE.Group();
   readonly #glow: THREE.Texture;
   #flying: Flying[] = [];
+  /// Columns of light rising where someone levelled up.
+  #beams: { mesh: THREE.Mesh; start: number }[] = [];
 
   constructor(scene: THREE.Object3D) {
     scene.add(this.#group);
@@ -93,18 +99,47 @@ export class Projectiles {
     }
   }
 
+  /// A column of golden light rising at a point and fading, for a level gained.
+  beam(at: THREE.Vector3, now: number) {
+    const material = new THREE.MeshBasicMaterial({ color: 0xffd65c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 3, 20, 1, true).translate(0, 1.5, 0), material);
+    mesh.position.copy(at);
+    mesh.renderOrder = 6;
+    this.#group.add(mesh);
+    this.#beams.push({ mesh, start: now });
+  }
+
   /// Moves everything flying to where it is at `now`. True while any still is.
   update(now: number): boolean {
     for (const flying of this.#flying) this.#step(flying, now);
     const gone = this.#flying.filter((flying) => flying.done);
     for (const flying of gone) this.#remove(flying);
     this.#flying = this.#flying.filter((flying) => !flying.done);
-    return this.#flying.length > 0;
+    for (const beam of this.#beams) {
+      const t = (now - beam.start) / BEAM_MS;
+      const material = beam.mesh.material as THREE.MeshBasicMaterial;
+      material.opacity = t < 0.15 ? (t / 0.15) * 0.55 : Math.max(0, 0.55 * (1 - (t - 0.15) / 0.85));
+      beam.mesh.scale.set(1 + t * 0.4, 0.4 + Math.min(1, t * 3) * 0.6, 1 + t * 0.4);
+      beam.mesh.rotation.y = t * 2;
+    }
+    const faded = this.#beams.filter((beam) => now - beam.start >= BEAM_MS);
+    for (const beam of faded) {
+      beam.mesh.removeFromParent();
+      beam.mesh.geometry.dispose();
+      (beam.mesh.material as THREE.Material).dispose();
+    }
+    this.#beams = this.#beams.filter((beam) => now - beam.start < BEAM_MS);
+    return this.#flying.length > 0 || this.#beams.length > 0;
   }
 
   dispose() {
     for (const flying of this.#flying) this.#remove(flying);
     this.#flying = [];
+    for (const beam of this.#beams) {
+      beam.mesh.geometry.dispose();
+      (beam.mesh.material as THREE.Material).dispose();
+    }
+    this.#beams = [];
     this.#glow.dispose();
     this.#group.removeFromParent();
   }
@@ -182,6 +217,8 @@ export class Projectiles {
   /// What flies: a solid thing, a glowing ball, or a beam or bolt between the two.
   #make(kind: Kind, style: Style, from: THREE.Vector3, to: THREE.Vector3): { object: THREE.Object3D; materials: (THREE.Material & { opacity: number })[] } {
     const solid = (colour: number) => new THREE.MeshBasicMaterial({ color: colour, transparent: true });
+    // A blow: nothing in the air, only the flash where it lands.
+    if (kind === "melee") return { object: new THREE.Group(), materials: [] };
     if (kind === "laser") {
       const length = from.distanceTo(to);
       const material = new THREE.MeshBasicMaterial({ color: style.colour, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });

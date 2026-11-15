@@ -29,6 +29,17 @@
     game.members.filter((member) => live.online.includes(member.user_id) && !game.pending.some((action) => action.user_id === member.user_id)).map((member) => member.name),
   );
 
+  /// The clock, ticking once a second while a round's timer runs.
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!game.plays_at) return;
+    now = Date.now();
+    const tick = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(tick);
+  });
+  const left = $derived(game.plays_at && game.pending.length && live.thinking === null ? Math.max(0, Math.ceil((game.plays_at - now) / 1000)) : null);
+  const clock = $derived(left === null ? "" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+
   async function send(event?: Event) {
     event?.preventDefault();
     if (!text.trim() || sending) return;
@@ -85,7 +96,7 @@
       {:else if live.notice}
         <span class="error">{live.notice}</span>
       {:else if game.pending.length && waitingFor.length}
-        Waiting for {waitingFor.join(", ")}.
+        Waiting for {waitingFor.join(", ")}.{#if clock} <span class="clock" class:soon={left !== null && left <= 10}>Plays in {clock}.</span>{/if}
       {:else if game.pending.length}
         Everyone here has acted.
       {:else}
@@ -108,6 +119,8 @@
   textarea { min-height: 3.2em; font-family: var(--serif); font-size: 1.02rem; }
   .foot { margin-top: 0.6rem; }
   .status { flex: 1; font-size: 0.85rem; min-width: 12rem; }
+  .clock { font-variant-numeric: tabular-nums; color: var(--text); }
+  .clock.soon { color: var(--accent); }
   .count { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
   .count:not(.near) { visibility: hidden; }
   .error { margin: 0.5rem 0 0; font-size: 0.9rem; }

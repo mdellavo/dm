@@ -13,6 +13,12 @@ export function remembered(state: GameState, x: number, y: number): boolean {
   return bit(state.explored[y], x) === 1 && bit(state.visible?.[y], x) === 0;
 }
 
+/// Whether a square is in the party's sight now. A world without fog is all in sight.
+export function visible(state: GameState, x: number, y: number): boolean {
+  if (!state.explored?.length) return true;
+  return bit(state.visible?.[y], x) === 1;
+}
+
 /// How many squares the party has explored, which falls when they reach a new map.
 export function exploredCount(state: GameState): number {
   return (state.explored ?? []).reduce((sum, row) => {

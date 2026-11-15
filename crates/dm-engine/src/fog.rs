@@ -22,6 +22,11 @@ impl GameState {
         self.explored.is_empty() || self.visible.get(y).is_some_and(|row| row >> x & 1 == 1)
     }
 
+    /// Whether the party is in a fight: a monster still standing is in its sight.
+    pub fn in_fight(&self) -> bool {
+        self.entities.iter().any(|entity| entity.kind == Kind::Monster && entity.hp.is_none_or(|hp| hp > 0) && self.in_sight(entity.x, entity.y))
+    }
+
     /// Whether the party has seen a square since coming to this map.
     pub fn explored_square(&self, x: usize, y: usize) -> bool {
         self.explored.is_empty() || self.explored.get(y).is_some_and(|row| row >> x & 1 == 1)
