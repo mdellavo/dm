@@ -293,6 +293,33 @@
     event.preventDefault();
   }
 
+  /// Moving the map with the on-screen arrows: a press moves it a step, and holding
+  /// keeps it moving until let go.
+  const HOLD_MS = 320;
+  const REPEAT_MS = 45;
+  let panning: { timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> } | null = null;
+  function startPan(event: PointerEvent, right: number, forward: number) {
+    event.preventDefault();
+    try {
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    } catch {
+      // Without capture, letting go elsewhere still stops it (pointercancel or up).
+    }
+    stopPan();
+    map?.pan(right, forward);
+    const timer = setTimeout(() => {
+      if (panning) panning.timer = setInterval(() => map?.pan(right * 0.5, forward * 0.5), REPEAT_MS);
+    }, HOLD_MS);
+    panning = { timer };
+  }
+  function stopPan() {
+    if (!panning) return;
+    clearTimeout(panning.timer as ReturnType<typeof setTimeout>);
+    clearInterval(panning.timer as ReturnType<typeof setInterval>);
+    panning = null;
+  }
+  onDestroy(stopPan);
+
   /// Whether the map has been touched yet: the hint for touch screens goes once it has.
   let touched = $state(false);
 
@@ -300,7 +327,7 @@
     touched = true;
     // Clicking the map gives it the keys, without scrolling the page to it.
     box?.focus({ preventScroll: true });
-    if ((event.target as HTMLElement).closest(".controls, .inspect")) return;
+    if ((event.target as HTMLElement).closest(".controls, .pad, .inspect")) return;
     down = { x: event.clientX, y: event.clientY, id: event.pointerId };
     travel = 0;
     hover = null;
@@ -312,7 +339,7 @@
       return;
     }
     // Over the buttons, nothing on the map is under the pointer.
-    if (event.pointerType === "mouse" && !event.buttons) hover = (event.target as HTMLElement).closest(".controls") ? null : squareAt(event);
+    if (event.pointerType === "mouse" && !event.buttons) hover = (event.target as HTMLElement).closest(".controls, .pad") ? null : squareAt(event);
   }
 
   function pointerUp(event: PointerEvent) {
@@ -406,6 +433,22 @@
     <button aria-label="Turn left" title="Turn left" onclick={() => map?.quarter(-1)}>⟲</button>
     <button aria-label="Turn right" title="Turn right" onclick={() => map?.quarter(1)}>⟳</button>
     <button aria-label="Show the whole map" title="Show the whole map" onclick={() => map?.reset()}>⤢</button>
+  </div>
+  <!-- Arrows for moving the map: what a phone has instead of two-finger dragging
+       or the keyboard's arrows. -->
+  <div class="pad" role="group" aria-label="Move the map">
+    {#each [["up", "↑", 0, 1, "Move the map up"], ["left", "←", -1, 0, "Move the map left"], ["right", "→", 1, 0, "Move the map right"], ["down", "↓", 0, -1, "Move the map down"]] as const as [where, arrow, right, forward, label] (where)}
+      <button
+        class={where}
+        aria-label={label}
+        title={label}
+        onpointerdown={(event) => startPan(event, right, forward)}
+        onpointerup={stopPan}
+        onpointercancel={stopPan}
+        onlostpointercapture={stopPan}
+        onclick={(event) => event.detail === 0 && map?.pan(right, forward)}>{arrow}</button
+      >
+    {/each}
   </div>
   {#if !pickedHere && !touched}
     <p class="hint">Tap to see what's there. Drag to turn, pinch to zoom, two fingers to move.</p>
@@ -506,6 +549,38 @@
     color: var(--text);
   }
   @media (pointer: coarse) { .controls button { width: 36px; height: 36px; } }
+  .pad {
+    --key: 30px;
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    z-index: 3;
+    display: grid;
+    grid-template: repeat(3, var(--key)) / repeat(3, var(--key));
+    gap: 2px;
+  }
+  @media (pointer: coarse) { .pad { --key: 36px; } }
+  .pad button {
+    width: var(--key);
+    height: var(--key);
+    min-height: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    font-size: 1rem;
+    line-height: 1;
+    border-radius: 6px;
+    background: rgb(20 20 24 / 0.72);
+    border-color: rgb(255 255 255 / 0.14);
+    color: var(--text);
+    touch-action: none;
+    -webkit-touch-callout: none;
+  }
+  .pad button:active { background: rgb(60 60 70 / 0.9); }
+  .pad .up { grid-area: 1 / 2; }
+  .pad .left { grid-area: 2 / 1; }
+  .pad .right { grid-area: 2 / 3; }
+  .pad .down { grid-area: 3 / 2; }
   .tip {
     position: absolute;
     transform: translate(12px, 12px);
@@ -528,7 +603,8 @@
     left: 48px;
     bottom: 8px;
     z-index: 3;
-    max-width: min(22rem, calc(100% - 56px));
+    /* Between the full-screen button and the arrows. */
+    max-width: min(22rem, calc(100% - 56px - 3 * 36px - 14px));
     max-height: 60%;
     overflow-y: auto;
     display: flex;
@@ -595,7 +671,7 @@
   .inspect .you { color: var(--accent); }
   .inspect .ground { color: var(--muted); }
   /* Over the foot of the map, clear of the full-screen button, until it's touched. */
-  .hint { display: none; position: absolute; left: 48px; right: 8px; bottom: 10px; z-index: 2; margin: 0; padding: 0.3rem 0.6rem; border-radius: 8px; background: rgb(20 20 24 / 0.78); font-size: 0.75rem; line-height: 1.35; color: var(--muted); pointer-events: none; }
+  .hint { display: none; position: absolute; left: 48px; right: calc(3 * 36px + 18px); bottom: 10px; z-index: 2; margin: 0; padding: 0.3rem 0.6rem; border-radius: 8px; background: rgb(20 20 24 / 0.78); font-size: 0.75rem; line-height: 1.35; color: var(--muted); pointer-events: none; }
   @media (pointer: coarse) { .hint { display: block; } }
   @media (prefers-reduced-motion: reduce) {
     .float { animation: none; transform: translate(-50%, -60%); }

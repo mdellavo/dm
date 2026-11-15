@@ -122,6 +122,9 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
       (`Map3D.pan`, a sixteenth of the view a press, kept over the map), Shift
       with ← or → turns it a quarter, and + and − zoom. Nothing else takes keys
       from the map, so typing in the action box is never caught.
+    - On-screen arrows (`.pad`, bottom right) move it too: a press is a step,
+      and holding keeps it moving. Phones have no keys, and two-finger dragging
+      is easy to miss.
     - `cargo test -p dm-engine` checks every kit's files, looks and ground exist.
   - **Light** (`lib/map/lighting.ts`) is a texture, two texels a square, that
     everything is multiplied by. The sky lights open ground by the game's `tone`
