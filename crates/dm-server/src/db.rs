@@ -191,6 +191,9 @@ const MIGRATIONS: &[&str] = &["
 ", "
     -- What things on the map said aloud in the round.
     ALTER TABLE game_rounds ADD COLUMN speech_json TEXT NOT NULL DEFAULT '[]';
+", "
+    -- When an admin turned the account off, if they did: it can't sign in.
+    ALTER TABLE users ADD COLUMN disabled_at INTEGER;
 "];
 
 #[derive(Debug)]

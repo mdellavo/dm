@@ -7,7 +7,7 @@ use dm_engine::state::GameState;
 use dm_engine::tools::{Effect, Roll, Speech};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::db::{Database, now_ms};
 use crate::push::{Keys, Subscription};
@@ -875,10 +875,21 @@ pub struct UserRow {
     pub devices: i64,
     pub cost_usd: f64,
     pub cost_day_usd: f64,
+    /// When an admin turned the account off, if they did.
+    pub disabled_at: Option<i64>,
 }
 
 /// Every player, newest first: the admin panel's list.
 pub fn users(db: &Database, now: i64) -> Result<Vec<UserRow>> {
+    user_rows(db, now, None)
+}
+
+/// One player, as the admin panel lists them.
+pub fn user(db: &Database, now: i64, id: i64) -> Result<Option<UserRow>> {
+    Ok(user_rows(db, now, Some(id))?.into_iter().next())
+}
+
+fn user_rows(db: &Database, now: i64, only: Option<i64>) -> Result<Vec<UserRow>> {
     db.with(|connection| {
         connection
             .prepare(
@@ -894,10 +905,11 @@ pub fn users(db: &Database, now: i64) -> Result<Vec<UserRow>> {
                         (SELECT COUNT(*) FROM chat_messages WHERE chat_messages.user_id = users.id),
                         (SELECT COUNT(*) FROM push_subscriptions WHERE push_subscriptions.user_id = users.id),
                         (SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE spend.owner_id = users.id),
-                        (SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE spend.owner_id = users.id AND spend.created_at >= ?1)
-                 FROM users ORDER BY users.created_at DESC, users.id DESC",
+                        (SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE spend.owner_id = users.id AND spend.created_at >= ?1),
+                        users.disabled_at
+                 FROM users WHERE ?2 IS NULL OR users.id = ?2 ORDER BY users.created_at DESC, users.id DESC",
             )?
-            .query_map(params![now - 86_400_000], |row| {
+            .query_map(params![now - 86_400_000, only], |row| {
                 Ok(UserRow {
                     id: row.get(0)?,
                     email: row.get(1)?,
@@ -912,9 +924,135 @@ pub fn users(db: &Database, now: i64) -> Result<Vec<UserRow>> {
                     devices: row.get(10)?,
                     cost_usd: row.get(11)?,
                     cost_day_usd: row.get(12)?,
+                    disabled_at: row.get(13)?,
                 })
             })?
             .collect()
+    })
+}
+
+/// Turns an account off (ending its sessions, so it's signed out everywhere at once)
+/// or back on. Says whether anything changed.
+pub fn set_disabled(db: &Database, user_id: i64, disabled: bool) -> Result<bool> {
+    db.transaction(|transaction| {
+        let changed = if disabled {
+            transaction.execute("UPDATE users SET disabled_at = ?2 WHERE id = ?1 AND disabled_at IS NULL", params![user_id, now_ms()])?
+        } else {
+            transaction.execute("UPDATE users SET disabled_at = NULL WHERE id = ?1 AND disabled_at IS NOT NULL", params![user_id])?
+        };
+        if disabled {
+            transaction.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])?;
+        }
+        Ok(changed == 1)
+    })
+}
+
+/// A player's sessions: when each began, was last used, and ends.
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionRow {
+    pub created_at: i64,
+    pub last_seen: i64,
+    pub expires_at: i64,
+}
+
+pub fn sessions(db: &Database, user_id: i64) -> Result<Vec<SessionRow>> {
+    db.with(|connection| {
+        connection
+            .prepare("SELECT created_at, last_seen, expires_at FROM sessions WHERE user_id = ?1 AND expires_at > ?2 ORDER BY last_seen DESC")?
+            .query_map(params![user_id, now_ms()], |row| Ok(SessionRow { created_at: row.get(0)?, last_seen: row.get(1)?, expires_at: row.get(2)? }))?
+            .collect()
+    })
+}
+
+/// A device that gets a player's notifications: its push service's host, and when.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceRow {
+    pub service: String,
+    pub created_at: i64,
+}
+
+pub fn devices(db: &Database, user_id: i64) -> Result<Vec<DeviceRow>> {
+    db.with(|connection| {
+        connection
+            .prepare("SELECT endpoint, created_at FROM push_subscriptions WHERE user_id = ?1 ORDER BY created_at DESC")?
+            .query_map(params![user_id], |row| {
+                let endpoint: String = row.get(0)?;
+                // Only the host: the rest of the address is the device's secret.
+                let service = endpoint.split('/').nth(2).unwrap_or_default().to_string();
+                Ok(DeviceRow { service, created_at: row.get(1)? })
+            })?
+            .collect()
+    })
+}
+
+/// Takes a player out of a game: their place in the party, their character, and
+/// anything they'd sent for the next round. The owner can't be taken out. Returns
+/// who was taken out, or None if they weren't in it.
+pub fn remove_member(db: &Database, game_id: i64, user_id: i64) -> Result<Option<Member>> {
+    db.transaction(|transaction| {
+        let Some(member) = transaction
+            .query_row(
+                "SELECT user_id, role, name, entity_id, joined_at, notify FROM game_members WHERE game_id = ?1 AND user_id = ?2",
+                params![game_id, user_id],
+                |row| Ok(Member { user_id: row.get(0)?, role: row.get(1)?, name: row.get(2)?, entity_id: row.get(3)?, joined_at: row.get(4)?, notify: row.get(5)? }),
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        if member.role == OWNER {
+            anyhow::bail!("whoever made a game can't be taken out of it");
+        }
+        transaction.execute("DELETE FROM game_members WHERE game_id = ?1 AND user_id = ?2", params![game_id, user_id])?;
+        transaction.execute("DELETE FROM game_actions WHERE game_id = ?1 AND user_id = ?2", params![game_id, user_id.to_string()])?;
+        let state_json: String = transaction.query_row("SELECT state_json FROM games WHERE id = ?1", params![game_id], |row| row.get(0))?;
+        let mut state: GameState = serde_json::from_str(&state_json)?;
+        state.entities.retain(|entity| entity.id != member.entity_id);
+        transaction.execute("UPDATE games SET state_json = ?2, updated_at = ?3 WHERE id = ?1", params![game_id, serde_json::to_string(&state)?, now_ms()])?;
+        Ok(Some(member))
+    })
+}
+
+/// What a game's rounds have cost: each round tried, how many tries, and the total.
+#[derive(Debug, Clone, Serialize)]
+pub struct RoundCost {
+    pub round: u32,
+    pub tries: i64,
+    pub cost_usd: f64,
+}
+
+pub fn round_costs(db: &Database, game_id: i64) -> Result<Vec<RoundCost>> {
+    db.with(|connection| {
+        connection
+            .prepare("SELECT round, COUNT(*), SUM(cost_usd) FROM spend WHERE game_id = ?1 GROUP BY round ORDER BY round")?
+            .query_map(params![game_id], |row| Ok(RoundCost { round: row.get(0)?, tries: row.get(1)?, cost_usd: row.get(2)? }))?
+            .collect()
+    })
+}
+
+/// When each of a game's rounds was played.
+pub fn round_times(db: &Database, game_id: i64) -> Result<Vec<(u32, i64)>> {
+    db.with(|connection| {
+        connection
+            .prepare("SELECT round, created_at FROM game_rounds WHERE game_id = ?1 ORDER BY round")?
+            .query_map(params![game_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    })
+}
+
+/// When a game began, and how many chat messages, log entries and spectator links it
+/// has had: the admin panel's facts about it.
+pub fn game_counts(db: &Database, game_id: i64) -> Result<Value> {
+    db.with(|connection| {
+        let count = |sql: &str| connection.query_row(sql, params![game_id], |row| row.get::<_, i64>(0));
+        let created_at: i64 = connection.query_row("SELECT created_at FROM games WHERE id = ?1", params![game_id], |row| row.get(0))?;
+        Ok(json!({
+            "created_at": created_at,
+            "chat_messages": count("SELECT COUNT(*) FROM chat_messages WHERE game_id = ?1")?,
+            "log_entries": count("SELECT COUNT(*) FROM game_log WHERE game_id = ?1")?,
+            "invites": count("SELECT COUNT(*) FROM invites WHERE game_id = ?1")?,
+            "join_requests": count("SELECT COUNT(*) FROM join_requests WHERE game_id = ?1")?,
+        }))
     })
 }
 

@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { get } from "../lib/api";
   import { relativeTime } from "../lib/format";
+  import { link } from "../lib/router.svelte";
   import type { AdminPanel, AdminDay } from "../lib/types";
   import AdminUsers from "../components/AdminUsers.svelte";
 
@@ -140,7 +141,7 @@
             <tbody>
               {#each panel.recent_games as game (game.slug)}
                 <tr>
-                  <td class="premise" title={game.premise}><span class="slug">{game.slug}</span><span class="muted">{game.premise}</span></td>
+                  <td class="premise" title={game.premise}><a class="slug" href="/admin/games/{game.slug}" onclick={link}>{game.slug}</a><span class="muted">{game.premise}</span></td>
                   <td>{game.owner}</td>
                   <td>{status[game.status]}</td>
                   <td class="num">{game.round}</td>

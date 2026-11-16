@@ -71,7 +71,8 @@ fn user_for_session(state: &AppState, token: &str) -> ApiResult<Option<User>> {
         let found = connection
             .query_row(
                 "SELECT users.id, users.email, users.display_name, sessions.last_seen FROM sessions \
-                 JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ?1 AND sessions.expires_at > ?2",
+                 JOIN users ON users.id = sessions.user_id \
+                 WHERE sessions.token_hash = ?1 AND sessions.expires_at > ?2 AND users.disabled_at IS NULL",
                 params![hash, now],
                 |row| Ok((User { id: row.get(0)?, email: row.get(1)?, display_name: row.get(2)? }, row.get::<_, i64>(3)?)),
             )
@@ -187,15 +188,19 @@ pub(crate) fn start_session(state: &AppState, email: &str, name: Option<&str>) -
         if let Some(name) = &name {
             connection.execute("UPDATE users SET display_name = ?1 WHERE email = ?2 AND display_name IS NULL", params![name, email])?;
         }
-        let user = connection.query_row("SELECT id, email, display_name FROM users WHERE email = ?1", params![email], |row| {
-            Ok(User { id: row.get(0)?, email: row.get(1)?, display_name: row.get(2)? })
+        let (user, disabled) = connection.query_row("SELECT id, email, display_name, disabled_at FROM users WHERE email = ?1", params![email], |row| {
+            Ok((User { id: row.get(0)?, email: row.get(1)?, display_name: row.get(2)? }, row.get::<_, Option<i64>>(3)?.is_some()))
         })?;
+        if disabled {
+            return Ok(None);
+        }
         connection.execute(
             "INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at) VALUES (?1, ?2, ?3, ?3, ?4)",
             params![secret::hash(&session), user.id, now, now + SESSION_TTL_MS],
         )?;
-        Ok(user)
+        Ok(Some(user))
     })?;
+    let user = user.ok_or_else(|| ApiError::Forbidden("This account has been turned off. Ask whoever runs the game if you think that's a mistake.".to_string()))?;
     let cookie = format!(
         "{COOKIE_NAME}={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}",
         SESSION_TTL_MS / 1000,

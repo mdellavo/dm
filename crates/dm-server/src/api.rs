@@ -137,7 +137,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
 }
 
 /// The party as players and spectators see it, and who has the game open.
-fn members_view(members: &[Member], online: &[i64]) -> Vec<Value> {
+pub(crate) fn members_view(members: &[Member], online: &[i64]) -> Vec<Value> {
     members
         .iter()
         .map(|member| json!({"user_id": member.user_id, "name": member.name, "role": member.role, "entity_id": member.entity_id, "online": online.contains(&member.user_id)}))
@@ -148,13 +148,13 @@ fn members_view(members: &[Member], online: &[i64]) -> Vec<Value> {
 /// is read first, so anything that happens partway through is in the game, sent
 /// again as an event after that number, or both, but never neither. A page that
 /// gets an event twice must cope (`sent_at` tells actions apart).
-fn fresh(state: &AppState, game: &GameRow) -> ApiResult<(GameRow, i64)> {
+pub(crate) fn fresh(state: &AppState, game: &GameRow) -> ApiResult<(GameRow, i64)> {
     let last_seq = state.hub.last_seq(game.id)?;
     let game = store::by_id(&state.db, game.id)?.ok_or(ApiError::NotFound)?;
     Ok((game, last_seq))
 }
 
-fn pending_view(action: &Action, members: &[Member]) -> Value {
+pub(crate) fn pending_view(action: &Action, members: &[Member]) -> Value {
     let name = members.iter().find(|member| member.user_id.to_string() == action.user_id).map(|member| member.name.as_str());
     json!({"user_id": action.user_id.parse::<i64>().ok(), "name": name, "text": action.text, "sent_at": action.sent_at_ms})
 }
@@ -452,7 +452,7 @@ pub async fn chat_history(State(state): State<AppState>, user: User, Path(slug):
 
 #[derive(Deserialize)]
 pub struct After {
-    after: Option<i64>,
+    pub(crate) after: Option<i64>,
 }
 
 /// Server-sent events: everything stored after `Last-Event-ID` (or `?after=`), then
@@ -469,12 +469,12 @@ pub async fn events(
         return Err(ApiError::TooMany("This game is open in a lot of tabs. Close some and reload.".to_string()));
     }
     let presence = state.hub.arrive(game.id, me.user_id);
-    Ok(event_stream(&state, game.id, resume_from(&headers, &query), presence, None))
+    Ok(event_stream(&state, game.id, resume_from(&headers, &query), presence, Audience::Member(me.user_id)))
 }
 
 /// Where a stream picks up: after the last event the browser saw, if it's
 /// reconnecting, or after `?after=`.
-fn resume_from(headers: &HeaderMap, query: &After) -> i64 {
+pub(crate) fn resume_from(headers: &HeaderMap, query: &After) -> i64 {
     let last_event = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
     last_event.or(query.after).unwrap_or(0)
 }
@@ -483,7 +483,24 @@ fn resume_from(headers: &HeaderMap, query: &After) -> i64 {
 /// the listener as present) is held. For a spectator, `watching` is the link's
 /// token: only `SPECTATOR_EVENTS` are sent, and the stream ends with `watch_closed`
 /// once the link is turned off.
-fn event_stream<Here: Send + 'static>(state: &AppState, game_id: i64, mut last: i64, here: Here, watching: Option<String>) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>> + use<Here>> {
+/// Who an event stream is for, which decides what it carries and when it ends.
+pub(crate) enum Audience {
+    /// A member, by user ID: everything, until they're no longer in the game.
+    Member(i64),
+    /// A spectator: only `SPECTATOR_EVENTS`, until their link (if they came by one)
+    /// changes. Admins watch without one.
+    Spectator(Option<String>),
+}
+
+/// A game's events as they happen, from after `last`, for `audience`. `here` is kept
+/// for as long as the stream is open (presence).
+pub(crate) fn event_stream<Here: Send + 'static>(
+    state: &AppState,
+    game_id: i64,
+    mut last: i64,
+    here: Here,
+    audience: Audience,
+) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>> + use<Here>> {
     let mut signals = state.hub.subscribe(game_id);
     let mut closing = state.hub.closing();
     let (hub, db) = (state.hub.clone(), state.db.clone());
@@ -499,18 +516,24 @@ fn event_stream<Here: Send + 'static>(state: &AppState, game_id: i64, mut last: 
             if *closing.borrow() {
                 return;
             }
-            if let Some(token) = &watching
-                && !matches!(store::watch_token(&db, game_id), Ok(Some(current)) if &current == token)
-            {
-                yield Ok(SseEvent::default().data(json!({"kind": "watch_closed"}).to_string()));
-                return;
+            match &audience {
+                Audience::Spectator(Some(token)) if !matches!(store::watch_token(&db, game_id), Ok(Some(current)) if &current == token) => {
+                    yield Ok(SseEvent::default().data(json!({"kind": "watch_closed"}).to_string()));
+                    return;
+                }
+                // Taken out of the game: nothing more of it, the party's chat least of all.
+                Audience::Member(user_id) if !matches!(store::member(&db, game_id, *user_id), Ok(Some(_))) => {
+                    yield Ok(SseEvent::default().data(json!({"kind": "removed"}).to_string()));
+                    return;
+                }
+                _ => {}
             }
             match hub.after(game_id, last, EVENTS_PER_READ) {
                 Ok(events) => {
                     let full = events.len() == EVENTS_PER_READ;
                     for event in events {
                         last = event.seq;
-                        if watching.is_none() || for_spectators(&event) {
+                        if matches!(audience, Audience::Member(_)) || for_spectators(&event) {
                             yield Ok(sse_event(&event));
                         }
                     }
@@ -559,7 +582,7 @@ pub async fn poll(State(state): State<AppState>, user: User, Path(slug): Path<St
 }
 
 /// Events after `after`, waiting up to 25 seconds for one if there are none yet.
-async fn wait_for_events(state: &AppState, game_id: i64, after: i64) -> ApiResult<Vec<Event>> {
+pub(crate) async fn wait_for_events(state: &AppState, game_id: i64, after: i64) -> ApiResult<Vec<Event>> {
     let mut signals = state.hub.subscribe(game_id);
     let mut closing = state.hub.closing();
     let events = state.hub.after(game_id, after, EVENTS_PER_READ)?;
@@ -590,11 +613,11 @@ async fn wait_for_events(state: &AppState, game_id: i64, after: i64) -> ApiResul
 
 /// What spectators are sent, out of everything that happens in a game. Anything
 /// new stays out until it's added here.
-const SPECTATOR_EVENTS: &[&str] = &["game_started", "member_joined", "action", "round_started", "round_played", "round_failed", "paused", "game_over", "round_timer"];
+const SPECTATOR_EVENTS: &[&str] = &["game_started", "member_joined", "member_left", "action", "round_started", "round_played", "round_failed", "paused", "game_over", "round_timer"];
 /// Spectators' event streams open on one game at once.
 const MAX_SPECTATORS: usize = 50;
 
-fn for_spectators(event: &Event) -> bool {
+pub(crate) fn for_spectators(event: &Event) -> bool {
     SPECTATOR_EVENTS.contains(&event.kind.as_str())
 }
 
@@ -629,18 +652,24 @@ fn watched(state: &AppState, token: &str) -> ApiResult<GameRow> {
 
 /// A game as spectators see it.
 pub async fn watch_game(State(state): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<Value>> {
-    let (game, last_seq) = &fresh(&state, &watched(&state, &token)?)?;
+    Ok(Json(spectator_view(&state, &watched(&state, &token)?)?))
+}
+
+/// A game as spectators see it: the party's view, without its chat or who's asking
+/// to join. Admins watch through it too.
+pub(crate) fn spectator_view(state: &AppState, game: &GameRow) -> ApiResult<Value> {
+    let (game, last_seq) = &fresh(state, game)?;
     let members = store::members(&state.db, game.id)?;
     let online = state.hub.online(game.id);
     let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| pending_view(action, &members)).collect();
-    Ok(Json(json!({
+    Ok(json!({
         "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
         "member": false, "spectator": true, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": last_seq,
         "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id), "plays_at": state.tables.plays_at(game.id, game.round),
         "watching": state.hub.watching(game.id),
-    })))
+    }))
 }
 
 /// A spectator's event stream: like a member's, without chat and join requests.
@@ -652,7 +681,7 @@ pub async fn watch_events(
 ) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
     let game = watched(&state, &token)?;
     let watcher = state.hub.watch(game.id, MAX_SPECTATORS).ok_or_else(|| ApiError::TooMany("Lots of people are watching this game. Try again later.".to_string()))?;
-    Ok(event_stream(&state, game.id, resume_from(&headers, &query), watcher, Some(token)))
+    Ok(event_stream(&state, game.id, resume_from(&headers, &query), watcher, Audience::Spectator(Some(token))))
 }
 
 /// Long polling for spectators. Spectators who poll aren't counted as watching.

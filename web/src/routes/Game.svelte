@@ -23,10 +23,16 @@
   import { BUZZ, buzz, keepAwake, showUnread } from "../lib/device";
 
   // A game by its address, or, with `watch`, by its spectator link's token: then it's
-  // shown read-only, without the party's chat, and needs no account.
-  let { slug = null, invite = null, watch = null }: { slug?: string | null; invite?: string | null; watch?: string | null } = $props();
+  // shown read-only, without the party's chat, and needs no account. With
+  // `spectate`, an admin watches any game the same way, by its address.
+  let {
+    slug = null,
+    invite = null,
+    watch = null,
+    spectate = null,
+  }: { slug?: string | null; invite?: string | null; watch?: string | null; spectate?: string | null } = $props();
   // App keys this component by slug or token, so a new game is a new component.
-  const live = new LiveGame(untrack(() => (watch ? { watch } : { slug: slug ?? "" })));
+  const live = new LiveGame(untrack(() => (spectate ? { admin: spectate } : watch ? { watch } : { slug: slug ?? "" })));
   const game = $derived(live.game ?? live.watched);
   let joinError = $state<string | null>(null);
   let tiles = $state<Tileset | null>(null);
@@ -376,7 +382,8 @@
             <h2 class="premise-whole">{game.premise}</h2>
             {#if quest}<p class="quest whole">🎯 {quest}</p>{/if}
             <div class="row game-tools">
-              {#if !live.game}<span class="watching-tag" title="You're watching through a spectator link">👁 Watching</span>{/if}
+              {#if spectate}<a class="watching-tag" href="/admin/games/{spectate}" onclick={link} title="Watching as an admin, unseen by the party">👁 Admin view · details</a>
+              {:else if !live.game}<span class="watching-tag" title="You're watching through a spectator link">👁 Watching</span>{/if}
               <Presence members={game.members} online={live.online} state={game.state} {tiles} me={live.game?.me.user_id} watching={live.watching} />
               <!-- Their menus open leftwards, so they keep to the right. -->
               <span class="spacer"></span>

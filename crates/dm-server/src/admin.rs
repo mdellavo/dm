@@ -4,9 +4,15 @@
 
 use std::path::Path as FilePath;
 
-use axum::extract::{FromRequestParts, Path, State};
-use axum::http::request::Parts;
+use std::convert::Infallible;
+
 use axum::Json;
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::sse::{Event as SseEvent, Sse};
+use futures_util::Stream;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -83,9 +89,158 @@ pub async fn users(State(state): State<AppState>, _admin: Admin) -> ApiResult<Js
     Ok(Json(json!({ "users": users })))
 }
 
-/// GET /admin/users/{id}: one player's games, latest first.
-pub async fn user_games(State(state): State<AppState>, _admin: Admin, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "games": store::user_games(&state.db, id)? })))
+/// GET /admin/users/{id}: everything about one player: their account, sessions,
+/// devices and games.
+pub async fn user(State(state): State<AppState>, _admin: Admin, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let user = store::user(&state.db, crate::db::now_ms(), id)?.ok_or(ApiError::NotFound)?;
+    let admin = is_admin(state.config.admins_file.as_deref(), &user.email);
+    let mut row = serde_json::to_value(&user).map_err(anyhow::Error::from)?;
+    row["admin"] = json!(admin);
+    Ok(Json(json!({
+        "user": row,
+        "sessions": store::sessions(&state.db, id)?,
+        "devices": store::devices(&state.db, id)?,
+        "games": store::user_games(&state.db, id)?,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct Disabling {
+    disabled: bool,
+}
+
+/// POST /admin/users/{id}/disabled: turns an account off (signing it out everywhere)
+/// or back on. Admins can't turn themselves off.
+pub async fn set_disabled(State(state): State<AppState>, Admin(me): Admin, Path(id): Path<i64>, Json(request): Json<Disabling>) -> ApiResult<Json<Value>> {
+    if id == me.id && request.disabled {
+        return Err(ApiError::BadRequest("You can't turn off your own account.".to_string()));
+    }
+    let user = store::user(&state.db, crate::db::now_ms(), id)?.ok_or(ApiError::NotFound)?;
+    store::set_disabled(&state.db, id, request.disabled)?;
+    tracing::info!(admin = me.id, user = id, email = %user.email, disabled = request.disabled, "an admin changed an account");
+    Ok(Json(json!({"disabled": request.disabled})))
+}
+
+/// A game by its address, for the admin panel, whoever's in it.
+fn game_row(state: &AppState, slug: &str) -> ApiResult<store::GameRow> {
+    store::by_slug(&state.db, slug)?.ok_or(ApiError::NotFound)
+}
+
+/// GET /admin/games/{slug}: everything about one game: its story, party (with each
+/// one's account and character), rounds and what each cost, what's waiting, and the
+/// whole world as the DM sees it, its notes included.
+pub async fn game(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    let now = crate::db::now_ms();
+    let online = state.hub.online(game.id);
+    let file = state.config.admins_file.as_deref();
+    let members = store::members(&state.db, game.id)?;
+    let party: Vec<Value> = members
+        .iter()
+        .map(|member| {
+            let account = store::user(&state.db, now, member.user_id).ok().flatten();
+            let character = game.state.entities.iter().find(|entity| entity.id == member.entity_id);
+            json!({
+                "user_id": member.user_id, "name": member.name, "role": member.role, "joined_at": member.joined_at, "notify": member.notify,
+                "online": online.contains(&member.user_id),
+                "email": account.as_ref().map(|account| account.email.clone()),
+                "admin": account.as_ref().is_some_and(|account| is_admin(file, &account.email)),
+                "disabled": account.as_ref().is_some_and(|account| account.disabled_at.is_some()),
+                "character": character,
+            })
+        })
+        .collect();
+    let prompt = game.prompt_id.as_deref().and_then(|id| state.prompts.iter().find(|prompt| prompt.id == id));
+    let costs = store::round_costs(&state.db, game.id)?;
+    let times = store::round_times(&state.db, game.id)?;
+    let rounds: Vec<Value> = store::rounds(&state.db, game.id)?
+        .iter()
+        .map(|round| {
+            let cost = costs.iter().find(|cost| cost.round == round.round);
+            json!({
+                "round": round.round, "summary": round.summary, "narration": round.narration,
+                "actions": round.actions.len(), "rolls": round.rolls.len(), "effects": round.effects.len(), "speech": round.speech.len(),
+                "played_at": times.iter().find(|(number, _)| *number == round.round).map(|(_, at)| *at),
+                "tries": cost.map_or(0, |cost| cost.tries), "cost_usd": cost.map_or(0.0, |cost| cost.cost_usd),
+            })
+        })
+        .collect();
+    let pending: Vec<Value> = store::pending_actions(&state.db, game.id)?.iter().filter(|action| action.user_id != store::SYSTEM).map(|action| crate::api::pending_view(action, &members)).collect();
+    Ok(Json(json!({
+        "game": {
+            "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id,
+            "tileset": game.tileset, "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
+            "prompt": prompt.map(|prompt| json!({"id": prompt.id, "title": prompt.title, "length": prompt.length, "difficulty": prompt.difficulty, "content": prompt.content})),
+            "updated_at": game.updated_at,
+            "watch_link": store::watch_token(&state.db, game.id)?.is_some(),
+            "watching": state.hub.watching(game.id),
+            "playing": state.tables.is_playing(game.id), "paused": state.tables.paused(game.id), "plays_at": state.tables.plays_at(game.id, game.round),
+        },
+        "counts": store::game_counts(&state.db, game.id)?,
+        "cost_usd": costs.iter().map(|cost| cost.cost_usd).sum::<f64>(),
+        "tries": costs.iter().map(|cost| cost.tries).sum::<i64>(),
+        "party": party,
+        "rounds": rounds,
+        "pending": pending,
+        "world": {
+            "quest": game.state.quest, "notes": game.state.notes, "weather": game.state.weather,
+            "width": game.state.width, "height": game.state.height, "props": game.state.props.len(),
+            "entities": game.state.entities,
+        },
+    })))
+}
+
+/// POST /admin/games/{slug}/end: ends a game for everyone.
+pub async fn end_game(State(state): State<AppState>, Admin(me): Admin, Path(slug): Path<String>) -> ApiResult<StatusCode> {
+    let game = game_row(&state, &slug)?;
+    if store::end(&state.db, game.id)? {
+        state.tables.log(&game, "end", json!({"reason": "ended by an admin", "admin": me.id, "rounds": game.round}));
+        state.hub.publish(game.id, "game_over", json!({"reason": "The people who run the game ended it."}))?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// POST /admin/games/{slug}/members/{user_id}/remove: takes a player out of a game,
+/// with their character. Whoever made it can't be; ending the game does that.
+pub async fn remove_member(State(state): State<AppState>, Admin(me): Admin, Path((slug, user_id)): Path<(String, i64)>) -> ApiResult<StatusCode> {
+    let game = game_row(&state, &slug)?;
+    let member = store::members(&state.db, game.id)?.into_iter().find(|member| member.user_id == user_id).ok_or(ApiError::NotFound)?;
+    if member.role == store::OWNER {
+        return Err(ApiError::BadRequest("Whoever made the game can't be taken out of it. End the game instead.".to_string()));
+    }
+    if store::remove_member(&state.db, game.id, user_id)?.is_some() {
+        state.tables.log(&game, "member_removed", json!({"user": user_id, "name": member.name, "admin": me.id}));
+        state.hub.publish(game.id, "member_left", json!({"user_id": user_id, "name": member.name}))?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// GET /admin/games/{slug}/view: the game as a spectator sees it, without its
+/// spectator link, so admins can watch any game.
+pub async fn view(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(crate::api::spectator_view(&state, &game_row(&state, &slug)?)?))
+}
+
+/// GET /admin/games/{slug}/view/events: its events as a spectator gets them. An
+/// admin watching isn't counted among the spectators the party sees.
+pub async fn view_events(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(slug): Path<String>,
+    Query(query): Query<crate::api::After>,
+    headers: HeaderMap,
+) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
+    let game = game_row(&state, &slug)?;
+    Ok(crate::api::event_stream(&state, game.id, crate::api::resume_from(&headers, &query), (), crate::api::Audience::Spectator(None)))
+}
+
+/// GET /admin/games/{slug}/view/poll: long polling, likewise.
+pub async fn view_poll(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>, Query(query): Query<crate::api::After>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    let events = crate::api::wait_for_events(&state, game.id, query.after.unwrap_or(0)).await?;
+    let last = events.last().map(|event| event.seq);
+    let events: Vec<_> = events.iter().filter(|event| crate::api::for_spectators(event)).collect();
+    Ok(Json(json!({"events": events, "last_seq": last, "online": state.hub.online(game.id), "watching": state.hub.watching(game.id)})))
 }
 
 #[cfg(test)]

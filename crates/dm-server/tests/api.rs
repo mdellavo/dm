@@ -698,6 +698,72 @@ async fn a_library_games_secrets_reach_the_dm_but_never_the_players() {
     assert!(!view.to_string().contains("Gull Wife"), "the game view leaks the guide");
 }
 
+#[tokio::test]
+async fn admins_see_games_and_players_whole_and_can_end_remove_and_disable() {
+    let admins = std::env::temp_dir().join(format!("dm-admins-moderate-{}", std::process::id()));
+    std::fs::write(&admins, "carol@example.com\n").unwrap();
+    let file = admins.clone();
+    let server = serve_with(move |config| config.admins_file = Some(file)).await;
+    let (alice, slug, seq) = started_game(&server).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let (_, invite) = alice.post(&format!("/api/games/{slug}/invites"), json!({})).await;
+    bob.post(&format!("/api/games/{slug}/join"), json!({"invite": invite["token"]})).await;
+    let carol = sign_in(&server, "carol@example.com", Some("Carol"), false).await;
+
+    // Only admins, and they see everything.
+    assert_eq!(alice.get(&format!("/api/admin/games/{slug}")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.post(&format!("/api/admin/games/{slug}/end"), json!({})).await.0, StatusCode::NOT_FOUND);
+    let (status, detail) = carol.get(&format!("/api/admin/games/{slug}")).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let party = detail["party"].as_array().unwrap();
+    assert_eq!(party.len(), 2);
+    assert!(party.iter().any(|member| member["email"] == "bob@example.com" && member["role"] == "player"), "{detail}");
+    assert_eq!(detail["rounds"].as_array().unwrap().len(), 1);
+    assert!(detail["world"]["entities"].is_array());
+
+    // Admins watch any game, without its link, and aren't counted as watching.
+    let (status, view) = carol.get(&format!("/api/admin/games/{slug}/view")).await;
+    assert_eq!((status, view["spectator"].as_bool()), (StatusCode::OK, Some(true)), "{view}");
+    assert!(view.get("chat").is_none());
+    assert_eq!(view["watching"], 0);
+
+    // Taking Bob out of the game: his place, his character and his access go.
+    let bob_id = party.iter().find(|member| member["email"] == "bob@example.com").unwrap()["user_id"].as_i64().unwrap();
+    let alice_id = party.iter().find(|member| member["role"] == "owner").unwrap()["user_id"].as_i64().unwrap();
+    assert_eq!(carol.post(&format!("/api/admin/games/{slug}/members/{alice_id}/remove"), json!({})).await.0, StatusCode::BAD_REQUEST, "not the owner");
+    assert_eq!(carol.post(&format!("/api/admin/games/{slug}/members/{bob_id}/remove"), json!({})).await.0, StatusCode::NO_CONTENT);
+    alice.wait_for(&slug, "member_left", seq).await;
+    let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["members"].as_array().unwrap().len(), 1);
+    assert!(!game["state"]["entities"].as_array().unwrap().iter().any(|entity| entity["id"] == "bob"), "his character is gone: {game}");
+    let (_, theirs) = bob.get(&format!("/api/games/{slug}")).await;
+    assert!(theirs.get("chat").is_none(), "he no longer sees the party: {theirs}");
+
+    // Ending it, for everyone.
+    assert_eq!(carol.post(&format!("/api/admin/games/{slug}/end"), json!({})).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(alice.get(&format!("/api/games/{slug}")).await.1["status"], "over");
+
+    // Turning Bob's account off signs him out, and he can't sign back in.
+    let (_, detail) = carol.get(&format!("/api/admin/users/{bob_id}")).await;
+    assert_eq!((detail["user"]["email"].as_str(), detail["sessions"].as_array().map(Vec::len)), (Some("bob@example.com"), Some(1)), "{detail}");
+    let carol_id = carol.get("/api/me").await.1["id"].as_i64().unwrap();
+    assert_eq!(carol.post(&format!("/api/admin/users/{carol_id}/disabled"), json!({"disabled": true})).await.0, StatusCode::BAD_REQUEST, "not herself");
+    assert_eq!(carol.post(&format!("/api/admin/users/{bob_id}/disabled"), json!({"disabled": true})).await.0, StatusCode::OK);
+    assert_eq!(bob.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
+    let http = reqwest::Client::new();
+    http.post(format!("{}/api/auth/login", server.base)).json(&json!({"email": "bob@example.com"})).send().await.unwrap();
+    let body = server.outbox.sent.lock().unwrap().iter().rev().find(|sent| sent.to == "bob@example.com").unwrap().body.clone();
+    let code = &body.split("code: ").nth(1).unwrap()[..6];
+    let refused = http.post(format!("{}/api/auth/verify", server.base)).json(&json!({"email": "bob@example.com", "code": code})).send().await.unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let (_, users) = carol.get("/api/admin/users").await;
+    assert!(users["users"].as_array().unwrap().iter().any(|user| user["email"] == "bob@example.com" && user["disabled_at"].is_i64()));
+    // And back on.
+    assert_eq!(carol.post(&format!("/api/admin/users/{bob_id}/disabled"), json!({"disabled": false})).await.0, StatusCode::OK);
+    sign_in(&server, "bob@example.com", None, false).await;
+    std::fs::remove_file(&admins).ok();
+}
+
 /// Makes a game with Alice and starts it, returning her and its slug once the opening
 /// has played.
 async fn started_game(server: &Server) -> (Player, String, i64) {

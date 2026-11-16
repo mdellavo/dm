@@ -9,12 +9,14 @@ import { ApiError, get, post } from "./api";
 import type { ChatMessage, Draft, GameEvent, GameView, LobbyView, Pending, PlayedRound, WatchView } from "./types";
 
 /// Event kinds that change so much it's simplest to fetch the game again.
-const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "game_over", "join_requested", "request_decided", "watch_changed"]);
+const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "member_left", "game_over", "join_requested", "request_decided", "watch_changed"]);
 const LINK_OFF = "The party has stopped sharing this game. Ask them for a new link.";
+const REMOVED = "You've been taken out of this game by the people who run the server.";
 
 /// Which game to follow: by its address, as a member or someone with its link, or
 /// by its spectator link's token.
-export type Following = { slug: string } | { watch: string };
+/// A game you're in, one you watch by its spectator link, or (for admins) any game.
+export type Following = { slug: string } | { watch: string } | { admin: string };
 const FAILURES_BEFORE_POLLING = 3;
 /// Chat comes a page at a time, as the server sends it.
 const CHAT_PAGE = 50;
@@ -70,7 +72,7 @@ export class LiveGame {
 
   constructor(following: Following) {
     this.#slug = "slug" in following ? following.slug : "";
-    this.#base = "slug" in following ? `/games/${following.slug}` : `/watch/${following.watch}`;
+    this.#base = "slug" in following ? `/games/${following.slug}` : "watch" in following ? `/watch/${following.watch}` : `/admin/games/${following.admin}/view`;
   }
 
   /// The game, if you're in it.
@@ -186,6 +188,11 @@ export class LiveGame {
     }
     if (event.kind === "watch_closed") {
       this.error = LINK_OFF;
+      this.close();
+      return;
+    }
+    if (event.kind === "removed") {
+      this.error = REMOVED;
       this.close();
       return;
     }

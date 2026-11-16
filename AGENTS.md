@@ -425,6 +425,22 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - Admins are the emails in `DM_ADMINS_FILE`, read on every request, so editing
     the file takes effect at once. `/api/me` says `admin: true` for them.
   - Anyone else gets a 404 from `/api/admin`, as if it didn't exist.
+  - **Game and player screens** (`routes/AdminGame.svelte` at `/admin/games/{slug}`,
+    `routes/AdminUser.svelte` at `/admin/users/{id}`) show everything: a game's
+    party with accounts and characters, rounds and their cost, what's waiting, the
+    whole world and the DM's notes; a player's account, sessions, devices and games.
+  - **Admin powers**, each confirmed on the page (`ConfirmButton`, never `confirm()`):
+    end a game (`POST /api/admin/games/{slug}/end`), take a player out of a game
+    with their character (`.../members/{user_id}/remove`; never the owner), and turn
+    an account off or on (`POST /api/admin/users/{id}/disabled`; never your own).
+    A disabled account (`users.disabled_at`) is signed out everywhere and can't sign
+    in or use a session.
+  - **Watching any game:** `/admin/games/{slug}/watch` shows it as a spectator does,
+    without its link, through `/api/admin/games/{slug}/view` (and `/events`,
+    `/poll`). Admins watching aren't counted among the party's spectators.
+  - A removed player's event stream ends with a `removed` event (`Audience::Member`
+    rechecks membership whenever it wakes), so they stop seeing the party's chat at
+    once.
   - Its SQL is in `store.rs` (`totals`, `days`, `recent_games`, `users`,
     `user_games`). Cost comes from
     `spend`, so it counts every attempt at a round.

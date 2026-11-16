@@ -8,6 +8,8 @@
   import NewGame from "./routes/NewGame.svelte";
   import Game from "./routes/Game.svelte";
   import Admin from "./routes/Admin.svelte";
+  import AdminGame from "./routes/AdminGame.svelte";
+  import AdminUser from "./routes/AdminUser.svelte";
   import NamePrompt from "./components/NamePrompt.svelte";
   import Profile from "./components/Profile.svelte";
 
@@ -56,6 +58,12 @@
     <NewGame />
   {:else if route.name === "admin"}
     <Admin />
+  {:else if route.name === "admin-game"}
+    {#key route.slug}<AdminGame slug={route.slug} />{/key}
+  {:else if route.name === "admin-user"}
+    {#key route.id}<AdminUser id={route.id} />{/key}
+  {:else if route.name === "admin-watch"}
+    {#key route.slug}<Game spectate={route.slug} />{/key}
   {:else if route.name === "game"}
     {#key route.slug}
       <Game slug={route.slug} invite={route.invite} />

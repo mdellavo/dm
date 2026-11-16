@@ -55,6 +55,64 @@ export interface AdminUser {
   devices: number;
   cost_usd: number;
   cost_day_usd: number;
+  disabled_at: number | null;
+}
+
+/// Everything about a game, for the admin panel (`admin::game`).
+export interface AdminGameDetail {
+  game: {
+    slug: string;
+    premise: string;
+    status: Status;
+    round: number;
+    owner_id: number;
+    tileset: string;
+    tone: string;
+    prompt: { id: string; title: string; length: string | null; difficulty: string | null; content: string | null } | null;
+    updated_at: number;
+    watch_link: boolean;
+    watching: number;
+    playing: boolean;
+    paused: string | null;
+    plays_at: number | null;
+  };
+  counts: { created_at: number; chat_messages: number; log_entries: number; invites: number; join_requests: number };
+  cost_usd: number;
+  tries: number;
+  party: {
+    user_id: number;
+    name: string;
+    role: "owner" | "player";
+    joined_at: number;
+    notify: boolean;
+    online: boolean;
+    email: string | null;
+    admin: boolean;
+    disabled: boolean;
+    character: Entity | null;
+  }[];
+  rounds: {
+    round: number;
+    summary: string;
+    narration: string;
+    actions: number;
+    rolls: number;
+    effects: number;
+    speech: number;
+    played_at: number | null;
+    tries: number;
+    cost_usd: number;
+  }[];
+  pending: Pending[];
+  world: { quest: string; notes: string; weather: string | null; width: number; height: number; props: number; entities: Entity[] };
+}
+
+/// Everything about a player, for the admin panel (`admin::user`).
+export interface AdminUserDetail {
+  user: AdminUser;
+  sessions: { created_at: number; last_seen: number; expires_at: number }[];
+  devices: { service: string; created_at: number }[];
+  games: AdminUserGame[];
 }
 
 /// One of a player's games, for the admin panel (`store::UserGame`).

@@ -5,6 +5,9 @@ export type Route =
   | { name: "home" }
   | { name: "new" }
   | { name: "admin" }
+  | { name: "admin-game"; slug: string }
+  | { name: "admin-watch"; slug: string }
+  | { name: "admin-user"; id: number }
   | { name: "login"; token: string | null; error: string | null }
   | { name: "game"; slug: string; invite: string | null }
   | { name: "watch"; token: string }
@@ -15,6 +18,10 @@ function parse(url: URL): Route {
   if (path === "/") return { name: "home" };
   if (path === "/new") return { name: "new" };
   if (path === "/admin") return { name: "admin" };
+  const adminGame = path.match(/^\/admin\/games\/([a-z0-9-]+)(\/watch)?$/);
+  if (adminGame) return adminGame[2] ? { name: "admin-watch", slug: adminGame[1]! } : { name: "admin-game", slug: adminGame[1]! };
+  const adminUser = path.match(/^\/admin\/users\/(\d+)$/);
+  if (adminUser) return { name: "admin-user", id: Number(adminUser[1]) };
   if (path === "/login") return { name: "login", token: url.searchParams.get("token"), error: url.searchParams.get("error") };
   const game = path.match(/^\/g\/([a-z0-9-]+)$/);
   if (game) return { name: "game", slug: game[1]!, invite: url.searchParams.get("invite") };
