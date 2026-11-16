@@ -738,6 +738,16 @@ async fn admins_see_games_and_players_whole_and_can_end_remove_and_disable() {
     assert!(!game["state"]["entities"].as_array().unwrap().iter().any(|entity| entity["id"] == "bob"), "his character is gone: {game}");
     let (_, theirs) = bob.get(&format!("/api/games/{slug}")).await;
     assert!(theirs.get("chat").is_none(), "he no longer sees the party: {theirs}");
+    // And he's banned: no way back in, however he tries, until an admin lets him.
+    assert_eq!(theirs["banned"], true, "{theirs}");
+    let (_, fresh) = alice.post(&format!("/api/games/{slug}/invites"), json!({})).await;
+    assert_eq!(bob.post(&format!("/api/games/{slug}/join"), json!({"invite": fresh["token"]})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(bob.post(&format!("/api/games/{slug}/requests"), json!({})).await.0, StatusCode::FORBIDDEN);
+    let (_, detail) = carol.get(&format!("/api/admin/games/{slug}")).await;
+    assert_eq!(detail["banned"][0]["email"], "bob@example.com", "{detail}");
+    assert_eq!(carol.post(&format!("/api/admin/games/{slug}/bans/{bob_id}/remove"), json!({})).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(bob.get(&format!("/api/games/{slug}")).await.1["banned"], false);
+    assert_eq!(bob.post(&format!("/api/games/{slug}/requests"), json!({})).await.0, StatusCode::CREATED, "he can ask again");
 
     // Ending it, for everyone.
     assert_eq!(carol.post(&format!("/api/admin/games/{slug}/end"), json!({})).await.0, StatusCode::NO_CONTENT);

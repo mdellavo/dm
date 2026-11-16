@@ -1013,6 +1013,57 @@ pub fn remove_member(db: &Database, game_id: i64, user_id: i64) -> Result<Option
     })
 }
 
+/// Bans a player from a game, so they can't join it again by any way, and turns down
+/// any request of theirs still waiting.
+pub fn ban(db: &Database, game_id: i64, user_id: i64, by: i64) -> Result<()> {
+    db.transaction(|transaction| {
+        let now = now_ms();
+        transaction.execute(
+            "INSERT INTO game_bans (game_id, user_id, banned_at, banned_by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+            params![game_id, user_id, now, by],
+        )?;
+        transaction.execute(
+            "UPDATE join_requests SET status = ?3, decided_at = ?4 WHERE game_id = ?1 AND user_id = ?2 AND status = ?5",
+            params![game_id, user_id, DENIED, now, PENDING],
+        )?;
+        Ok(())
+    })
+}
+
+/// Lets a banned player join again. Says whether they were banned.
+pub fn unban(db: &Database, game_id: i64, user_id: i64) -> Result<bool> {
+    Ok(db.with(|connection| connection.execute("DELETE FROM game_bans WHERE game_id = ?1 AND user_id = ?2", params![game_id, user_id]))? == 1)
+}
+
+pub fn is_banned(db: &Database, game_id: i64, user_id: i64) -> Result<bool> {
+    db.with(|connection| {
+        connection.query_row("SELECT EXISTS (SELECT 1 FROM game_bans WHERE game_id = ?1 AND user_id = ?2)", params![game_id, user_id], |row| row.get(0))
+    })
+}
+
+/// A player banned from a game, for the admin panel.
+#[derive(Debug, Clone, Serialize)]
+pub struct BanRow {
+    pub user_id: i64,
+    pub name: Option<String>,
+    pub email: String,
+    pub banned_at: i64,
+    pub banned_by: Option<String>,
+}
+
+pub fn bans(db: &Database, game_id: i64) -> Result<Vec<BanRow>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT users.id, users.display_name, users.email, game_bans.banned_at, COALESCE(admins.display_name, admins.email)
+                 FROM game_bans JOIN users ON users.id = game_bans.user_id LEFT JOIN users AS admins ON admins.id = game_bans.banned_by
+                 WHERE game_bans.game_id = ?1 ORDER BY game_bans.banned_at DESC",
+            )?
+            .query_map(params![game_id], |row| Ok(BanRow { user_id: row.get(0)?, name: row.get(1)?, email: row.get(2)?, banned_at: row.get(3)?, banned_by: row.get(4)? }))?
+            .collect()
+    })
+}
+
 /// What a game's rounds have cost: each round tried, how many tries, and the total.
 #[derive(Debug, Clone, Serialize)]
 pub struct RoundCost {

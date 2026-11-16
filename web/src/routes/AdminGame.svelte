@@ -35,6 +35,11 @@
     await load();
   }
 
+  async function unban(userId: number) {
+    await post(`/admin/games/${slug}/bans/${userId}/remove`);
+    await load();
+  }
+
   function money(usd: number) {
     if (usd === 0) return "$0";
     return usd < 1 ? `${(usd * 100).toFixed(1)}¢` : `$${usd.toFixed(2)}`;
@@ -115,7 +120,7 @@
                 <td>{member.notify ? "On" : "Off"}</td>
                 <td class="end">
                   {#if member.role !== "owner"}
-                    <ConfirmButton label="Remove" question="Take {member.name} out?" yes="Remove" onconfirm={() => remove(member.user_id)} />
+                    <ConfirmButton label="Remove" question="Take {member.name} out and ban them from this game?" yes="Remove and ban" onconfirm={() => remove(member.user_id)} />
                   {/if}
                 </td>
               </tr>
@@ -124,6 +129,24 @@
         </table>
       </div>
     </section>
+
+    {#if detail.banned.length}
+      <section class="card stack">
+        <h2>Banned</h2>
+        <p class="faint small">Removed from this game, and kept out of it: no invite or request lets them back in.</p>
+        <ul class="plain banned">
+          {#each detail.banned as banned (banned.user_id)}
+            <li>
+              <span>
+                <a href="/admin/users/{banned.user_id}" onclick={link}><strong>{banned.name ?? banned.email}</strong></a>
+                <span class="faint small">{banned.email} · banned {relativeTime(banned.banned_at)}{banned.banned_by ? ` by ${banned.banned_by}` : ""}</span>
+              </span>
+              <ConfirmButton label="Let back in" question="Let them join again?" yes="Let back in" danger={false} onconfirm={() => unban(banned.user_id)} />
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
 
     {#if detail.pending.length}
       <section class="card stack">
@@ -237,5 +260,7 @@
   .items { max-width: 18rem; }
   .notes { margin: 0; white-space: pre-wrap; font-size: 0.9rem; line-height: 1.5; background: var(--surface-2); padding: 0.7rem 0.9rem; border-radius: 8px; }
   .plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; font-size: 0.9rem; }
+  .banned li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.35rem 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  .banned li > span { display: grid; gap: 0.05rem; }
   @media (max-width: 600px) { .facts { grid-template-columns: 1fr; } .facts dt { margin-top: 0.3rem; } }
 </style>

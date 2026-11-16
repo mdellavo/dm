@@ -104,6 +104,7 @@ export interface AdminGameDetail {
     cost_usd: number;
   }[];
   pending: Pending[];
+  banned: { user_id: number; name: string | null; email: string; banned_at: number; banned_by: string | null }[];
   world: { quest: string; notes: string; weather: string | null; width: number; height: number; props: number; entities: Entity[] };
 }
 
@@ -296,6 +297,8 @@ export interface LobbyView {
   invited_by: string | null;
   /// Your latest request to join, if you've asked.
   request: { status: JoinRequest["status"]; decided_by: string | null; created_at: number } | null;
+  /// Whether an admin removed you from it, so you can't join again.
+  banned?: boolean;
 }
 
 export interface GameView {

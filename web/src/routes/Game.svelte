@@ -264,6 +264,8 @@
       <p class="muted">Joining…</p>
     {:else if lobby.status === "over"}
       <p class="muted">This game is over.</p>
+    {:else if lobby.banned}
+      <p class="muted">You were removed from this game and can't join it again.</p>
     {:else if lobby.invited_by}
       <p>{lobby.invited_by} invited you to play.</p>
       <button class="primary" onclick={() => join()}>Join the party</button>

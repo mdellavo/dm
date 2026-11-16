@@ -180,6 +180,7 @@ pub async fn game(State(state): State<AppState>, _admin: Admin, Path(slug): Path
         "cost_usd": costs.iter().map(|cost| cost.cost_usd).sum::<f64>(),
         "tries": costs.iter().map(|cost| cost.tries).sum::<i64>(),
         "party": party,
+        "banned": store::bans(&state.db, game.id)?,
         "rounds": rounds,
         "pending": pending,
         "world": {
@@ -201,17 +202,31 @@ pub async fn end_game(State(state): State<AppState>, Admin(me): Admin, Path(slug
 }
 
 /// POST /admin/games/{slug}/members/{user_id}/remove: takes a player out of a game,
-/// with their character. Whoever made it can't be; ending the game does that.
+/// with their character, and bans them from it, so they can't join again by an
+/// invite or a request until an admin lets them back in. Whoever made it can't be
+/// taken out; ending the game does that.
 pub async fn remove_member(State(state): State<AppState>, Admin(me): Admin, Path((slug, user_id)): Path<(String, i64)>) -> ApiResult<StatusCode> {
     let game = game_row(&state, &slug)?;
     let member = store::members(&state.db, game.id)?.into_iter().find(|member| member.user_id == user_id).ok_or(ApiError::NotFound)?;
     if member.role == store::OWNER {
         return Err(ApiError::BadRequest("Whoever made the game can't be taken out of it. End the game instead.".to_string()));
     }
+    store::ban(&state.db, game.id, user_id, me.id)?;
     if store::remove_member(&state.db, game.id, user_id)?.is_some() {
-        state.tables.log(&game, "member_removed", json!({"user": user_id, "name": member.name, "admin": me.id}));
+        state.tables.log(&game, "member_removed", json!({"user": user_id, "name": member.name, "admin": me.id, "banned": true}));
         state.hub.publish(game.id, "member_left", json!({"user_id": user_id, "name": member.name}))?;
     }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// POST /admin/games/{slug}/bans/{user_id}/remove: lets a banned player join the
+/// game again (by an invite or a request, like anyone else).
+pub async fn unban(State(state): State<AppState>, Admin(me): Admin, Path((slug, user_id)): Path<(String, i64)>) -> ApiResult<StatusCode> {
+    let game = game_row(&state, &slug)?;
+    if !store::unban(&state.db, game.id, user_id)? {
+        return Err(ApiError::NotFound);
+    }
+    state.tables.log(&game, "unbanned", json!({"user": user_id, "admin": me.id}));
     Ok(StatusCode::NO_CONTENT)
 }
 

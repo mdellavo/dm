@@ -90,6 +90,7 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/games/{slug}", get(admin::game))
         .route("/admin/games/{slug}/end", post(admin::end_game))
         .route("/admin/games/{slug}/members/{user_id}/remove", post(admin::remove_member))
+        .route("/admin/games/{slug}/bans/{user_id}/remove", post(admin::unban))
         .route("/admin/games/{slug}/view", get(admin::view))
         .route("/admin/games/{slug}/view/events", get(admin::view_events))
         .route("/admin/games/{slug}/view/poll", get(admin::view_poll))

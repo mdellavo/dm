@@ -431,13 +431,18 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     whole world and the DM's notes; a player's account, sessions, devices and games.
   - **Admin powers**, each confirmed on the page (`ConfirmButton`, never `confirm()`):
     end a game (`POST /api/admin/games/{slug}/end`), take a player out of a game
-    with their character (`.../members/{user_id}/remove`; never the owner), and turn
+    with their character and ban them from it (`.../members/{user_id}/remove`; never
+    the owner), let them back in (`.../bans/{user_id}/remove`), and turn
     an account off or on (`POST /api/admin/users/{id}/disabled`; never your own).
     A disabled account (`users.disabled_at`) is signed out everywhere and can't sign
     in or use a session.
   - **Watching any game:** `/admin/games/{slug}/watch` shows it as a spectator does,
     without its link, through `/api/admin/games/{slug}/view` (and `/events`,
     `/poll`). Admins watching aren't counted among the party's spectators.
+  - **Bans** (`game_bans`) are per game. `admit` refuses a banned player however
+    they come (invite link, email invite, an approved request), asking to join is
+    refused, and banning turns down their waiting requests. Their view of the game
+    says `banned`.
   - A removed player's event stream ends with a `removed` event (`Audience::Member`
     rechecks membership whenever it wakes), so they stop seeing the party's chat at
     once.

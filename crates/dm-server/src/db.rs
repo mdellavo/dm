@@ -194,6 +194,15 @@ const MIGRATIONS: &[&str] = &["
 ", "
     -- When an admin turned the account off, if they did: it can't sign in.
     ALTER TABLE users ADD COLUMN disabled_at INTEGER;
+", "
+    -- Players an admin took out of a game, who can't join it again.
+    CREATE TABLE game_bans (
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        banned_at INTEGER NOT NULL,
+        banned_by INTEGER NOT NULL REFERENCES users (id),
+        PRIMARY KEY (game_id, user_id)
+    );
 "];
 
 #[derive(Debug)]

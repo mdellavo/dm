@@ -116,6 +116,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
         let request = store::latest_request(&state.db, game.id, user.id)?;
         return Ok(json!({
             "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round,
+            "banned": store::is_banned(&state.db, game.id, user.id)?,
             "member": false, "party": members.iter().map(|member| &member.name).collect::<Vec<_>>(),
             "full": members.len() >= MAX_PARTY,
             "invited_by": store::email_invited_by(&state.db, game.id, &user.email)?,
@@ -309,8 +310,10 @@ fn check_room(state: &AppState, game: &GameRow) -> ApiResult<()> {
     Ok(())
 }
 
-/// Makes someone a member, however they got in, and tells the party.
+/// Makes someone a member, however they got in, and tells the party. Nobody banned
+/// from the game gets in, whatever invite they have.
 fn admit(state: &AppState, game: &GameRow, user_id: i64, name: &str, how: &str) -> ApiResult<Member> {
+    refuse_banned(state, game, user_id)?;
     let member = store::add_member(&state.db, game, user_id, name)?;
     store::settle_requests_for(&state.db, game.id, user_id)?;
     state.tables.log(game, "joined", json!({"user_id": user_id, "name": name, "entity_id": member.entity_id, "how": how}));
@@ -320,10 +323,19 @@ fn admit(state: &AppState, game: &GameRow, user_id: i64, name: &str, how: &str) 
     Ok(member)
 }
 
+/// Refuses someone banned from the game.
+fn refuse_banned(state: &AppState, game: &GameRow, user_id: i64) -> ApiResult<()> {
+    if store::is_banned(&state.db, game.id, user_id)? {
+        return Err(ApiError::Forbidden("You've been removed from this game and can't join it again.".to_string()));
+    }
+    Ok(())
+}
+
 /// Asks the party to be let in, for someone with the link but no invite.
 pub async fn request_to_join(State(state): State<AppState>, user: User, Path(slug): Path<String>) -> ApiResult<(StatusCode, Json<Value>)> {
     user.name()?;
     let game = find(&state, &slug)?;
+    refuse_banned(&state, &game, user.id)?;
     if store::member(&state.db, game.id, user.id)?.is_some() {
         return Err(ApiError::Conflict("You're already in this game.".to_string()));
     }
@@ -356,6 +368,7 @@ pub async fn decide(State(state): State<AppState>, user: User, Path((slug, id)):
     let request = store::request_by_id(&state.db, game.id, id)?.ok_or(ApiError::NotFound)?;
     if decision.approve {
         check_room(&state, &game)?;
+        refuse_banned(&state, &game, request.user_id)?;
     }
     if !store::decide_request(&state.db, game.id, id, decision.approve, user.id)? {
         let settled = store::request_by_id(&state.db, game.id, id)?.ok_or(ApiError::NotFound)?;
