@@ -162,7 +162,7 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     light (`Projectiles.beam`); money gained floats up.
   - **Acting from the map:** picking a square (a click, or a tap) opens a panel over
     the map with things to do there ("Attack the Goblin", "Go to the grass"). Like
-    the command palette, they only fill the action box.
+    the command palette, picking one sends it at once.
   - `prefers-reduced-motion` turns off flicker, animation, turning, fades,
     projectiles, lunges, shaking and confetti.
   - **Wide screens:** from 960px the game fills the window and never scrolls as a
@@ -344,8 +344,9 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - They come from the DM's `suggestions` on the latest round (an optional
     `end_round` field, at most 4, stored in `game_rounds.suggestions_json`), and
     from the state: things near your character, your items, hurt allies.
-  - Picking one only fills the action box. Nothing is sent without pressing Act,
-    and the text still reaches Claude as a player's action like any other.
+  - Picking one sends it at once as the player's action (`ActionBox.sendCommand`),
+    leaving anything being written in the box, and says "Sent" for a moment. The
+    text reaches Claude as a player's action like any other.
 - **Fog of war** (`dm-engine/src/fog.rs`): the party sees about `SIGHT` (6) squares
   from each character, along straight lines that walls, rock, trees and doors
   (`blocks_sight`) stop.
@@ -376,8 +377,8 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - `LEVEL_XP` is in both `sheet.rs` and `web/src/lib/sheet.ts`, and in the prompt's
     words. Change all three together.
   - In the web app, `CharacterSheet.svelte` opens from a party card. On your own
-    sheet, items and talents offer actions that only fill the action box
-    (`ActionBox`'s exported `add`), like the command palette.
+    sheet, items and talents offer actions that are sent at once
+    (`ActionBox`'s exported `sendCommand`), like the command palette.
 - **Sound** (`lib/sound.svelte.ts`, `Soundscape.svelte`, `SoundButton.svelte`) plays
   through the Web Audio API, so music loops without a gap and fades between tracks.
   - The server sends each game's `tone`: its prompt's, or one guessed from a custom

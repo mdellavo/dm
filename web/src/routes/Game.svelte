@@ -234,13 +234,13 @@
     if (window.confirm("End this game for everyone? It can't be restarted.")) await live.end();
   }
 
-  // An action picked on your character sheet goes in the action box, which on a
-  // phone means going back to the story, where the box is.
+  // An action picked on your character sheet or the map is sent at once, and the
+  // story shows it waiting: on a phone that means going back to the story.
   let actionBox: ActionBox | undefined = $state();
   function fromSheet(text: string) {
     if (narrow && view !== "story" && view !== "map") show("story");
     else if (!narrow && view === "chat") view = "story";
-    actionBox?.add(text);
+    actionBox?.sendCommand(text);
   }
 
   const DOCKED = $derived(DOCK.filter((item) => live.game || item.id !== "chat"));

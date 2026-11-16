@@ -1,8 +1,8 @@
 <script lang="ts">
   // Ready-made actions for this round, so playing on a phone takes a tap or two
   // rather than a paragraph. A row of the likeliest sits above the action box, and
-  // ⚡ (or Ctrl/⌘+K) opens all of them, grouped and searchable. Picking one adds it
-  // to the action box to send or change; nothing is sent from here.
+  // ⚡ (or Ctrl/⌘+K) opens all of them, grouped and searchable. Picking one sends it
+  // as the player's action at once (`onpick`), like pressing Act.
   import { commands, filter, GROUPS, type Command, type Group } from "../lib/commands";
   import { touch } from "../lib/device";
   import type { GameView } from "../lib/types";

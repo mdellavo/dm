@@ -5,7 +5,7 @@
   // their key's letter, and what a round did floats up from where it happened.
   // What's said aloud shows over the speaker's head, the hurt show how hurt they
   // are, and sounds come from where they happen, left or right. Picking a square
-  // offers things to do there, which only fill the action box.
+  // offers things to do there, sent at once as the player's action.
   // It's loaded on its own, so three.js isn't in the main bundle.
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
@@ -19,7 +19,7 @@
   // `onfail` is told when this browser can't draw in 3D (no WebGL), to show the
   // map another way. `effects` are the latest round's missiles and spells, drawn
   // flying when a new `round` arrives, and `speech` what was said in it. `onact`
-  // (for players) takes an action picked on the map, to fill the action box.
+  // (for players) takes an action picked on the map, to send.
   let {
     state: world,
     me,

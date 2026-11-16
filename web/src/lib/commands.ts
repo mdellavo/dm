@@ -3,8 +3,8 @@
 //
 // They come from what the DM suggested at the end of the last round, what's near
 // your character on the map, your talents, what you carry, and who in the party is
-// hurt, with a few that fit anywhere. Picking one only fills the action box;
-// nothing is sent until the player acts.
+// hurt, with a few that fit anywhere. Picking one sends it as the player's action,
+// like typing it and pressing Act.
 
 import { itemDescription } from "./look";
 import type { Entity, GameView } from "./types";

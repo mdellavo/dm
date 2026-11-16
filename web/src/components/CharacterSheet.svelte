@@ -2,7 +2,7 @@
   // A character's whole sheet, opened from their card: who they are, their health,
   // armour and level, ability scores, conditions, talents, and everything they carry.
   // On your own sheet, items and talents offer actions (use, equip, drop, give),
-  // which only fill the action box: the DM still decides what happens.
+  // which are sent as the player's action: the DM still decides what happens.
   import { health, itemDescription, playerColour } from "../lib/look";
   import { ABILITIES, isEquipped, itemActions, modifier, progress, signed } from "../lib/sheet";
   import type { Tileset } from "../lib/tileset";
@@ -183,7 +183,7 @@
       </section>
     {/if}
 
-    {#if onact}<p class="faint foot">An action from here goes in your action box, to change or send. The DM decides what happens.</p>{/if}
+    {#if onact}<p class="faint foot">An action from here is sent at once, as if you'd typed it. The DM decides what happens.</p>{/if}
   </div>
 </dialog>
 

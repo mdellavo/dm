@@ -12,9 +12,28 @@
   let error = $state<string | null>(null);
   let box: HTMLTextAreaElement | undefined = $state();
 
-  /// A command from the palette or a character sheet, added to what's written. On a
-  /// phone the keyboard stays away, so Act is one more tap; elsewhere, the cursor
-  /// waits at the end.
+  /// A ready-made action, picked from the palette, the map or a character sheet: sent
+  /// at once as its own action, leaving anything being written in the box.
+  export async function sendCommand(command: string) {
+    const text = command.trim().slice(0, MAX);
+    if (!text) return;
+    error = null;
+    try {
+      await live.act(text);
+      sent = text;
+      clearTimeout(sentTimer);
+      sentTimer = setTimeout(() => (sent = null), 3500);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+  /// The last ready-made action sent, said for a moment so the tap is seen to work.
+  let sent = $state<string | null>(null);
+  let sentTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /// A command added to what's written, to change before sending. On a phone the
+  /// keyboard stays away, so Act is one more tap; elsewhere, the cursor waits at the
+  /// end.
   export function add(command: string) {
     text = addTo(text, command).slice(0, MAX);
     if (touch) return;
@@ -77,7 +96,7 @@
       {/each}
     </ul>
   {/if}
-  <CommandPalette {game} onpick={add} />
+  <CommandPalette {game} onpick={sendCommand} />
   <label for="action" class="sr-only">What does your character do?</label>
   <textarea
     id="action"
@@ -91,7 +110,9 @@
   ></textarea>
   <div class="row foot">
     <span class="faint status">
-      {#if live.thinking !== null}
+      {#if sent}
+        <span class="sent">Sent: {sent}</span>
+      {:else if live.thinking !== null}
         The DM is playing the round. Anything you send now waits for the next.
       {:else if live.notice}
         <span class="error">{live.notice}</span>
@@ -120,6 +141,7 @@
   .foot { margin-top: 0.6rem; }
   .status { flex: 1; font-size: 0.85rem; min-width: 12rem; }
   .clock { font-variant-numeric: tabular-nums; color: var(--text); }
+  .sent { color: var(--good); }
   .clock.soon { color: var(--accent); }
   .count { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
   .count:not(.near) { visibility: hidden; }
