@@ -13,8 +13,8 @@
   import { sound, type Effect } from "../lib/sound.svelte";
   import type { Entity, GameState, GameView, PlayedRound, WatchView } from "../lib/types";
   import { voiceOf } from "../lib/voices";
-  import { character, narrator } from "../lib/voice/cast";
-  import { speaker, type Line } from "../lib/voice/speaker.svelte";
+  import { readRound } from "../lib/voice/read";
+  import { speaker } from "../lib/voice/speaker.svelte";
 
   // `me`: your character's ID, or null when watching.
   let { live, game, me }: { live: LiveGame; game: GameView | WatchView; me: string | null } = $props();
@@ -34,25 +34,23 @@
   $effect(() => {
     sound.setAmbience(game.status === "active" && game.rounds.length ? ambienceFor(game.state, game.tileset) : {});
   });
-  // Turning reading aloud off stops it at once.
+  // Turning reading aloud on reads the latest round at once, so it's heard working;
+  // turning it off stops it.
+  let reading = untrack(() => sound.voice);
   $effect(() => {
-    if (!sound.voice) speaker.stop();
+    const on = sound.voice;
+    if (on === reading) return;
+    reading = on;
+    if (!on) speaker.stop();
+    else {
+      const latest = untrack(() => game.rounds[game.rounds.length - 1]);
+      if (latest) untrack(() => readRound(latest, game.state, game.tone));
+    }
   });
 
-  /// Reads a round aloud, if that's on: the narration in the narrator's voice, then
-  /// each line said on the map in its speaker's.
+  /// Reads a new round aloud, if that's on.
   function readAloud(round: PlayedRound, state: GameState) {
-    if (!sound.voice || !sound.unlocked) return;
-    const voices = speaker.voices;
-    const teller = narrator(sound.narrator, game.tone, voices);
-    const lines: Line[] = [{ text: round.narration, cast: teller }];
-    if (sound.characters) {
-      for (const said of round.speech ?? []) {
-        const who = state.entities.find((entity) => entity.id === said.id);
-        lines.push({ text: said.line, cast: character(who, said.id, teller.voice, voices) });
-      }
-    }
-    speaker.read(lines);
+    if (sound.voice && speaker.supported) readRound(round, state, game.tone);
   }
 
   onDestroy(() => {

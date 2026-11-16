@@ -16,6 +16,13 @@ pub const MAX_ACTION_CHARS: usize = 500;
 pub struct Game {
     pub name: String,
     pub premise: String,
+    /// The story's tone, like "eerie" or "comedy", which the DM writes in.
+    #[serde(default)]
+    pub tone: String,
+    /// What the DM knows of the story that the players don't: a library prompt's
+    /// length, difficulty, cast, secrets and ending. Empty for a custom premise.
+    #[serde(default)]
+    pub guide: String,
     /// Rounds played so far. Round 0 is the opening, played before anyone acts.
     pub round: u32,
     pub state: GameState,
@@ -26,7 +33,7 @@ impl Game {
     pub fn new(name: String, premise: String, players: &[Player]) -> Self {
         let party: Vec<(String, String, String)> =
             players.iter().map(|player| (player.user_id.clone(), player.name.clone(), player.entity_id.clone())).collect();
-        Self { name, premise, round: 0, state: GameState::new(&party) }
+        Self { name, premise, tone: String::new(), guide: String::new(), round: 0, state: GameState::new(&party) }
     }
 }
 
@@ -86,7 +93,19 @@ pub fn players(party: &[(String, String)]) -> Vec<Player> {
 /// and this round's actions.
 pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: &[Action]) -> String {
     let name_of = |user_id: &str| players.iter().find(|player| player.user_id == user_id).map_or(user_id, |player| player.name.as_str()).to_string();
-    let mut prompt = format!("Game: {}\nPremise: {}\n\nParty:\n", game.name, game.premise);
+    let mut prompt = format!("Game: {}\nPremise: {}\n", game.name, game.premise);
+    if !game.tone.is_empty() {
+        prompt.push_str(&format!("Tone: {}\n", game.tone));
+    }
+    if !game.guide.trim().is_empty() {
+        prompt.push_str(&format!("\nFor you alone, never to be told to the players as it is:\n{}\n", game.guide.trim()));
+    }
+    if game.state.notes.is_empty() {
+        prompt.push_str("\nYour notes: none yet. Keep your plan in them with set_notes.\n");
+    } else {
+        prompt.push_str(&format!("\nYour notes, which only you see:\n{}\n", game.state.notes));
+    }
+    prompt.push_str("\nParty:\n");
     for player in players {
         prompt.push_str(&format!("- {}, whose character is \"{}\" on the map\n", player.name, player.entity_id));
     }
@@ -111,7 +130,8 @@ pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: 
     if game.round == 0 {
         prompt.push_str(
             "\nThis is the opening. Set the scene from the premise: draw the map with set_map, put the party and \
-             everything in the area on it, set their first goal, and end on something to act on.\n",
+             everything in the area on it, set their first goal, write your plan with set_notes, and end on \
+             something to act on.\n",
         );
     } else {
         prompt.push_str(&in_sight(&game.state));
@@ -138,6 +158,8 @@ fn world_json(state: &GameState) -> String {
     world.explored.clear();
     world.visible.clear();
     world.props.clear();
+    // Given on their own, above.
+    world.notes.clear();
     serde_json::to_string(&world).unwrap_or_default()
 }
 
@@ -253,11 +275,27 @@ mod tests {
     #[test]
     fn opens_with_the_premise_and_the_world() {
         let prompt = round_prompt(&game(0), &party(), &[], &[]);
-        assert!(prompt.starts_with("Game: cave-xxxx\nPremise: a cave\n\nParty:\n- Alice, whose character is \"alice\" on the map\n"), "{prompt}");
+        assert!(prompt.starts_with("Game: cave-xxxx\nPremise: a cave\n\nYour notes: none yet."), "{prompt}");
+        assert!(prompt.contains("\nParty:\n- Alice, whose character is \"alice\" on the map\n"), "{prompt}");
         assert!(prompt.contains("\"entities\""), "{prompt}");
         assert!(prompt.contains("This is the opening."), "{prompt}");
         assert!(!prompt.contains("\"explored\"") && !prompt.contains("\"visible\""), "no fog bits: {prompt}");
         assert!(!prompt.contains("In the party's sight"), "{prompt}");
+    }
+
+    #[test]
+    fn gives_the_tone_the_guide_and_the_notes_but_keeps_them_from_the_party() {
+        let mut game = Game { tone: "eerie".to_string(), guide: "The keeper is the ghost.".to_string(), ..game(1) };
+        let changes: Vec<crate::state::Change> = serde_json::from_str(r#"[{"op": "set_notes", "notes": "The lamp is lit by the dead."}]"#).unwrap();
+        game.state.apply(&changes).unwrap();
+        let prompt = round_prompt(&game, &party(), &[], &[]);
+        assert!(prompt.contains("Tone: eerie\n"), "{prompt}");
+        assert!(prompt.contains("For you alone, never to be told to the players as it is:\nThe keeper is the ghost.\n"), "{prompt}");
+        assert!(prompt.contains("Your notes, which only you see:\nThe lamp is lit by the dead.\n"), "{prompt}");
+        assert_eq!(prompt.matches("lit by the dead").count(), 1, "the notes aren't in the world's JSON too: {prompt}");
+        assert!(game.state.party_view().notes.is_empty(), "players never get the notes");
+        let too_long: Vec<crate::state::Change> = serde_json::from_str(&format!(r#"[{{"op": "set_notes", "notes": "{}"}}]"#, "x".repeat(crate::state::MAX_NOTES_CHARS + 1))).unwrap();
+        assert!(game.state.apply(&too_long).is_err());
     }
 
     #[test]

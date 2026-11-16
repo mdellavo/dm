@@ -126,6 +126,7 @@ fn game_view(state: &AppState, game: &GameRow, user: &User) -> ApiResult<Value> 
     Ok(json!({
         "slug": game.slug, "premise": game.premise, "status": game.status, "round": game.round, "owner_id": game.owner_id, "tileset": game.tileset,
         "tone": crate::prompts::tone_for(&state.prompts, game.prompt_id.as_deref(), &game.premise),
+        "best_party": game.prompt_id.as_deref().and_then(|id| state.prompts.iter().find(|prompt| prompt.id == id)).and_then(|prompt| prompt.party.clone()),
         "member": true, "me": me, "members": members_view(&members, &online), "state": game.state.party_view(), "pending": pending,
         "rounds": store::rounds(&state.db, game.id)?, "last_seq": last_seq,
         "playing": state.tables.is_playing(game.id).then_some(game.round), "paused": state.tables.paused(game.id), "plays_at": state.tables.plays_at(game.id, game.round),

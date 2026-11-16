@@ -66,6 +66,8 @@ pub struct Tables {
     in_flight: AtomicUsize,
     /// Notifications on players' devices, if the server has a push key.
     push: Option<Arc<Push>>,
+    /// The library, for each game's tone and its DM's guide.
+    prompts: Arc<Vec<crate::prompts::Prompt>>,
 }
 
 impl Tables {
@@ -80,6 +82,7 @@ impl Tables {
         round_timeout: Duration,
         budgets: Budgets,
         push: Option<Arc<Push>>,
+        prompts: Arc<Vec<crate::prompts::Prompt>>,
     ) -> Arc<Self> {
         Arc::new(Self {
             db,
@@ -98,6 +101,7 @@ impl Tables {
             closing: AtomicBool::new(false),
             in_flight: AtomicUsize::new(0),
             push,
+            prompts,
         })
     }
 
@@ -355,7 +359,9 @@ impl Tables {
             }
             self.hub.set_draft(game.id, game.round, json!(progress.rolls), progress.narration, tell);
         };
-        let played = dm.play_live(&game.engine(), &players, &rounds, &actions, &on_progress).await;
+        let tone = crate::prompts::tone_for(&self.prompts, game.prompt_id.as_deref(), &game.premise);
+        let guide = game.prompt_id.as_deref().and_then(|id| self.prompts.iter().find(|prompt| prompt.id == id)).map(crate::prompts::guide).unwrap_or_default();
+        let played = dm.play_live(&game.engine(tone, guide), &players, &rounds, &actions, &on_progress).await;
         self.hub.clear_draft(game.id);
         for (kind, data) in played.log_entries(&self.model, self.effort.as_deref()) {
             self.log(&game, kind, data);

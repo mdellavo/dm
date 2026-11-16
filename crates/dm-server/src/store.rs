@@ -39,9 +39,9 @@ pub struct GameRow {
 }
 
 impl GameRow {
-    /// The game as the engine knows it.
-    pub fn engine(&self) -> game::Game {
-        game::Game { name: self.slug.clone(), premise: self.premise.clone(), round: self.round, state: self.state.clone() }
+    /// The game as the engine plays it, in `tone`, with the DM's `guide`.
+    pub fn engine(&self, tone: String, guide: String) -> game::Game {
+        game::Game { name: self.slug.clone(), premise: self.premise.clone(), tone, guide, round: self.round, state: self.state.clone() }
     }
 }
 

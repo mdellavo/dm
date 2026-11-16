@@ -12,7 +12,17 @@
     over,
     draft = null,
     acting = [],
-  }: { rounds: PlayedRound[]; members: MemberView[]; thinking: number | null; over: boolean; draft?: Draft | null; acting?: Pending[] } = $props();
+    onread = null,
+  }: {
+    rounds: PlayedRound[];
+    members: MemberView[];
+    thinking: number | null;
+    over: boolean;
+    draft?: Draft | null;
+    acting?: Pending[];
+    /// Reads a round aloud, for its 🔊 button; none where it can't be.
+    onread?: ((round: PlayedRound) => void) | null;
+  } = $props();
   let end: HTMLElement | undefined = $state();
 
   const nameOf = (userId: string) => members.find((member) => String(member.user_id) === userId)?.name;
@@ -118,7 +128,10 @@
       </section>
     {:else}
     <section class="round">
-      <h2>{heading(round)}</h2>
+      <h2>
+        {heading(round)}
+        {#if onread && round.narration}<button class="quiet listen" aria-label="Read aloud: {heading(round)}" title="Read aloud" onclick={() => onread?.(round)}>🔊</button>{/if}
+      </h2>
       {#if round.actions.some((action) => action.user_id !== "system")}
         <ul class="actions">
           {#each round.actions.filter((action) => action.user_id !== "system") as action, index (index)}
@@ -188,7 +201,10 @@
   /* Room for the docked action box when the end comes into view. */
   .story > div:last-child { scroll-margin-bottom: 11rem; }
   .round + .round { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
-  h2 { font-size: 0.8rem; font-family: var(--sans); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); margin-bottom: 0.75rem; }
+  h2 { font-size: 0.8rem; font-family: var(--sans); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.4rem; }
+  .listen { min-height: 0; padding: 0 0.25rem; font-size: 0.85rem; line-height: 1; opacity: 0.55; text-transform: none; }
+  .listen:hover, .listen:focus-visible { opacity: 1; }
+  @media (pointer: coarse) { .listen { min-height: 32px; min-width: 32px; opacity: 0.8; } }
   .actions { list-style: none; margin: 0 0 0.9rem; padding: 0 0 0 0.8rem; border-left: 2px solid var(--line); font-size: 0.9rem; color: var(--muted); display: grid; gap: 0.2rem; }
   .actions strong { color: var(--text); font-weight: 600; }
   .narration { font-family: var(--serif); font-size: 1.1rem; line-height: 1.65; }

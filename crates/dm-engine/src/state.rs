@@ -17,6 +17,8 @@ pub const MAX_PROPS: usize = 120;
 const MAX_NAME_CHARS: usize = 40;
 const MAX_ITEMS: usize = 20;
 const MAX_QUEST_CHARS: usize = 200;
+/// The most the DM's private notes hold.
+pub const MAX_NOTES_CHARS: usize = 2_000;
 const MAX_STATS: usize = 8;
 const MAX_STAT_NAME_CHARS: usize = 16;
 const MAX_DESCRIPTION_CHARS: usize = 240;
@@ -134,6 +136,10 @@ pub struct GameState {
     /// Scenery: barrels, stalls, tables and the like, drawn but not tracked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<Prop>,
+    /// The DM's private notebook: the plan, the secrets, the clues placed and what's
+    /// being set up. Claude gets it every round; players never do (`party_view`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 
 /// The weather `set_weather` takes. "clear" clears it.
@@ -174,6 +180,8 @@ pub enum Change {
     },
     Take { id: String, item: String },
     SetQuest { quest: String },
+    /// Replaces the DM's private notes (`GameState::notes`).
+    SetNotes { notes: String },
     /// The weather outdoors: one of `WEATHERS`.
     SetWeather { weather: String },
     /// Shows the party the whole map, or a circle of it, as a map or a light would.
@@ -272,6 +280,7 @@ impl GameState {
             visible: Vec::new(),
             weather: None,
             props: Vec::new(),
+            notes: String::new(),
         };
         state.forget_map();
         state.look();
@@ -499,6 +508,12 @@ impl GameState {
                     return Err(format!("the quest is at most {MAX_QUEST_CHARS} characters"));
                 }
                 self.quest = quest.clone();
+            }
+            Change::SetNotes { notes } => {
+                if notes.chars().count() > MAX_NOTES_CHARS {
+                    return Err(format!("the notes are at most {MAX_NOTES_CHARS} characters; keep what still matters"));
+                }
+                self.notes = notes.trim().to_string();
             }
             Change::SetWeather { weather } => {
                 let weather = weather.trim().to_lowercase();

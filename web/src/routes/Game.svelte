@@ -18,6 +18,8 @@
   import Soundscape from "../components/Soundscape.svelte";
   import Celebration from "../components/Celebration.svelte";
   import SoundButton from "../components/SoundButton.svelte";
+  import { readRound } from "../lib/voice/read";
+  import { speaker } from "../lib/voice/speaker.svelte";
   import { BUZZ, buzz, keepAwake, showUnread } from "../lib/device";
 
   // A game by its address, or, with `watch`, by its spectator link's token: then it's
@@ -344,7 +346,15 @@
         <!-- All stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
         <div class="story-panel" hidden={panel !== "story"} bind:this={storyPanel} onscroll={checkLatest}>
           {#if quest && narrow}<p class="story-quest">🎯 {quest}</p>{/if}
-          <Story rounds={game.rounds} members={game.members} thinking={live.thinking} draft={live.draft} acting={live.playing} over={game.status === "over"} />
+          <Story
+            rounds={game.rounds}
+            members={game.members}
+            thinking={live.thinking}
+            draft={live.draft}
+            acting={live.playing}
+            over={game.status === "over"}
+            onread={speaker.supported ? (round) => game && readRound(round, game.state, game.tone) : null}
+          />
           {#if awayFromLatest}
             <button class="latest" onclick={toLatest}>Latest <span aria-hidden="true">↓</span></button>
           {/if}

@@ -194,6 +194,24 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
       work. Touch-only behaviour (tapping the map) can be checked by dispatching a
       `PointerEvent` with `pointerType: "touch"`.
 
+## The DM's instructions
+
+- **The system prompt** is `crates/dm-engine/src/prompt.md`: how to run a round,
+  what each tone means, the map guide, and pacing to an ending.
+- **The round prompt** (`game.rs`) gives the premise, the game's `tone`, and for a
+  library game its `guide` (`prompts::guide`: length, difficulty, content, the
+  opening's setup, the cast, and the `## For the DM` section). Players never get
+  the guide: the library's JSON skips those fields (`#[serde(skip)]`).
+- **The DM's notebook** (`GameState::notes`, changed with `set_notes`) holds its
+  plan between rounds, up to `MAX_NOTES_CHARS`. It's in every round prompt and
+  stripped from `party_view`, so players never see it.
+- A new library prompt needs `length`, `difficulty`, `content` and a For the DM
+  section with its Victory and Defeat; `cargo test -p dm-server` checks.
+- **The new-game page** (`routes/NewGame.svelte`) browses the library in a list of
+  fixed height that scrolls on its own, searched (titles, blurbs and premises) and
+  filtered by genre, beside the chosen story and its premise, so a big library never
+  pushes the form down.
+
 ## Rules that are easy to break
 
 - **Party chat never reaches Claude.** The round prompt is built only from actions,
@@ -382,7 +400,10 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     thunder play from `Soundscape`.
   - **Read aloud** (off by default) reads each new round with the device's own
     voices (`speechSynthesis`): the narration, then the lines characters said on
-    the map (`speech`), unless characters' voices are turned off.
+    the map (`speech`), unless characters' voices are turned off. Turning it on
+    reads the latest round at once, and each round has a 🔊 button to hear it
+    again (`lib/voice/read.ts`). iPhones only let a page speak once it has spoken
+    in a tap, so the first tap says a silent word.
     - `lib/voice/cast.ts` picks voices by name, since devices say nothing of who a
       voice sounds like: women and men from the names the big platforms use, the
       better ones first, and never the old robotic ones (MacInTalk's Fred and

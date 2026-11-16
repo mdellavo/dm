@@ -23,6 +23,17 @@ class Speaker {
     load();
     // Some browsers list their voices only after a moment.
     speechSynthesis.addEventListener?.("voiceschanged", load);
+    // iPhones and iPads let a page speak only once it has spoken during a tap, and
+    // rounds arrive without one, so a silent word is said on the first tap or key.
+    const unlock = () => {
+      const hush = new SpeechSynthesisUtterance(" ");
+      hush.volume = 0;
+      speechSynthesis.speak(hush);
+      removeEventListener("pointerdown", unlock, true);
+      removeEventListener("keydown", unlock, true);
+    };
+    addEventListener("pointerdown", unlock, true);
+    addEventListener("keydown", unlock, true);
   }
 
   /// Reads lines aloud in order, stopping whatever was being read.

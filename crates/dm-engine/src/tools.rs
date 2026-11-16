@@ -350,7 +350,8 @@ impl RoundTools {
                     give {{id, item, description?}}; take {{id, item}}; describe {{id, description}} for anything on the map, \
                     players included, or describe {{item, description}} for something carried; \
                     set_stat {{id, stat, value}}, for counts like gold, rations, or renown, up to 8 each, with a null value \
-                    removing one; set_quest {{quest}}; set_weather {{weather}}, one of clear, rain, storm, snow, or fog, \
+                    removing one; set_quest {{quest}}; set_notes {{notes}} replaces your private notebook, up to {} \
+                    characters, which only you see; set_weather {{weather}}, one of clear, rain, storm, snow, or fog, \
                     drawn over open ground outdoors; reveal {{x, y, radius}} shows the party a circle of the map they \
                     haven't seen, and reveal {{}} all of it, for a map, a scout's report, or a flare. Scenery: place {{look, x, y}} \
                     puts a prop on a square: a look drawn there with no name or story, like barrels, tables, or stalls, \
@@ -367,6 +368,7 @@ impl RoundTools {
                     legend.join(", "),
                     crate::state::MAX_WIDTH,
                     crate::state::MAX_HEIGHT,
+                    crate::state::MAX_NOTES_CHARS,
                     crate::sets::SETS.iter().map(|set| format!("{} ({})", set.name, set.about)).collect::<Vec<_>>().join(", "),
                     crate::state::MAX_PROPS,
                     crate::looks::names().join(", ")

@@ -20,6 +20,16 @@
   }
 
   const owner = $derived(game.members.find((member) => member.role === "owner"));
+  /// The story's best party size, and a word if this party is outside it.
+  const fit = $derived.by(() => {
+    const [low, high] = (game.best_party ?? "").split("-").map(Number);
+    if (!low || !high) return null;
+    const count = game.members.length;
+    if (count === 1 && low > 1) return `This story is best with ${low} to ${high} players. Playing alone, you'll get a companion to travel with.`;
+    if (count < low) return `This story is best with ${low} to ${high} players. Invite a few more, or play on: the DM will make it work.`;
+    if (count > high) return `This story is best with ${low} to ${high} players, so it may be crowded.`;
+    return null;
+  });
 </script>
 
 <div class="page narrow lobby">
@@ -39,6 +49,7 @@
         {/each}
       </ul>
     </div>
+    {#if fit}<p class="fit muted">{fit}</p>{/if}
     <Requests {live} requests={game.requests} />
     <div>
       <h3>Invite your friends</h3>
@@ -58,6 +69,7 @@
 </div>
 
 <style>
+  .fit { margin: 0; font-size: 0.9rem; padding: 0.6rem 0.8rem; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 6px; }
   .lobby { max-width: 600px; }
   .eyebrow { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; color: var(--accent); margin: 0; }
   .party { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; }

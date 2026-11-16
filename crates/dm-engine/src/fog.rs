@@ -84,10 +84,12 @@ impl GameState {
     /// The world as the party knows it: unexplored ground is darkness, and only their
     /// own characters, what's in sight, and places and things they've seen are on it.
     pub fn party_view(&self) -> GameState {
-        if self.explored.is_empty() {
-            return self.clone();
-        }
         let mut view = self.clone();
+        // The DM's notes are its own, fog or no fog.
+        view.notes.clear();
+        if self.explored.is_empty() {
+            return view;
+        }
         view.rows = self
             .rows
             .iter()

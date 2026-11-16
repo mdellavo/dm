@@ -220,6 +220,8 @@ export interface GameView {
   tileset: string;
   /// Its premise's tone, like "eerie" or "comedy", which picks its music.
   tone: string;
+  /// How many players its library story suits, like "2-5", if it's from the library.
+  best_party?: string | null;
   member: true;
   me: Member;
   members: MemberView[];
@@ -298,4 +300,15 @@ export interface Prompt {
   tileset: string | null;
   party: string | null;
   premise: string;
+  /// How long it runs: "short", "medium" or "long".
+  length: string | null;
+  /// How hard: "easy", "normal" or "deadly".
+  difficulty: string | null;
+  /// How dark: "family", "teen" or "mature".
+  content: string | null;
+  /// The level characters start at, if not 1.
+  level: number | null;
+  credit: string | null;
+  featured: boolean;
+  new: boolean;
 }

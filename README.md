@@ -375,7 +375,9 @@ exist.
 
 ### Prompts
 
-Each file in `prompts/` is one beginning:
+Each file in `prompts/` is one beginning. Players see the front matter's library
+fields and the premise; the DM also gets everything else, every round, and the
+section after `## For the DM`, which players never see.
 
 ```markdown
 ---
@@ -383,20 +385,45 @@ title: Gullrock Light
 blurb: The keeper of a storm-battered lighthouse has gone silent.
 genre: horror
 tone: eerie
-tileset: stone-soup-iso
+tileset: kaykit-kenney
 party: 2-4
+length: short
+difficulty: normal
+content: teen
+time: night
+weather: storm
+classes: sailor, doctor, priest, lighthouse inspector
+cast:
+  - Ada Vell, the keeper, a woman: gaunt and kind, and dead for three days
+suggestions:
+  - Climb to the lamp room
 ---
 A lighthouse keeper has gone silent on a storm-wracked island...
+
+## For the DM
+
+The truth: ... Clues: ... The twist: ...
+
+Victory: ... Defeat: ...
 ```
 
 The file name is the ID.
 - `genre` is one of `GENRES` in `crates/dm-server/src/prompts.rs` (fantasy, horror,
   sci-fi, present day, history, other worlds). The library is listed and filtered
   by it.
-- `tone` picks the music, so it must be one the web app has a track for.
+- `tone` picks the music and how the DM writes, so it must be one the web app has a
+  track for.
+- Required: `length` (short, medium, long), `difficulty` (easy, normal, deadly),
+  `content` (family, teen, mature), and a `## For the DM` section that says how the
+  story can end (Victory and Defeat).
+- Optional, for the DM: `level` (1 to 10), `time` (dawn, day, dusk, night),
+  `weather`, `setpiece` (a set from `dm-engine/src/sets.rs`), `classes`, `cast`
+  and `suggestions` (up to 4), which the DM offers in the opening.
+- Optional, for the library: `credit`, `featured: true` (listed first) and
+  `new: true` (marked new).
 
-`cargo test -p dm-server` checks that they all load, use a known genre and tone,
-and name tilesets that exist.
+`cargo test -p dm-server` checks that they all load, use known values, and name
+tilesets that exist.
 
 ## Configuration
 

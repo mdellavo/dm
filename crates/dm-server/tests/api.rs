@@ -674,6 +674,30 @@ async fn a_game_starts_from_the_library_with_its_tileset() {
     assert_eq!(alice.post("/api/games", json!({"premise": "x", "prompt_id": "nope"})).await.0, StatusCode::BAD_REQUEST);
 }
 
+#[tokio::test]
+async fn a_library_games_secrets_reach_the_dm_but_never_the_players() {
+    let server = serve().await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let (_, library) = alice.get("/api/prompts").await;
+    let listed = library.to_string();
+    assert!(!listed.contains("For the DM") && !listed.contains("Victory") && !listed.contains("Gull Wife"), "the library leaks secrets: {listed}");
+    let lighthouse = library["prompts"].as_array().unwrap().iter().find(|prompt| prompt["id"] == "lighthouse").unwrap().clone();
+    assert_eq!((lighthouse["length"].as_str(), lighthouse["content"].as_str()), (Some("short"), Some("teen")));
+    assert!(lighthouse["premise"].as_str().unwrap().ends_with("Something up in the lamp room is moving."), "the premise stops before the DM's section: {lighthouse}");
+
+    let (_, game) = alice.post("/api/games", json!({"premise": lighthouse["premise"], "prompt_id": "lighthouse"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+    assert_eq!(game["best_party"], "2-4");
+    alice.post(&format!("/api/games/{slug}/start"), json!({})).await;
+    alice.wait_for(&slug, "round_played", 0).await;
+    let sent = server.claude.lock().unwrap().last().unwrap().to_string();
+    for part in ["Tone: eerie", "For you alone", "Gull Wife", "Length: short", "weather to storm", "Ada Vell"] {
+        assert!(sent.contains(part), "{part:?} isn't in the round prompt");
+    }
+    let (_, view) = alice.get(&format!("/api/games/{slug}")).await;
+    assert!(!view.to_string().contains("Gull Wife"), "the game view leaks the guide");
+}
+
 /// Makes a game with Alice and starts it, returning her and its slug once the opening
 /// has played.
 async fn started_game(server: &Server) -> (Player, String, i64) {
