@@ -418,11 +418,15 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - Files in `web/public/audio` are MP3 (every browser plays it) and must be CC0 or
     similarly free, credited in its README. Audio is cached for a day.
 - **The admin panel** (`admin.rs`, `routes/Admin.svelte`, at `/admin`) shows
-  totals, the last 30 days (UTC) and the latest games with their cost.
+  totals, the last 30 days (UTC), every player (`components/AdminUsers.svelte`,
+  from `/api/admin/users`: searched, filtered and sorted in a list that scrolls on
+  its own, each opening onto their games from `/api/admin/users/{id}`), and the
+  latest games with their cost.
   - Admins are the emails in `DM_ADMINS_FILE`, read on every request, so editing
     the file takes effect at once. `/api/me` says `admin: true` for them.
   - Anyone else gets a 404 from `/api/admin`, as if it didn't exist.
-  - Its SQL is in `store.rs` (`totals`, `days`, `recent_games`). Cost comes from
+  - Its SQL is in `store.rs` (`totals`, `days`, `recent_games`, `users`,
+    `user_games`). Cost comes from
     `spend`, so it counts every attempt at a round.
   - On the server the file is `/etc/dm/admins`, written on first boot from the
     Terraform `admins` variable. Later changes are made on the server itself.

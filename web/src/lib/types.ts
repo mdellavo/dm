@@ -39,6 +39,36 @@ export interface AdminPanel {
   };
 }
 
+/// A player as the admin panel lists them (`store::UserRow`).
+export interface AdminUser {
+  id: number;
+  email: string;
+  name: string | null;
+  admin: boolean;
+  created_at: number;
+  last_seen: number | null;
+  games_owned: number;
+  games_joined: number;
+  games_active: number;
+  actions: number;
+  chat_messages: number;
+  devices: number;
+  cost_usd: number;
+  cost_day_usd: number;
+}
+
+/// One of a player's games, for the admin panel (`store::UserGame`).
+export interface AdminUserGame {
+  slug: string;
+  premise: string;
+  status: Status;
+  round: number;
+  role: "owner" | "player";
+  players: number;
+  updated_at: number;
+  cost_usd: number;
+}
+
 export type Status = "lobby" | "active" | "over";
 export type Kind = "player" | "monster" | "npc" | "item" | "feature";
 

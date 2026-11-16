@@ -1140,6 +1140,21 @@ async fn only_admins_see_the_admin_panel() {
     assert_eq!(game["owner"], "Alice");
     assert_eq!(panel["settings"]["model"], "claude-opus-5-5");
 
+    // The players, newest first, with their games, and each one's games.
+    assert_eq!(bob.get("/api/admin/users").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.get("/api/admin/users/1").await.0, StatusCode::NOT_FOUND);
+    let (status, users) = alice.get("/api/admin/users").await;
+    assert_eq!(status, StatusCode::OK, "{users}");
+    let users = users["users"].as_array().unwrap();
+    assert_eq!(users.len(), 2);
+    let alice_row = users.iter().find(|user| user["email"] == "alice@example.com").unwrap();
+    assert_eq!((alice_row["name"].as_str(), alice_row["admin"].as_bool(), alice_row["games_owned"].as_i64(), alice_row["games_active"].as_i64()), (Some("Alice"), Some(true), Some(1), Some(1)), "{alice_row}");
+    assert!(alice_row["last_seen"].as_i64().is_some(), "{alice_row}");
+    let bob_row = users.iter().find(|user| user["email"] == "bob@example.com").unwrap();
+    assert_eq!((bob_row["admin"].as_bool(), bob_row["games_owned"].as_i64()), (Some(false), Some(0)));
+    let (_, games) = alice.get(&format!("/api/admin/users/{}", alice_row["id"])).await;
+    assert_eq!((games["games"][0]["slug"].as_str(), games["games"][0]["role"].as_str()), (Some(slug.as_str()), Some("owner")), "{games}");
+
     // Taken off the list, she loses it at once.
     std::fs::write(&admins, "bob@example.com\n").unwrap();
     assert_eq!(alice.get("/api/admin").await.0, StatusCode::NOT_FOUND);

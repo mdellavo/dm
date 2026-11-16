@@ -84,6 +84,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/google/callback", get(google::callback))
         .route("/me", get(auth::me).patch(auth::update_me))
         .route("/admin", get(admin::overview))
+        .route("/admin/users", get(admin::users))
+        .route("/admin/users/{id}", get(admin::user_games))
         .route("/prompts", get(api::prompts))
         .route("/games", get(api::list_games).post(api::create_game))
         .route("/games/{slug}", get(api::get_game))

@@ -856,6 +856,109 @@ pub fn recent_games(db: &Database, limit: u32) -> Result<Vec<RecentGame>> {
     })
 }
 
+/// A player as the admin panel lists them: who they are, when they came and were
+/// last seen, their games, and what the games they own have cost.
+#[derive(Debug, Clone, Serialize)]
+pub struct UserRow {
+    pub id: i64,
+    pub email: String,
+    pub name: Option<String>,
+    pub created_at: i64,
+    /// Their latest request in any session, if they've ever signed in.
+    pub last_seen: Option<i64>,
+    pub games_owned: i64,
+    pub games_joined: i64,
+    /// Games they're in that aren't over.
+    pub games_active: i64,
+    pub actions: i64,
+    pub chat_messages: i64,
+    pub devices: i64,
+    pub cost_usd: f64,
+    pub cost_day_usd: f64,
+}
+
+/// Every player, newest first: the admin panel's list.
+pub fn users(db: &Database, now: i64) -> Result<Vec<UserRow>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT users.id, users.email, users.display_name, users.created_at,
+                        (SELECT MAX(last_seen) FROM sessions WHERE sessions.user_id = users.id),
+                        (SELECT COUNT(*) FROM games WHERE games.owner_id = users.id),
+                        (SELECT COUNT(*) FROM game_members JOIN games ON games.id = game_members.game_id
+                           WHERE game_members.user_id = users.id AND games.owner_id != users.id),
+                        (SELECT COUNT(*) FROM game_members JOIN games ON games.id = game_members.game_id
+                           WHERE game_members.user_id = users.id AND games.status != 'over'),
+                        (SELECT COUNT(*) FROM game_rounds, json_each(game_rounds.actions_json) AS action
+                           WHERE json_extract(action.value, '$.user_id') = CAST(users.id AS TEXT)),
+                        (SELECT COUNT(*) FROM chat_messages WHERE chat_messages.user_id = users.id),
+                        (SELECT COUNT(*) FROM push_subscriptions WHERE push_subscriptions.user_id = users.id),
+                        (SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE spend.owner_id = users.id),
+                        (SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE spend.owner_id = users.id AND spend.created_at >= ?1)
+                 FROM users ORDER BY users.created_at DESC, users.id DESC",
+            )?
+            .query_map(params![now - 86_400_000], |row| {
+                Ok(UserRow {
+                    id: row.get(0)?,
+                    email: row.get(1)?,
+                    name: row.get(2)?,
+                    created_at: row.get(3)?,
+                    last_seen: row.get(4)?,
+                    games_owned: row.get(5)?,
+                    games_joined: row.get(6)?,
+                    games_active: row.get(7)?,
+                    actions: row.get(8)?,
+                    chat_messages: row.get(9)?,
+                    devices: row.get(10)?,
+                    cost_usd: row.get(11)?,
+                    cost_day_usd: row.get(12)?,
+                })
+            })?
+            .collect()
+    })
+}
+
+/// One of a player's games, for the admin panel: their part in it and its cost.
+#[derive(Debug, Clone, Serialize)]
+pub struct UserGame {
+    pub slug: String,
+    pub premise: String,
+    pub status: String,
+    pub round: u32,
+    pub role: String,
+    pub players: i64,
+    pub updated_at: i64,
+    pub cost_usd: f64,
+}
+
+/// A player's games, latest first.
+pub fn user_games(db: &Database, user_id: i64) -> Result<Vec<UserGame>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT games.slug, games.premise, games.status, games.round, game_members.role,
+                        (SELECT COUNT(*) FROM game_members AS everyone WHERE everyone.game_id = games.id),
+                        games.updated_at,
+                        (SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE spend.game_id = games.id)
+                 FROM game_members JOIN games ON games.id = game_members.game_id
+                 WHERE game_members.user_id = ?1 ORDER BY games.updated_at DESC",
+            )?
+            .query_map(params![user_id], |row| {
+                Ok(UserGame {
+                    slug: row.get(0)?,
+                    premise: row.get(1)?,
+                    status: row.get(2)?,
+                    round: row.get(3)?,
+                    role: row.get(4)?,
+                    players: row.get(5)?,
+                    updated_at: row.get(6)?,
+                    cost_usd: row.get(7)?,
+                })
+            })?
+            .collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

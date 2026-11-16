@@ -9,6 +9,7 @@
   import Game from "./routes/Game.svelte";
   import Admin from "./routes/Admin.svelte";
   import NamePrompt from "./components/NamePrompt.svelte";
+  import Profile from "./components/Profile.svelte";
 
   let failed = $state<string | null>(null);
   // The game screen fills the window below this bar, so it needs the bar's height.
@@ -28,8 +29,7 @@
       {#if session.user.admin}
         <a class="admin" href="/admin" onclick={link}>Admin</a>
       {/if}
-      <span class="muted who">{session.user.display_name ?? session.user.email}</span>
-      <button class="quiet" onclick={() => session.signOut().then(() => router.navigate("/"))}>Sign out</button>
+      <Profile />
     </div>
   {/if}
 </header>
@@ -88,21 +88,11 @@
   .admin {
     font-size: 0.9rem;
   }
-  .who {
-    max-width: 40vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.9rem;
-  }
   /* On a phone, one slim line, so the game below gets the room. */
   @media (max-width: 959px) {
     .bar { padding-top: max(0.4rem, env(safe-area-inset-top)); padding-bottom: 0.4rem; gap: 0.5rem; }
     .brand { font-size: 1rem; white-space: nowrap; }
     .bar .row { flex-wrap: nowrap; gap: 0.6rem; }
     .bar :global(button) { min-height: 36px; padding: 0.2rem 0.4rem; }
-  }
-  @media (max-width: 480px) {
-    .who { display: none; }
   }
 </style>

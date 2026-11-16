@@ -1,11 +1,12 @@
 <script lang="ts">
   // The admin panel: how many people and games there are, what rounds have cost,
-  // day by day, and the latest games. Only admins get it; the server hides it from
+  // day by day, every player, and the latest games. Only admins get it; the server hides it from
   // everyone else.
   import { onMount } from "svelte";
   import { get } from "../lib/api";
   import { relativeTime } from "../lib/format";
   import type { AdminPanel, AdminDay } from "../lib/types";
+  import AdminUsers from "../components/AdminUsers.svelte";
 
   let panel = $state<AdminPanel | null>(null);
   let error = $state<string | null>(null);
@@ -125,6 +126,8 @@
         <p class="faint small">Days with nothing in them are left out.</p>
       {/if}
     </section>
+
+    <AdminUsers />
 
     <section class="card stack">
       <h2>Recent games</h2>

@@ -1,10 +1,10 @@
 //! The admin panel's numbers: users, games, rounds and spend, overall and by day,
-//! and the latest games with what each cost. Only people whose email is in the
+//! the latest games with what each cost, and every player with their games. Only people whose email is in the
 //! admins file (`DM_ADMINS_FILE`) can see it; to anyone else it doesn't exist.
 
-use std::path::Path;
+use std::path::Path as FilePath;
 
-use axum::extract::{FromRequestParts, State};
+use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::Json;
 use serde_json::{Value, json};
@@ -22,7 +22,7 @@ const RECENT_GAMES: u32 = 25;
 /// Whether an email is in the admins file: one address a line, any case, with
 /// blank lines and `#` comments ignored. The file is read each time, so a change to
 /// it counts at once. Without a file, or one that can't be read, nobody is.
-pub fn is_admin(file: Option<&Path>, email: &str) -> bool {
+pub fn is_admin(file: Option<&FilePath>, email: &str) -> bool {
     let Some(file) = file else { return false };
     match std::fs::read_to_string(file) {
         Ok(text) => listed(&text, email),
@@ -66,6 +66,26 @@ pub async fn overview(State(state): State<AppState>, _admin: Admin) -> ApiResult
             "user_daily_cost_usd": config.user_daily_cost_usd,
         },
     })))
+}
+
+/// GET /admin/users: every player, newest first, with their games and spend.
+pub async fn users(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<Value>> {
+    let file = state.config.admins_file.as_deref();
+    let users: Vec<Value> = store::users(&state.db, crate::db::now_ms())?
+        .into_iter()
+        .map(|user| {
+            let admin = is_admin(file, &user.email);
+            let mut row = serde_json::to_value(user).unwrap_or_default();
+            row["admin"] = json!(admin);
+            row
+        })
+        .collect();
+    Ok(Json(json!({ "users": users })))
+}
+
+/// GET /admin/users/{id}: one player's games, latest first.
+pub async fn user_games(State(state): State<AppState>, _admin: Admin, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({ "games": store::user_games(&state.db, id)? })))
 }
 
 #[cfg(test)]
