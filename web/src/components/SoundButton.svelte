@@ -97,7 +97,7 @@
               {#if reader.status === "loading"}Fetching the voices: {Math.round(reader.progress * 100)}%. This happens once.
               {:else if reader.status === "ready"}Ready. They run on this device.
               {:else if reader.status === "failed"}They couldn't load here, so your browser's voice reads instead.
-              {:else}A one-time download of about 185 MB. They run on this device.{/if}
+              {:else}A one-time download of about 350 MB. They run on this device.{/if}
             </p>
           {/if}
         </div>

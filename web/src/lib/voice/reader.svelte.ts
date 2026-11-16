@@ -1,9 +1,8 @@
 // Reads lines aloud with the Kokoro voice model, each in its own voice (`cast.ts`):
 // the narration, then what characters said. The model runs in a worker
 // (`worker.ts`) on the GPU; each sentence plays as soon as it's made, one after
-// another, while the rest are still being made. The model is about 185 MB with its
-// runtime (350 MB on GPUs without half precision), fetched once from this site and
-// then kept by the browser.
+// another, while the rest are still being made. The model is about 350 MB with its
+// runtime, fetched once from this site and then kept by the browser.
 
 import { sound } from "../sound.svelte";
 import type { Cast } from "./cast";

@@ -27,6 +27,8 @@ use crate::AppState;
 /// The model's repository on Hugging Face, at the revision these hashes are from.
 const MODEL: &str = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231";
 /// ONNX Runtime's WebAssembly, as transformers.js 3.8.1 (web/package.json) loads it.
+/// Keep the two in step. (transformers.js 4 is slower on WebGPU, about two thirds of
+/// the speed of speech, so 3.8.1 stays.)
 const RUNTIME: &str = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist";
 
 /// One file served: where it's served (under /tts/), where it comes from, and its
@@ -53,15 +55,14 @@ macro_rules! runtime {
     };
 }
 
-/// Everything the browser needs: the model (half precision, 163 MB, or full, 326 MB,
-/// for GPUs without half precision), its tokenizer, the English voices the app
-/// casts (`web/src/lib/voice/cast.ts`), and the runtime.
+/// Everything the browser needs: the model (full precision, 326 MB: half precision
+/// comes out as static or silence on WebGPU), its tokenizer, the English voices the
+/// app casts (`web/src/lib/voice/cast.ts`), and the runtime.
 const FILES: &[File] = &[
     model!("config.json", "df34b4f930b23447cd4dc410fabfb42eb3f24e803e6c3f97d618fb359380a36f"),
     model!("tokenizer.json", "77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34"),
     model!("tokenizer_config.json", "be1cb066d6ef6b074b3f15e6a6dd21ac88ff3cdaedf325f0aaed686c70f75d20"),
     model!("onnx/model.onnx", "8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb"),
-    model!("onnx/model_fp16.onnx", "ba4527a874b42b21e35f468c10d326fdff3c7fc8cac1f85e9eb6c0dfc35c334a"),
     voice!("af_heart", "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b"),
     voice!("af_bella", "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b"),
     voice!("af_nicole", "cd2191ab31b914ed7b318416b0e4440fdf392ddad9106a060819aa600a64f59a"),
@@ -194,7 +195,8 @@ mod tests {
 
     #[test]
     fn serves_only_the_listed_files() {
-        assert!(find("kokoro/onnx/model_fp16.onnx").is_some());
+        assert!(find("kokoro/onnx/model.onnx").is_some());
+        assert!(find("kokoro/onnx/model_fp16.onnx").is_none());
         assert!(find("voices/bm_george.bin").is_some());
         assert!(find("ort/ort-wasm-simd-threaded.jsep.wasm").is_some());
         assert!(find("../dm.db").is_none());

@@ -383,10 +383,14 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - **Read aloud** (off by default) reads each new round: the narration, then the
     lines characters said on the map (`speech`). With **natural voices** (on by
     default once reading aloud) it uses the Kokoro model through kokoro-js:
-    - It runs in a worker (`lib/voice/worker.ts`) on the GPU through WebGPU, half
-      precision where the GPU has it. On the CPU (WebAssembly) it's several times
-      slower than speech, so it isn't used: without WebGPU, or if the model fails,
-      the browser's `speechSynthesis` reads the narration alone.
+    - It runs in a worker (`lib/voice/worker.ts`) on the GPU through WebGPU, at
+      full precision (326 MB): half precision there sounds like static, and
+      transformers.js 4 is slower than speech, so it stays on 3.8.1. Each
+      sentence from the GPU starts with a burst of huge samples, which `clean`
+      silences before it would crack, and is brought to one loudness. On the CPU
+      (WebAssembly) the model is many times slower than speech, so it isn't used:
+      without WebGPU, or if the model fails, the browser's `speechSynthesis` reads
+      the narration alone.
     - `lib/voice/cast.ts` picks voices: a narrator by the game's tone (or the
       player's choice), and one for each character by look and name, kept by id.
       Kokoro has no mood setting, so tone is the voice, its speed, pitch (played
