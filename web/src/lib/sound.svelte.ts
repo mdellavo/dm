@@ -2,8 +2,8 @@
 // ambience for where the party is, and sound effects for what happens in it, played
 // through the Web Audio API: loops without a gap, fades between tracks, and a volume
 // for each. Map sounds come from where they happen, left or right. The narration can
-// be read aloud: by the Kokoro voice model (`voice/reader.svelte.ts`), a voice for
-// the narrator and one for each character, or else by the browser's own voice. The
+// be read aloud by the device's own voices (`voice/speaker.svelte.ts`), the narrator
+// and each character in a voice of their own. The
 // files and their credits are in
 // `public/audio` (see its README).
 //
@@ -49,8 +49,8 @@ interface Choices {
   ambience: boolean;
   /// Reading each round's narration aloud.
   voice: boolean;
-  /// Reading it with the Kokoro model's voices rather than the browser's.
-  natural: boolean;
+  /// Reading what characters say too, each in a voice of their own.
+  characters: boolean;
   /// The narrator's voice (`voice/cast.ts`), or "story" for one suiting its tone.
   narrator: string;
   /// Music volume, 0 to 1. Effects play at a fixed level.
@@ -78,7 +78,7 @@ class Sound {
   effects = $state(true);
   ambience = $state(true);
   voice = $state(false);
-  natural = $state(true);
+  characters = $state(true);
   narrator = $state("story");
   volume = $state(0.4);
   ambienceVolume = $state(0.5);
@@ -95,7 +95,6 @@ class Sound {
   #musicGain: GainNode | null = null;
   #effectsGain: GainNode | null = null;
   #bedsGain: GainNode | null = null;
-  #voiceGain: GainNode | null = null;
   /// The ambience wanted, and how loud each bed of it is.
   #wanted = new Map<Bed, number>();
   #beds = new Map<Bed, { source: AudioBufferSourceNode; gain: GainNode } | "loading">();
@@ -110,7 +109,7 @@ class Sound {
         this.effects = saved.effects ?? this.effects;
         this.ambience = saved.ambience ?? this.ambience;
         this.voice = saved.voice ?? this.voice;
-        this.natural = saved.natural ?? this.natural;
+        this.characters = saved.characters ?? this.characters;
         this.narrator = typeof saved.narrator === "string" ? saved.narrator : this.narrator;
         this.ambienceVolume = typeof saved.ambienceVolume === "number" ? Math.min(1, Math.max(0, saved.ambienceVolume)) : this.ambienceVolume;
         this.volume = typeof saved.volume === "number" ? Math.min(1, Math.max(0, saved.volume)) : this.volume;
@@ -140,13 +139,13 @@ class Sound {
     if (choices.effects !== undefined) this.effects = choices.effects;
     if (choices.ambience !== undefined) this.ambience = choices.ambience;
     if (choices.voice !== undefined) this.voice = choices.voice;
-    if (choices.natural !== undefined) this.natural = choices.natural;
+    if (choices.characters !== undefined) this.characters = choices.characters;
     if (choices.narrator !== undefined) this.narrator = choices.narrator;
     if (choices.volume !== undefined) this.volume = choices.volume;
     if (choices.ambienceVolume !== undefined) this.ambienceVolume = choices.ambienceVolume;
     if (!this.voice && this.canSpeak) speechSynthesis.cancel();
     try {
-      const saved: Choices = { music: this.music, effects: this.effects, ambience: this.ambience, voice: this.voice, natural: this.natural, narrator: this.narrator, volume: this.volume, ambienceVolume: this.ambienceVolume };
+      const saved: Choices = { music: this.music, effects: this.effects, ambience: this.ambience, voice: this.voice, characters: this.characters, narrator: this.narrator, volume: this.volume, ambienceVolume: this.ambienceVolume };
       localStorage.setItem(KEY, JSON.stringify(saved));
     } catch {}
     this.#applyVolume();
@@ -168,39 +167,9 @@ class Sound {
     this.#layBeds();
   }
 
-  /// Reads words aloud, if reading aloud is on, stopping whatever was being read.
-  /// The music dips while it speaks.
-  speak(text: string) {
-    if (!this.voice || !this.canSpeak || !this.unlocked) return;
-    const words = text
-      .replace(/\*\*|__|[*_`#>]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!words) return;
-    speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(words);
-    utterance.rate = 1;
-    utterance.onstart = () => this.#duck(true);
-    utterance.onend = utterance.onerror = () => this.#duck(false);
-    speechSynthesis.speak(utterance);
-  }
-
-  /// Where voices go, once the page may make sound: the audio context and the
-  /// voices' own volume, which the effects and music don't touch.
-  voiceOut(): { context: AudioContext; destination: AudioNode } | null {
-    if (!this.#context || !this.#voiceGain || this.#context.state !== "running") return null;
-    return { context: this.#context, destination: this.#voiceGain };
-  }
-
   /// Dips the music and ambience while someone speaks, and back after.
   duck(on: boolean) {
     this.#duck(on);
-  }
-
-  /// Stops reading aloud.
-  hush() {
-    if (this.canSpeak) speechSynthesis.cancel();
-    this.#duck(false);
   }
 
   /// Plays the music for a tone from now on, or none with null.
@@ -249,9 +218,6 @@ class Sound {
       this.#effectsGain.connect(this.#context.destination);
       this.#bedsGain = this.#context.createGain();
       this.#bedsGain.connect(this.#context.destination);
-      this.#voiceGain = this.#context.createGain();
-      this.#voiceGain.gain.value = 0.95;
-      this.#voiceGain.connect(this.#context.destination);
       this.#applyVolume();
     }
     if (document.hidden) return;

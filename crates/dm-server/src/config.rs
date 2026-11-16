@@ -51,9 +51,6 @@ pub struct Config {
     pub vapid_subject: Option<String>,
     /// Tests only: send notifications to any endpoint, like a local fake push service.
     pub push_any_endpoint: bool,
-    /// Where the voice model's files are kept once fetched (`tts.rs`): `DM_TTS_DIR`,
-    /// or `tts` beside the database. Without one, the voice model isn't served.
-    pub tts_dir: Option<PathBuf>,
 }
 
 /// An OAuth client from Google Cloud Console ("Web application"), with
@@ -85,7 +82,7 @@ impl Config {
     /// `DM_ROUND_TIMEOUT_SECS`, `DM_MAX_ACTIVE_GAMES`, `DM_MAX_GAMES_PER_USER`,
     /// `DM_WEB_DIR`, `DM_PROMPTS_DIR`, `DM_ADMINS_FILE`, `DM_MAIL`, `DM_MAIL_FROM`, `DM_TRUST_PROXY`,
     /// `DM_GOOGLE_CLIENT_ID`, `DM_GOOGLE_CLIENT_SECRET`, `DM_VAPID_PRIVATE_KEY` and
-    /// `DM_VAPID_SUBJECT` and `DM_TTS_DIR`, each with a default fit for development.
+    /// `DM_VAPID_SUBJECT`, each with a default fit for development.
     pub fn from_env() -> Result<Self> {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
         let listen: SocketAddr = var("DM_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".to_string()).parse().context("DM_LISTEN isn't an address like 127.0.0.1:8080")?;
@@ -108,7 +105,6 @@ impl Config {
             }
         };
         let database = PathBuf::from(var("DM_DATABASE").unwrap_or_else(|| "data/dm.db".to_string()));
-        let tts_dir = var("DM_TTS_DIR").map(PathBuf::from).or_else(|| database.parent().map(|dir| dir.join("tts")));
         Ok(Self {
             listen,
             database,
@@ -131,7 +127,6 @@ impl Config {
             vapid_private_key: var("DM_VAPID_PRIVATE_KEY"),
             vapid_subject: var("DM_VAPID_SUBJECT"),
             push_any_endpoint: false,
-            tts_dir,
         })
     }
 

@@ -380,32 +380,20 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     screen: shots and hits by kind, blows, misses, footsteps by ground
     (`stepOn`), and doors. Creatures' voices (`lib/voices.ts`, by look) and storm
     thunder play from `Soundscape`.
-  - **Read aloud** (off by default) reads each new round: the narration, then the
-    lines characters said on the map (`speech`). With **natural voices** (on by
-    default once reading aloud) it uses the Kokoro model through kokoro-js:
-    - It runs in a worker (`lib/voice/worker.ts`) on the GPU through WebGPU, at
-      full precision (326 MB): half precision there sounds like static, and
-      transformers.js 4 is slower than speech, so it stays on 3.8.1. Each
-      sentence from the GPU starts with a burst of huge samples, which `clean`
-      silences before it would crack, and is brought to one loudness. On the CPU
-      (WebAssembly) the model is many times slower than speech, so it isn't used:
-      without WebGPU, or if the model fails, the browser's `speechSynthesis` reads
-      the narration alone.
-    - `lib/voice/cast.ts` picks voices: a narrator by the game's tone (or the
-      player's choice), and one for each character by look and name, kept by id.
-      Kokoro has no mood setting, so tone is the voice, its speed, pitch (played
-      faster or slower) and an effect (an echo for ghosts, a radio for machines).
-    - `lib/voice/reader.svelte.ts` plays each sentence as it's made, through the
-      sound's own voice output, and the music dips while anyone speaks.
-    - kokoro-js 1.2.1 never closes its sentence splitter for plain text, so the
-      worker passes one it has closed; otherwise it stops after one sentence.
-    - Its files come from this site's `/tts/` (`tts.rs`), never Hugging Face or a
-      CDN: the server fetches each listed file once from a pinned revision,
-      checks its SHA-256, keeps it in `DM_TTS_DIR` (default: `tts` beside the
-      database) and serves it cached for a year. A new voice for `cast.ts` needs
-      its file and hash in `FILES` there. Vite's copy of ONNX Runtime's 21 MB
-      WebAssembly is dropped from the build (`vite.config.ts`); the worker
-      loads the server's.
+  - **Read aloud** (off by default) reads each new round with the device's own
+    voices (`speechSynthesis`): the narration, then the lines characters said on
+    the map (`speech`), unless characters' voices are turned off.
+    - `lib/voice/cast.ts` picks voices by name, since devices say nothing of who a
+      voice sounds like: women and men from the names the big platforms use, the
+      better ones first, and never the old robotic ones (MacInTalk's Fred and
+      Albert, Eloquence's Eddy and Grandpa) unless there's nothing else. The
+      narrator suits the game's tone, or is the player's pick; each character
+      gets a voice, pitch and speed by look and name, kept by id.
+    - `lib/voice/speaker.svelte.ts` speaks a sentence at a time (Chrome's Google
+      voices stop a long utterance part way), and the music dips meanwhile.
+    - The Kokoro voice model was tried and taken out: on WebGPU, ONNX Runtime
+      Web computes it wrongly (garbled, even in Kokoro's own demo), and on the
+      CPU it's several times slower than speech.
   - Files in `web/public/audio` are MP3 (every browser plays it) and must be CC0 or
     similarly free, credited in its README. Audio is cached for a day.
 - **The admin panel** (`admin.rs`, `routes/Admin.svelte`, at `/admin`) shows
@@ -444,10 +432,8 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - `sw.js` caches nothing. It's served `no-cache` like the page, so a new version
     reaches browsers on the next load.
 - **Content Security Policy** (`lib.rs`): scripts, styles, images and connections only
-  from this site, plus inline styles and `data:` images, and `'wasm-unsafe-eval'` so
-  the voice model's runtime can compile its WebAssembly. A frontend change that loads
-  anything from elsewhere will be blocked (so the voice model is served from `/tts/`).
-  Check the browser console after UI changes.
+  from this site, plus inline styles and `data:` images. A frontend change that loads
+  anything from elsewhere will be blocked. Check the browser console after UI changes.
 
 ## Testing patterns
 

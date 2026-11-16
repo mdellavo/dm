@@ -3,12 +3,13 @@
   // on or off, and reading the story aloud, remembered in this browser. It also says
   // what's playing, and who made it.
   import { sound, track } from "../lib/sound.svelte";
-  import { NARRATORS } from "../lib/voice/cast";
-  import { reader } from "../lib/voice/reader.svelte";
+  import { speaker } from "../lib/voice/speaker.svelte";
 
   let open = $state(false);
   let host: HTMLElement | undefined = $state();
   const now = $derived(track(sound.tone, sound.fight));
+  /// The device's English voices, by name, to pick a narrator from.
+  const narrators = $derived([...speaker.voices.english].sort((a, b) => a.name.localeCompare(b.name)));
   const silent = $derived(!sound.music && !sound.effects && !sound.ambience && !sound.voice);
 
   // A click elsewhere or Escape closes it.
@@ -72,34 +73,28 @@
         <input type="checkbox" checked={sound.effects} onchange={(event) => sound.set({ effects: event.currentTarget.checked })} />
         Sound effects
       </label>
-      {#if sound.canSpeak || reader.supported}
+      {#if speaker.supported}
         <label class="row">
           <input type="checkbox" checked={sound.voice} onchange={(event) => sound.set({ voice: event.currentTarget.checked })} />
           Read the story aloud
         </label>
       {/if}
-      {#if sound.voice && reader.supported}
+      {#if sound.voice && speaker.supported}
         <div class="voices">
-          <label class="row">
-            <input type="checkbox" checked={sound.natural} onchange={(event) => sound.set({ natural: event.currentTarget.checked })} />
-            Natural voices, one for each character
+          <label class="narrator">
+            Narrator
+            <select value={sound.narrator} onchange={(event) => sound.set({ narrator: event.currentTarget.value })}>
+              <option value="story">Suits the story</option>
+              {#each narrators as voice (voice.name)}
+                <option value={voice.name}>{voice.name}</option>
+              {/each}
+            </select>
           </label>
-          {#if sound.natural}
-            <label class="narrator">
-              Narrator
-              <select value={sound.narrator} onchange={(event) => sound.set({ narrator: event.currentTarget.value })}>
-                {#each NARRATORS as choice (choice.id)}
-                  <option value={choice.id}>{choice.label}</option>
-                {/each}
-              </select>
-            </label>
-            <p class="faint note">
-              {#if reader.status === "loading"}Fetching the voices: {Math.round(reader.progress * 100)}%. This happens once.
-              {:else if reader.status === "ready"}Ready. They run on this device.
-              {:else if reader.status === "failed"}They couldn't load here, so your browser's voice reads instead.
-              {:else}A one-time download of about 350 MB. They run on this device.{/if}
-            </p>
-          {/if}
+          <label class="row">
+            <input type="checkbox" checked={sound.characters} onchange={(event) => sound.set({ characters: event.currentTarget.checked })} />
+            Characters speak in their own voices
+          </label>
+          <p class="faint note">These are your device's own voices. Better ones can often be added in its speech settings.</p>
         </div>
       {/if}
     </div>

@@ -118,7 +118,6 @@ async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
         vapid_private_key: None,
         vapid_subject: None,
         push_any_endpoint: false,
-        tts_dir: None,
     };
     adjust(&mut config);
     std::fs::create_dir_all(&web_dir).unwrap();
