@@ -9,11 +9,18 @@
   import { link } from "../lib/router.svelte";
   import type { AdminGameDetail } from "../lib/types";
   import ConfirmButton from "../components/ConfirmButton.svelte";
+  import AdminRoundLog from "../components/AdminRoundLog.svelte";
 
   let { slug }: { slug: string } = $props();
   let detail = $state<AdminGameDetail | null>(null);
   let error = $state<string | null>(null);
   let openRound = $state<number | null>(null);
+  /// What the game log holds for each round, rounds tried but not played included.
+  let logged = $state<{ round: number; entries: number; api_calls: number; bytes: number; at: number }[]>([]);
+  /// A round tried but not played, whose log is open.
+  let openAttempt = $state<number | null>(null);
+  const unplayed = $derived(logged.filter((entry) => entry.api_calls > 0 && !detail?.rounds.some((round) => round.round === entry.round)));
+  const calls = (round: number) => logged.find((entry) => entry.round === round)?.api_calls ?? 0;
 
   async function load() {
     try {
@@ -23,7 +30,13 @@
       error = (e as Error).message;
     }
   }
-  onMount(load);
+  onMount(() => {
+    load();
+    get<{ rounds: typeof logged }>(`/admin/games/${slug}/log`).then(
+      (found) => (logged = found.rounds),
+      () => (logged = []),
+    );
+  });
 
   async function end() {
     await post(`/admin/games/${slug}/end`);
@@ -170,13 +183,17 @@
     </section>
 
     <section class="card stack">
-      <h2>Rounds</h2>
+      <div class="rounds-head">
+        <h2>Rounds</h2>
+        <a class="small" href="/api/admin/games/{slug}/log.ndjson" download>Download the whole log</a>
+      </div>
+      <p class="faint small">Open a round for its narration, and the DM's log: its prompt, every request to Claude and response, whole, and each tool call.</p>
       {#if detail.rounds.length === 0}
         <p class="muted">None played yet.</p>
       {:else}
-        <div class="scroll tall">
+        <div class="scroll">
           <table>
-            <thead><tr><th class="num">#</th><th>Summary</th><th class="num">Actions</th><th class="num">Rolls</th><th class="num">Tries</th><th class="num">Cost</th><th>Played</th></tr></thead>
+            <thead><tr><th class="num">#</th><th>Summary</th><th class="num">Actions</th><th class="num">Rolls</th><th class="num">Tries</th><th class="num">Calls</th><th class="num">Cost</th><th>Played</th></tr></thead>
             <tbody>
               {#each [...detail.rounds].reverse() as round (round.round)}
                 <tr class="round" class:open={openRound === round.round} onclick={() => (openRound = openRound === round.round ? null : round.round)}>
@@ -185,11 +202,13 @@
                   <td class="num">{round.actions}</td>
                   <td class="num">{round.rolls}</td>
                   <td class="num">{round.tries}</td>
+                  <td class="num">{calls(round.round)}</td>
                   <td class="num">{money(round.cost_usd)}</td>
                   <td>{round.played_at ? relativeTime(round.played_at) : "–"}</td>
                 </tr>
                 {#if openRound === round.round}
-                  <tr class="narration"><td colspan="7">{round.narration}</td></tr>
+                  <tr class="narration"><td colspan="8">{round.narration}</td></tr>
+                  <tr class="logrow"><td colspan="8"><AdminRoundLog {slug} round={round.round} /></td></tr>
                 {/if}
               {/each}
             </tbody>
@@ -197,6 +216,23 @@
         </div>
       {/if}
     </section>
+
+    {#if unplayed.length}
+      <section class="card stack">
+        <h2>Tried but not played</h2>
+        <p class="faint small">Rounds the DM was asked to play that failed or were paused, with their logs.</p>
+        <ul class="plain">
+          {#each unplayed as attempt (attempt.round)}
+            <li>
+              <button type="button" class="link" aria-expanded={openAttempt === attempt.round} onclick={() => (openAttempt = openAttempt === attempt.round ? null : attempt.round)}>
+                Round {attempt.round}: {attempt.api_calls} {attempt.api_calls === 1 ? "call" : "calls"} to Claude, {relativeTime(attempt.at)}
+              </button>
+              {#if openAttempt === attempt.round}<div class="attempt"><AdminRoundLog {slug} round={attempt.round} /></div>{/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
 
     <section class="card stack">
       <h2>Everything on the map</h2>
@@ -257,6 +293,9 @@
   .summary { min-width: 16rem; }
   .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .narration td { background: var(--surface-2); font-family: var(--serif); line-height: 1.5; white-space: pre-wrap; }
+  .logrow td { background: var(--surface-2); padding: 0.4rem 0.8rem 0.9rem; }
+  .rounds-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+  .attempt { margin: 0.5rem 0 0.8rem; }
   .items { max-width: 18rem; }
   .notes { margin: 0; white-space: pre-wrap; font-size: 0.9rem; line-height: 1.5; background: var(--surface-2); padding: 0.7rem 0.9rem; border-radius: 8px; }
   .plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; font-size: 0.9rem; }

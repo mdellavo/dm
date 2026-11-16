@@ -463,6 +463,36 @@ pub fn log(db: &Database, game_id: i64, round: u32, kind: &str, user_id: Option<
     Ok(())
 }
 
+/// A game log's entries, oldest first: one round's, or every one.
+pub fn log_entries(db: &Database, game_id: i64, round: Option<u32>) -> Result<Vec<Value>> {
+    let rows = db.with(|connection| {
+        connection
+            .prepare("SELECT id, created_at, round, kind, user_id, data_json FROM game_log WHERE game_id = ?1 AND (?2 IS NULL OR round = ?2) ORDER BY id")?
+            .query_map(params![game_id, round], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, u32>(2)?, row.get::<_, String>(3)?, row.get::<_, Option<String>>(4)?, row.get::<_, String>(5)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    rows.into_iter()
+        .map(|(id, at, round, kind, user_id, data)| Ok(json!({"id": id, "at": at, "round": round, "kind": kind, "user_id": user_id, "data": serde_json::from_str::<Value>(&data)?})))
+        .collect()
+}
+
+/// What a game's log holds for each round: how many entries, and how many calls to
+/// the Messages API.
+pub fn log_rounds(db: &Database, game_id: i64) -> Result<Vec<Value>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT round, COUNT(*), SUM(kind = 'api'), SUM(LENGTH(data_json)), MIN(created_at) FROM game_log WHERE game_id = ?1 GROUP BY round ORDER BY round",
+            )?
+            .query_map(params![game_id], |row| {
+                Ok(json!({"round": row.get::<_, u32>(0)?, "entries": row.get::<_, i64>(1)?, "api_calls": row.get::<_, i64>(2)?, "bytes": row.get::<_, i64>(3)?, "at": row.get::<_, i64>(4)?}))
+            })?
+            .collect()
+    })
+}
+
 /// The game log as JSON lines, oldest first.
 pub fn log_lines(db: &Database, game_id: i64) -> Result<String> {
     let rows = db.with(|connection| {
@@ -1060,6 +1090,30 @@ pub fn bans(db: &Database, game_id: i64) -> Result<Vec<BanRow>> {
                  WHERE game_bans.game_id = ?1 ORDER BY game_bans.banned_at DESC",
             )?
             .query_map(params![game_id], |row| Ok(BanRow { user_id: row.get(0)?, name: row.get(1)?, email: row.get(2)?, banned_at: row.get(3)?, banned_by: row.get(4)? }))?
+            .collect()
+    })
+}
+
+/// A game a player is banned from, for their admin screen.
+#[derive(Debug, Clone, Serialize)]
+pub struct UserBan {
+    pub slug: String,
+    pub premise: String,
+    pub status: String,
+    pub banned_at: i64,
+    pub banned_by: Option<String>,
+}
+
+/// The games a player is banned from, latest ban first.
+pub fn user_bans(db: &Database, user_id: i64) -> Result<Vec<UserBan>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT games.slug, games.premise, games.status, game_bans.banned_at, COALESCE(admins.display_name, admins.email)
+                 FROM game_bans JOIN games ON games.id = game_bans.game_id LEFT JOIN users AS admins ON admins.id = game_bans.banned_by
+                 WHERE game_bans.user_id = ?1 ORDER BY game_bans.banned_at DESC",
+            )?
+            .query_map(params![user_id], |row| Ok(UserBan { slug: row.get(0)?, premise: row.get(1)?, status: row.get(2)?, banned_at: row.get(3)?, banned_by: row.get(4)? }))?
             .collect()
     })
 }

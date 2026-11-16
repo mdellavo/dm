@@ -114,6 +114,8 @@ export interface AdminUserDetail {
   sessions: { created_at: number; last_seen: number; expires_at: number }[];
   devices: { service: string; created_at: number }[];
   games: AdminUserGame[];
+  /// The games they're banned from.
+  banned: { slug: string; premise: string; status: Status; banned_at: number; banned_by: string | null }[];
 }
 
 /// One of a player's games, for the admin panel (`store::UserGame`).

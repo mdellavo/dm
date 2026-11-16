@@ -439,6 +439,13 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - **Watching any game:** `/admin/games/{slug}/watch` shows it as a spectator does,
     without its link, through `/api/admin/games/{slug}/view` (and `/events`,
     `/poll`). Admins watching aren't counted among the party's spectators.
+  - **The game log** (`game_log`) keeps every round's prompt (system and round),
+    each request to Claude and its response whole (`api`, from `Played::log_entries`),
+    each tool call and its result, the cost, and the game's events. Admins read it
+    round by round on the game screen (`components/AdminRoundLog.svelte`, from
+    `/api/admin/games/{slug}/log?round=N`), rounds that failed or paused included,
+    and can download it whole (`/log.ndjson`). A new way of calling Claude should
+    log its exchanges the same way.
   - **Bans** (`game_bans`) are per game. `admit` refuses a banned player however
     they come (invite link, email invite, an approved request), asking to join is
     refused, and banning turns down their waiting requests. Their view of the game

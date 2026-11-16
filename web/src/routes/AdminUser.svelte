@@ -25,6 +25,11 @@
   }
   onMount(load);
 
+  async function unban(slug: string) {
+    await post(`/admin/games/${slug}/bans/${id}/remove`);
+    await load();
+  }
+
   async function setDisabled(disabled: boolean) {
     await post(`/admin/users/${id}/disabled`, { disabled });
     await load();
@@ -113,6 +118,26 @@
       {/if}
     </section>
 
+    <section class="card stack">
+      <h2>Banned from</h2>
+      {#if detail.banned.length === 0}
+        <p class="muted">No games.</p>
+      {:else}
+        <p class="faint small">Removed from these games, and kept out of them: no invite or request lets them back in.</p>
+        <ul class="plain bans">
+          {#each detail.banned as ban (ban.slug)}
+            <li>
+              <span class="ban">
+                <a href="/admin/games/{ban.slug}" onclick={link} title={ban.premise}>{ban.premise}</a>
+                <span class="faint small">{status[ban.status]} · banned {relativeTime(ban.banned_at)}{ban.banned_by ? ` by ${ban.banned_by}` : ""}</span>
+              </span>
+              <ConfirmButton label="Let back in" question="Let them join this game again?" yes="Let back in" danger={false} onconfirm={() => unban(ban.slug)} />
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
     <div class="pair">
       <section class="card stack">
         <h2>Signed in</h2>
@@ -170,5 +195,9 @@
   .tag.off { background: var(--danger); color: #fff; }
   .pair { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
   .plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; font-size: 0.86rem; }
+  .small { font-size: 0.78rem; margin: 0; }
+  .bans li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.35rem 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  .ban { display: grid; gap: 0.05rem; min-width: 0; flex: 1 1 18rem; }
+  .ban a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 600px) { .facts { grid-template-columns: 1fr; } .facts dt { margin-top: 0.3rem; } }
 </style>

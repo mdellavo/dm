@@ -89,6 +89,8 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/users/{id}/disabled", post(admin::set_disabled))
         .route("/admin/games/{slug}", get(admin::game))
         .route("/admin/games/{slug}/end", post(admin::end_game))
+        .route("/admin/games/{slug}/log", get(admin::log))
+        .route("/admin/games/{slug}/log.ndjson", get(admin::log_file))
         .route("/admin/games/{slug}/members/{user_id}/remove", post(admin::remove_member))
         .route("/admin/games/{slug}/bans/{user_id}/remove", post(admin::unban))
         .route("/admin/games/{slug}/view", get(admin::view))

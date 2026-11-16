@@ -9,7 +9,8 @@ use std::convert::Infallible;
 use axum::Json;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::response::sse::{Event as SseEvent, Sse};
 use futures_util::Stream;
 use serde::Deserialize;
@@ -90,7 +91,7 @@ pub async fn users(State(state): State<AppState>, _admin: Admin) -> ApiResult<Js
 }
 
 /// GET /admin/users/{id}: everything about one player: their account, sessions,
-/// devices and games.
+/// devices, games, and the games they're banned from.
 pub async fn user(State(state): State<AppState>, _admin: Admin, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let user = store::user(&state.db, crate::db::now_ms(), id)?.ok_or(ApiError::NotFound)?;
     let admin = is_admin(state.config.admins_file.as_deref(), &user.email);
@@ -101,6 +102,7 @@ pub async fn user(State(state): State<AppState>, _admin: Admin, Path(id): Path<i
         "sessions": store::sessions(&state.db, id)?,
         "devices": store::devices(&state.db, id)?,
         "games": store::user_games(&state.db, id)?,
+        "banned": store::user_bans(&state.db, id)?,
     })))
 }
 
@@ -228,6 +230,30 @@ pub async fn unban(State(state): State<AppState>, Admin(me): Admin, Path((slug, 
     }
     state.tables.log(&game, "unbanned", json!({"user": user_id, "admin": me.id}));
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct LogQuery {
+    round: Option<u32>,
+}
+
+/// GET /admin/games/{slug}/log: the game log, which keeps every round's prompt and
+/// every request to Claude and its response, whole, with each tool call. Without
+/// `?round=`, what each round holds; with it, that round's entries.
+pub async fn log(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>, Query(query): Query<LogQuery>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    Ok(Json(match query.round {
+        Some(round) => json!({"round": round, "entries": store::log_entries(&state.db, game.id, Some(round))?}),
+        None => json!({"rounds": store::log_rounds(&state.db, game.id)?}),
+    }))
+}
+
+/// GET /admin/games/{slug}/log.ndjson: the whole game log, as JSON lines to save.
+pub async fn log_file(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>) -> ApiResult<Response> {
+    let game = game_row(&state, &slug)?;
+    let lines = store::log_lines(&state.db, game.id)?;
+    let disposition = format!("attachment; filename=\"{}-log.ndjson\"", game.slug);
+    Ok(([(header::CONTENT_TYPE, "application/x-ndjson".to_string()), (header::CONTENT_DISPOSITION, disposition)], lines).into_response())
 }
 
 /// GET /admin/games/{slug}/view: the game as a spectator sees it, without its

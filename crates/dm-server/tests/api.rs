@@ -721,6 +721,20 @@ async fn admins_see_games_and_players_whole_and_can_end_remove_and_disable() {
     assert_eq!(detail["rounds"].as_array().unwrap().len(), 1);
     assert!(detail["world"]["entities"].is_array());
 
+    // Every prompt and response is in the game log, round by round, for admins only.
+    assert_eq!(alice.get(&format!("/api/admin/games/{slug}/log")).await.0, StatusCode::NOT_FOUND);
+    let (_, log) = carol.get(&format!("/api/admin/games/{slug}/log")).await;
+    assert!(log["rounds"][0]["api_calls"].as_i64().unwrap() >= 1, "{log}");
+    let (_, opening) = carol.get(&format!("/api/admin/games/{slug}/log?round=0")).await;
+    let entries = opening["entries"].as_array().unwrap();
+    let prompt = entries.iter().find(|entry| entry["kind"] == "prompt").expect("the round's prompt");
+    assert!(prompt["data"]["user"].as_str().unwrap().contains("This is the opening") && prompt["data"]["system"].is_string());
+    let api = entries.iter().find(|entry| entry["kind"] == "api").expect("the request and response");
+    assert!(api["data"]["request"]["messages"].is_array() && api["data"]["response"]["content"].is_array(), "{api}");
+    let file = reqwest::Client::new().get(format!("{}/api/admin/games/{slug}/log.ndjson", server.base)).header("cookie", &carol.cookie).send().await.unwrap();
+    assert_eq!(file.headers()["content-type"], "application/x-ndjson");
+    assert!(file.text().await.unwrap().lines().count() >= entries.len());
+
     // Admins watch any game, without its link, and aren't counted as watching.
     let (status, view) = carol.get(&format!("/api/admin/games/{slug}/view")).await;
     assert_eq!((status, view["spectator"].as_bool()), (StatusCode::OK, Some(true)), "{view}");
@@ -745,6 +759,8 @@ async fn admins_see_games_and_players_whole_and_can_end_remove_and_disable() {
     assert_eq!(bob.post(&format!("/api/games/{slug}/requests"), json!({})).await.0, StatusCode::FORBIDDEN);
     let (_, detail) = carol.get(&format!("/api/admin/games/{slug}")).await;
     assert_eq!(detail["banned"][0]["email"], "bob@example.com", "{detail}");
+    let (_, his) = carol.get(&format!("/api/admin/users/{bob_id}")).await;
+    assert_eq!((his["banned"][0]["slug"].as_str(), his["banned"][0]["banned_by"].as_str()), (Some(slug.as_str()), Some("Carol")), "{his}");
     assert_eq!(carol.post(&format!("/api/admin/games/{slug}/bans/{bob_id}/remove"), json!({})).await.0, StatusCode::NO_CONTENT);
     assert_eq!(bob.get(&format!("/api/games/{slug}")).await.1["banned"], false);
     assert_eq!(bob.post(&format!("/api/games/{slug}/requests"), json!({})).await.0, StatusCode::CREATED, "he can ask again");
