@@ -21,11 +21,16 @@ The GLB files are built by `web/scripts/build-models.mjs`, and the kits by
   Kit, Pirate Kit, Holiday Kit, Platformer Kit, Car Kit, City Kit (Suburban,
   Commercial, Industrial and Roads), Food Kit, Furniture Kit, Mini Market and
   Watercraft Kit.
+- Quaternius (https://quaternius.com), from https://opengameart.org: Cute
+  Animated Monsters, the Animated Monster Pack, Animal Pack Vol. 2, the Animated
+  Mech Pack, the Medieval Weapons Pack, the Ultimate Gun Pack and the Ultimate RPG
+  Items Pack (the `q-` models).
 
 To rebuild them, download the packs into one folder (KayKit's as their GitHub
 repositories, Kenney's zips unpacked into folders of the zip's name) and run, from
 `web/`:
 
+    node scripts/convert-fbx.mjs <that folder>     # Quaternius's FBX zips, unpacked
     node scripts/build-models.mjs <that folder>
     python3 scripts/build-model-kits.py
     python3 scripts/add-model-tilesets.py

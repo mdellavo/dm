@@ -80,12 +80,19 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
       the tileset: floors as flat squares and walls and rock as boxes (its `solid`
       section's 32×32 textures), and trees and things as pictures turned to face
       the camera, leaning back when it's high.
-    - The GLBs are KayKit's and Kenney's (CC0), built by
-      `web/scripts/build-models.mjs` (see the folder's README). The kits are
+    - The GLBs are KayKit's, Kenney's and Quaternius's (CC0), built by
+      `web/scripts/build-models.mjs` (see the folder's README). Quaternius's come
+      as FBX, turned into GLB first by `web/scripts/convert-fbx.mjs`;
+      `build-models.mjs` takes model names to rebuild only those. The kits are
       written by `web/scripts/build-model-kits.py`: each look lists its models
       best first, and a kit takes the first it allows; a group in the list is
       several to vary among, and each thing picks one by its id. Don't edit the
       kit files by hand. A model's `fit` sizes it to a number of squares across.
+    - **Models before pictures:** a kit tries its own era's list, then `EVERY`
+      (Quaternius's monsters and weapons, and the nearest model for creatures
+      with none of their own, like an orc for a goblin), then the other era's,
+      so a car in a fantasy game is still a model. Only looks with no model
+      anywhere fall back to the tileset's pictures.
     - Looks like vehicles, buildings and furniture exist for the models. Stone
       Soup and Station draw them with borrowed pictures (`FALLBACKS` in
       `web/scripts/add-look-fallbacks.py`) until they have art.

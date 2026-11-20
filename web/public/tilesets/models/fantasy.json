@@ -12,6 +12,42 @@
    "walk": "walk",
    "hit": "emote-no",
    "dead": "die"
+  },
+  "q-bat": {
+   "idle": "BatArmature|Bat_Flying",
+   "hit": "BatArmature|Bat_Hit",
+   "dead": "BatArmature|Bat_Death"
+  },
+  "q-dragon": {
+   "idle": "DragonArmature|Dragon_Flying",
+   "hit": "DragonArmature|Dragon_Hit",
+   "dead": "DragonArmature|Dragon_Death"
+  },
+  "q-flier": {
+   "idle": "MonsterArmature|Flying",
+   "hit": "MonsterArmature|HitRecieve",
+   "dead": "MonsterArmature|Death"
+  },
+  "q-mech": {
+   "idle": "RobotArmature|Idle",
+   "walk": "RobotArmature|Walk",
+   "hit": "RobotArmature|HitRecieve_1",
+   "dead": "RobotArmature|Death"
+  },
+  "q-monster": {
+   "idle": "MonsterArmature|Idle",
+   "walk": "MonsterArmature|Walk",
+   "hit": "MonsterArmature|HitRecieve",
+   "dead": "MonsterArmature|Death"
+  },
+  "q-slime": {
+   "idle": "Armature|Slime_Idle",
+   "walk": "Armature|Slime_Walk",
+   "dead": "Armature|Slime_Death"
+  },
+  "q-wolf": {
+   "idle": "WolfArmature|Idle",
+   "walk": "WolfArmature|Walking"
   }
  },
  "models": {
@@ -23,6 +59,10 @@
   "altar-stone": {
    "src": "graveyard-altar-stone.glb",
    "scale": 0.9
+  },
+  "astronaut": {
+   "src": "space-astronaut.glb",
+   "scale": 0.13
   },
   "barbarian": {
    "src": "kaykit-Barbarian.glb",
@@ -57,6 +97,42 @@
    "src": "survival-bucket.glb",
    "scale": 0.8
   },
+  "car-ambulance": {
+   "src": "car-ambulance.glb",
+   "fit": 1.15
+  },
+  "car-firetruck": {
+   "src": "car-firetruck.glb",
+   "fit": 1.3
+  },
+  "car-police": {
+   "src": "car-police.glb",
+   "fit": 0.95
+  },
+  "car-sedan": {
+   "src": "car-sedan.glb",
+   "fit": 0.95
+  },
+  "car-suv": {
+   "src": "car-suv.glb",
+   "fit": 1.0
+  },
+  "car-taxi": {
+   "src": "car-taxi.glb",
+   "fit": 0.95
+  },
+  "car-tractor": {
+   "src": "car-tractor.glb",
+   "fit": 0.9
+  },
+  "car-truck": {
+   "src": "car-truck.glb",
+   "fit": 1.2
+  },
+  "car-van": {
+   "src": "car-van.glb",
+   "fit": 1.05
+  },
   "castle-flag": {
    "src": "castle-flag.glb",
    "fit": 0.35
@@ -85,6 +161,14 @@
    "src": "kaykit-coin_stack_small.glb",
    "scale": 0.4
   },
+  "commercial-building-skyscraper-a": {
+   "src": "commercial-building-skyscraper-a.glb",
+   "fit": 1.4
+  },
+  "commercial-building-skyscraper-c": {
+   "src": "commercial-building-skyscraper-c.glb",
+   "fit": 1.4
+  },
   "employee": {
    "src": "shop-character-employee.glb",
    "scale": 0.85,
@@ -97,6 +181,16 @@
   },
   "female-b": {
    "src": "people-character-female-b.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "female-c": {
+   "src": "people-character-female-c.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "female-d": {
+   "src": "people-character-female-d.glb",
    "scale": 0.85,
    "rig": "kenney"
   },
@@ -201,10 +295,50 @@
    "src": "holiday-tree-decorated.glb",
    "fit": 0.9
   },
+  "home-bathtub": {
+   "src": "home-bathtub.glb",
+   "fit": 0.7
+  },
+  "home-desk": {
+   "src": "home-desk.glb",
+   "fit": 0.7
+  },
+  "home-kitchenFridge": {
+   "src": "home-kitchenFridge.glb",
+   "fit": 0.5
+  },
+  "home-loungeSofa": {
+   "src": "home-loungeSofa.glb",
+   "fit": 0.8
+  },
+  "home-televisionModern": {
+   "src": "home-televisionModern.glb",
+   "fit": 0.5
+  },
   "human": {
    "src": "dungeon-character-human.glb",
    "scale": 0.8,
    "rig": "kenney"
+  },
+  "industrial-building-a": {
+   "src": "industrial-building-a.glb",
+   "fit": 1.6
+  },
+  "industrial-building-c": {
+   "src": "industrial-building-c.glb",
+   "fit": 1.6
+  },
+  "industrial-shipping-container-a": {
+   "src": "industrial-shipping-container-a.glb",
+   "fit": 1.4
+  },
+  "industrial-solar-panel-flat": {
+   "src": "industrial-solar-panel-flat.glb",
+   "fit": 0.9
+  },
+  "industrial-water-tower": {
+   "src": "industrial-water-tower.glb",
+   "fit": 1.0
   },
   "keeper": {
    "src": "graveyard-character-keeper.glb",
@@ -227,6 +361,30 @@
    "src": "kaykit-bed_decorated.glb",
    "fit": 0.8
   },
+  "kk-building_A": {
+   "src": "kaykit-building_A.glb",
+   "fit": 1.4
+  },
+  "kk-building_G": {
+   "src": "kaykit-building_G.glb",
+   "fit": 1.5
+  },
+  "kk-car_hatchback": {
+   "src": "kaykit-car_hatchback.glb",
+   "fit": 0.9
+  },
+  "kk-car_police": {
+   "src": "kaykit-car_police.glb",
+   "fit": 0.95
+  },
+  "kk-car_sedan": {
+   "src": "kaykit-car_sedan.glb",
+   "fit": 0.95
+  },
+  "kk-car_taxi": {
+   "src": "kaykit-car_taxi.glb",
+   "fit": 0.95
+  },
   "kk-chair": {
    "src": "kaykit-chair.glb",
    "fit": 0.35
@@ -234,6 +392,14 @@
   "kk-crates_stacked": {
    "src": "kaykit-crates_stacked.glb",
    "fit": 0.6
+  },
+  "kk-dumpster": {
+   "src": "kaykit-dumpster.glb",
+   "fit": 0.6
+  },
+  "kk-firehydrant": {
+   "src": "kaykit-firehydrant.glb",
+   "fit": 0.25
   },
   "kk-food_burger": {
    "src": "kaykit-food_burger.glb",
@@ -250,6 +416,18 @@
   "kk-food_ingredient_steak": {
    "src": "kaykit-food_ingredient_steak.glb",
    "fit": 0.35
+  },
+  "kk-fridge_A": {
+   "src": "kaykit-fridge_A.glb",
+   "fit": 0.5
+  },
+  "kk-furniture-couch_pillows": {
+   "src": "kaykit-furniture-couch_pillows.glb",
+   "fit": 0.8
+  },
+  "kk-furniture-lamp_standing": {
+   "src": "kaykit-furniture-lamp_standing.glb",
+   "fit": 0.3
   },
   "kk-hex-blacksmith": {
    "src": "kaykit-hex-blacksmith.glb",
@@ -299,6 +477,10 @@
    "src": "kaykit-keg_decorated.glb",
    "fit": 0.55
   },
+  "kk-lander_A": {
+   "src": "kaykit-lander_A.glb",
+   "fit": 1.0
+  },
   "kk-oven": {
    "src": "kaykit-oven.glb",
    "fit": 0.5
@@ -307,9 +489,21 @@
    "src": "kaykit-shelf_large.glb",
    "fit": 0.9
   },
+  "kk-solarpanel": {
+   "src": "kaykit-solarpanel.glb",
+   "fit": 0.9
+  },
+  "kk-spacetruck": {
+   "src": "kaykit-spacetruck.glb",
+   "fit": 0.9
+  },
   "kk-stool": {
    "src": "kaykit-stool.glb",
    "fit": 0.3
+  },
+  "kk-streetlight": {
+   "src": "kaykit-streetlight.glb",
+   "fit": 0.35
   },
   "knight": {
    "src": "kaykit-Knight.glb",
@@ -321,8 +515,28 @@
    "scale": 0.25,
    "rig": "kaykit"
   },
+  "male-a": {
+   "src": "people-character-male-a.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-b": {
+   "src": "people-character-male-b.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
   "male-c": {
    "src": "people-character-male-c.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-d": {
+   "src": "people-character-male-d.glb",
+   "scale": 0.85,
+   "rig": "kenney"
+  },
+  "male-e": {
+   "src": "people-character-male-e.glb",
    "scale": 0.85,
    "rig": "kenney"
   },
@@ -422,6 +636,161 @@
   "platformer-jewel": {
    "src": "platformer-jewel.glb",
    "fit": 0.3
+  },
+  "q-bat": {
+   "src": "q-bat.glb",
+   "fit": 0.55,
+   "rig": "q-bat"
+  },
+  "q-cute-Alien": {
+   "src": "q-cute-Alien.glb",
+   "fit": 0.5,
+   "rig": "q-monster"
+  },
+  "q-cute-Alien_Tall": {
+   "src": "q-cute-Alien_Tall.glb",
+   "fit": 0.55,
+   "rig": "q-monster"
+  },
+  "q-cute-Bee": {
+   "src": "q-cute-Bee.glb",
+   "fit": 0.5,
+   "rig": "q-flier"
+  },
+  "q-cute-Cthulhu": {
+   "src": "q-cute-Cthulhu.glb",
+   "fit": 0.6,
+   "rig": "q-flier"
+  },
+  "q-cute-Cyclops": {
+   "src": "q-cute-Cyclops.glb",
+   "fit": 0.55,
+   "rig": "q-monster"
+  },
+  "q-cute-Demon": {
+   "src": "q-cute-Demon.glb",
+   "fit": 0.55,
+   "rig": "q-monster"
+  },
+  "q-cute-GreenDemon": {
+   "src": "q-cute-GreenDemon.glb",
+   "fit": 0.45,
+   "rig": "q-monster"
+  },
+  "q-cute-Mushroom": {
+   "src": "q-cute-Mushroom.glb",
+   "fit": 0.45,
+   "rig": "q-monster"
+  },
+  "q-cute-Tree": {
+   "src": "q-cute-Tree.glb",
+   "fit": 0.8,
+   "rig": "q-monster"
+  },
+  "q-cute-Yeti": {
+   "src": "q-cute-Yeti.glb",
+   "fit": 0.65,
+   "rig": "q-monster"
+  },
+  "q-dragon": {
+   "src": "q-dragon.glb",
+   "fit": 1.4,
+   "rig": "q-dragon"
+  },
+  "q-guns-AssaultRifle_1": {
+   "src": "q-guns-AssaultRifle_1.glb",
+   "fit": 0.75
+  },
+  "q-guns-Pistol_1": {
+   "src": "q-guns-Pistol_1.glb",
+   "fit": 0.45
+  },
+  "q-guns-Shotgun_1": {
+   "src": "q-guns-Shotgun_1.glb",
+   "fit": 0.75
+  },
+  "q-guns-SniperRifle_1": {
+   "src": "q-guns-SniperRifle_1.glb",
+   "fit": 0.85
+  },
+  "q-guns-SubmachineGun_1": {
+   "src": "q-guns-SubmachineGun_1.glb",
+   "fit": 0.55
+  },
+  "q-mech-George": {
+   "src": "q-mech-George.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-mech-Leela": {
+   "src": "q-mech-Leela.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-mech-Mike": {
+   "src": "q-mech-Mike.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-mech-Stan": {
+   "src": "q-mech-Stan.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-rpg-Armor_Leather": {
+   "src": "q-rpg-Armor_Leather.glb",
+   "fit": 0.4
+  },
+  "q-rpg-Crystal1": {
+   "src": "q-rpg-Crystal1.glb",
+   "fit": 0.25
+  },
+  "q-rpg-Crystal3": {
+   "src": "q-rpg-Crystal3.glb",
+   "fit": 0.2
+  },
+  "q-slime": {
+   "src": "q-slime.glb",
+   "fit": 0.5,
+   "rig": "q-slime"
+  },
+  "q-weapons-Bow_Wooden": {
+   "src": "q-weapons-Bow_Wooden.glb",
+   "fit": 0.65
+  },
+  "q-weapons-Dagger": {
+   "src": "q-weapons-Dagger.glb",
+   "fit": 0.45
+  },
+  "q-weapons-Spear": {
+   "src": "q-weapons-Spear.glb",
+   "fit": 0.9
+  },
+  "q-weapons-Sword": {
+   "src": "q-weapons-Sword.glb",
+   "fit": 0.65
+  },
+  "q-wolf": {
+   "src": "q-wolf.glb",
+   "fit": 0.8,
+   "rig": "q-wolf",
+   "turn": -1.5708
+  },
+  "roads-construction-barrier": {
+   "src": "roads-construction-barrier.glb",
+   "fit": 0.8
+  },
+  "roads-construction-cone": {
+   "src": "roads-construction-cone.glb",
+   "fit": 0.25
+  },
+  "roads-dumpster": {
+   "src": "roads-dumpster.glb",
+   "fit": 0.6
+  },
+  "roads-light-square": {
+   "src": "roads-light-square.glb",
+   "fit": 0.35
   },
   "robot": {
    "src": "people-character-robot.glb",
@@ -562,6 +931,18 @@
    "src": "kaykit-shelf_A_big.glb",
    "scale": 0.3
   },
+  "shop-cash-register": {
+   "src": "shop-cash-register.glb",
+   "fit": 0.5
+  },
+  "shop-shelf-boxes": {
+   "src": "shop-shelf-boxes.glb",
+   "fit": 0.9
+  },
+  "shop-shopping-cart": {
+   "src": "shop-shopping-cart.glb",
+   "fit": 0.5
+  },
   "shrine-candles": {
    "src": "kaykit-shrine_candles.glb",
    "scale": 0.25
@@ -584,6 +965,30 @@
    "src": "people-character-soldier.glb",
    "scale": 0.85,
    "rig": "kenney"
+  },
+  "space-satelliteDish": {
+   "src": "space-satelliteDish.glb",
+   "fit": 0.8
+  },
+  "space-spaceCraft1": {
+   "src": "space-spaceCraft1.glb",
+   "fit": 1.6
+  },
+  "station-computer": {
+   "src": "station-computer.glb",
+   "scale": 1
+  },
+  "station-computer-system": {
+   "src": "station-computer-system.glb",
+   "scale": 1
+  },
+  "station-container-tall": {
+   "src": "station-container-tall.glb",
+   "scale": 1
+  },
+  "station-display-wall": {
+   "src": "station-display-wall.glb",
+   "scale": 1
   },
   "survival-box": {
    "src": "survival-box.glb",
@@ -697,6 +1102,11 @@
   "workbench-anvil": {
    "src": "survival-workbench-anvil.glb",
    "scale": 0.8
+  },
+  "worker": {
+   "src": "people-character-worker.glb",
+   "scale": 0.85,
+   "rig": "kenney"
   },
   "zombie": {
    "src": "graveyard-character-zombie.glb",
@@ -1010,12 +1420,18 @@
  },
  "looks": {
   "alien": "alien",
+  "alien-brute": "q-cute-Alien_Tall",
+  "alien-flyer": "q-cute-Alien",
+  "alien-tentacled": "q-cute-Cthulhu",
   "altar": [
    "shrine-candles",
    "altar-stone"
   ],
+  "ambulance": "car-ambulance",
   "anvil": "workbench-anvil",
   "apple": "food-apple",
+  "armor-vest": "q-rpg-Armor_Leather",
+  "astronaut": "astronaut",
   "axe": "tool-axe",
   "barrel": [
    "kk-barrel_small",
@@ -1023,16 +1439,25 @@
    "kk-keg_decorated",
    "pirate-barrel"
   ],
+  "barrier": [
+   "roads-construction-barrier",
+   "roads-construction-cone"
+  ],
+  "bat": "q-bat",
+  "bathtub": "home-bathtub",
   "bed": "kk-bed_decorated",
   "bench": "graveyard-bench",
+  "blaster": "q-guns-Pistol_1",
   "boat": "boats-boat-fishing-small",
   "bookshelf": [
    "shelf-A-big",
    "kk-shelf_large"
   ],
   "bottle": "bottle-A-brown",
+  "bow": "q-weapons-Bow_Wooden",
   "bread": "food-bread",
   "bucket": "bucket",
+  "builder": "worker",
   "burger": [
    "kk-food_burger",
    "food-burger",
@@ -1041,7 +1466,15 @@
   "cake": "food-cake",
   "campfire": "survival-campfire-pit",
   "cannon": "pirate-cannon",
+  "car": [
+   "car-sedan",
+   "car-suv",
+   "car-van",
+   "kk-car_sedan",
+   "kk-car_hatchback"
+  ],
   "cart": "town-cart",
+  "cash-register": "shop-cash-register",
   "castle": "kk-hex-castle",
   "catapult": [
    "castle-siege-catapult",
@@ -1064,27 +1497,59 @@
   ],
   "christmas-tree": "holiday-tree-decorated",
   "church": "kk-hex-church",
+  "civilian": "male-a",
   "coffee": "food-cup-coffee",
   "coin": [
    "coin-stack-small",
    "md-coin",
    "platformer-coinGold"
   ],
+  "computer": "station-computer",
   "crate": [
    "kk-crates_stacked",
    "pirate-crate",
    "platformer-crate",
    "survival-box"
   ],
+  "cryo-pod": "station-container-tall",
+  "crystal": [
+   "q-rpg-Crystal1",
+   "q-rpg-Crystal3"
+  ],
+  "cultist": "rogue-hooded",
+  "cyclops": "q-cute-Cyclops",
+  "dagger": "q-weapons-Dagger",
+  "demon": "q-cute-Demon",
+  "desk": "home-desk",
+  "detective": "male-b",
+  "doctor": "female-c",
+  "dragon": "q-dragon",
+  "dumpster": [
+   "kk-dumpster",
+   "roads-dumpster"
+  ],
   "dwarf": "barbarian",
+  "factory": [
+   "industrial-building-a",
+   "industrial-building-c"
+  ],
+  "fire-hydrant": "kk-firehydrant",
+  "firefighter": "worker",
+  "firetruck": "car-firetruck",
   "fish": "food-fish",
   "flag": [
    "castle-flag",
    "pirate-flag-pirate"
   ],
   "fountain": "town-fountain-round",
+  "fridge": [
+   "kk-fridge_A",
+   "home-kitchenFridge"
+  ],
   "gem": "platformer-jewel",
   "ghost": "ghost",
+  "giant-bee": "q-cute-Bee",
+  "goblin": "orc",
   "grave": [
    "grave-A",
    "grave-kenney"
@@ -1100,11 +1565,15 @@
    "kk-hex-home_A",
    "kk-hex-home_B"
   ],
+  "imp": "q-cute-GreenDemon",
+  "katana": "q-weapons-Sword",
   "key": [
    "key",
    "md-key"
   ],
   "knight": "knight",
+  "lamp": "kk-furniture-lamp_standing",
+  "lander": "kk-lander_A",
   "lantern": [
    "town-lantern",
    "graveyard-lantern-candle"
@@ -1115,7 +1584,19 @@
    "kk-food_dinner",
    "food-meat-cooked"
   ],
+  "mech": [
+   "q-mech-Leela",
+   "q-mech-Mike",
+   "q-mech-Stan",
+   "q-mech-George"
+  ],
+  "medic": "female-d",
+  "mimic": "chest",
   "monk": "rogue",
+  "mushroom": "q-cute-Mushroom",
+  "officer": "male-d",
+  "official": "male-e",
+  "ogre": "orc",
   "old-man": "male-c",
   "old-woman": "female-b",
   "orc": "orc",
@@ -1125,7 +1606,14 @@
   ],
   "peasant": "human",
   "pickaxe": "survival-tool-pickaxe",
+  "pilot": "male-b",
   "pirate-ship": "pirate-ship-pirate-medium",
+  "pistol": "q-guns-Pistol_1",
+  "police": "male-d",
+  "police-car": [
+   "car-police",
+   "kk-car_police"
+  ],
   "potion": [
    "bottle-A-labeled-green",
    "md-potion"
@@ -1136,28 +1624,61 @@
   ],
   "priest": "keeper",
   "ranger": "rogue-hooded",
+  "rifle": "q-guns-AssaultRifle_1",
   "robot": "robot",
+  "rover": "kk-spacetruck",
   "rowboat": "pirate-boat-row-small",
+  "satellite-dish": "space-satelliteDish",
+  "server": "station-computer-system",
   "shield": [
    "sword-shield",
    "md-shield"
   ],
   "ship": "boats-ship-small",
+  "shipping-container": "industrial-shipping-container-a",
   "shop": "kk-hex-blacksmith",
+  "shop-shelf": "shop-shelf-boxes",
+  "shopping-cart": "shop-shopping-cart",
+  "shotgun": "q-guns-Shotgun_1",
   "shovel": [
    "pirate-tool-shovel",
    "survival-tool-shovel"
   ],
   "sign": "signpost",
   "skeleton": "skeleton-warrior",
+  "skyscraper": [
+   "commercial-building-skyscraper-a",
+   "commercial-building-skyscraper-c",
+   "kk-building_G",
+   "kk-building_A"
+  ],
   "sled": "holiday-sled",
+  "slime": "q-slime",
+  "smg": "q-guns-SubmachineGun_1",
+  "sniper-rifle": "q-guns-SniperRifle_1",
   "snowman": "holiday-snowman",
+  "sofa": [
+   "home-loungeSofa",
+   "kk-furniture-couch_pillows"
+  ],
+  "solar-panel": [
+   "kk-solarpanel",
+   "industrial-solar-panel-flat"
+  ],
+  "soldier": "soldier",
+  "space-marine": "soldier",
+  "spaceship": "space-spaceCraft1",
+  "spear": "q-weapons-Spear",
   "stall": [
    "kk-hex-market",
    "town-stall-red",
    "town-stall-green"
   ],
   "stove": "kk-oven",
+  "streetlight": [
+   "kk-streetlight",
+   "roads-light-square"
+  ],
   "sword": [
    "sword-shield",
    "md-sword"
@@ -1167,21 +1688,36 @@
    "md-table"
   ],
   "tavern": "kk-hex-tavern",
+  "taxi": [
+   "car-taxi",
+   "kk-car_taxi"
+  ],
   "tent": [
    "kk-hex-tent",
    "survival-tent"
   ],
+  "terminal": "station-display-wall",
   "tower": [
    "kk-hex-tower_A",
    "castle-tower-square"
   ],
+  "tractor": "car-tractor",
+  "treant": "q-cute-Tree",
+  "troll": "orc",
+  "trooper": "soldier",
+  "truck": "car-truck",
+  "tv": "home-televisionModern",
   "vampire": "vampire",
   "villager": "human",
+  "water-tower": "industrial-water-tower",
   "well": "kk-hex-well",
+  "werewolf": "q-wolf",
   "windmill": "kk-hex-windmill",
   "wizard": "mage",
+  "wolf": "q-wolf",
   "woman": "female-a",
   "wraith": "skeleton-mage",
+  "yeti": "q-cute-Yeti",
   "zombie": "zombie"
  }
 }

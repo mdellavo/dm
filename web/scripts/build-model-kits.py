@@ -17,12 +17,21 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "
 RIGS = {
     "kaykit": {"idle": "Idle", "walk": "Walking_A", "hit": "Hit_A", "dead": "Death_A_Pose"},
     "kenney": {"idle": "idle", "walk": "walk", "hit": "emote-no", "dead": "die"},
+    # Quaternius's: walkers, fliers (which fly in place, standing or moving), and
+    # creatures with clips of their own.
+    "q-monster": {"idle": "MonsterArmature|Idle", "walk": "MonsterArmature|Walk", "hit": "MonsterArmature|HitRecieve", "dead": "MonsterArmature|Death"},
+    "q-flier": {"idle": "MonsterArmature|Flying", "hit": "MonsterArmature|HitRecieve", "dead": "MonsterArmature|Death"},
+    "q-bat": {"idle": "BatArmature|Bat_Flying", "hit": "BatArmature|Bat_Hit", "dead": "BatArmature|Bat_Death"},
+    "q-dragon": {"idle": "DragonArmature|Dragon_Flying", "hit": "DragonArmature|Dragon_Hit", "dead": "DragonArmature|Dragon_Death"},
+    "q-slime": {"idle": "Armature|Slime_Idle", "walk": "Armature|Slime_Walk", "dead": "Armature|Slime_Death"},
+    "q-wolf": {"idle": "WolfArmature|Idle", "walk": "WolfArmature|Walking"},
+    "q-mech": {"idle": "RobotArmature|Idle", "walk": "RobotArmature|Walk", "hit": "RobotArmature|HitRecieve_1", "dead": "RobotArmature|Death"},
 }
 
 MODELS = {}
 
 
-def model(name, src, scale=None, fit=None, rig=None, lift=None):
+def model(name, src, scale=None, fit=None, rig=None, lift=None, turn=None):
     """A model, by the name kits use, from its GLB, scaled by `scale` or fitted to
     `fit` squares across."""
     d = {"src": src + ".glb"}
@@ -34,6 +43,8 @@ def model(name, src, scale=None, fit=None, rig=None, lift=None):
         d["rig"] = rig
     if lift is not None:
         d["lift"] = lift
+    if turn is not None:
+        d["turn"] = turn
     assert name not in MODELS, name
     MODELS[name] = d
 
@@ -119,6 +130,23 @@ for name, src, fit in [("sc-rubble", "kaykit-rubble_half", 0.4), ("sc-candle", "
     model(name, src, fit=fit)
 model("floor-wood", "kaykit-floor_wood_large", 0.25)
 
+# Quaternius's monsters, mechs and wolf, and weapons, guns and treasures lying flat.
+for n, fit, rig in [("Alien", 0.5, "q-monster"), ("Alien_Tall", 0.55, "q-monster"), ("Bee", 0.5, "q-flier"), ("Cthulhu", 0.6, "q-flier"),
+                    ("Cyclops", 0.55, "q-monster"), ("Demon", 0.55, "q-monster"), ("GreenDemon", 0.45, "q-monster"), ("Mushroom", 0.45, "q-monster"),
+                    ("Tree", 0.8, "q-monster"), ("Yeti", 0.65, "q-monster")]:
+    model(f"q-cute-{n}", f"q-cute-{n}", fit=fit, rig=rig)
+model("q-bat", "q-bat", fit=0.55, rig="q-bat")
+model("q-dragon", "q-dragon", fit=1.4, rig="q-dragon")
+model("q-slime", "q-slime", fit=0.5, rig="q-slime")
+# The wolf is made facing along x; the others face the camera, along z.
+model("q-wolf", "q-wolf", fit=0.8, rig="q-wolf", turn=-1.5708)
+for n in ["George", "Leela", "Mike", "Stan"]:
+    model(f"q-mech-{n}", f"q-mech-{n}", fit=0.8, rig="q-mech")
+for n, fit in [("weapons-Dagger", 0.45), ("weapons-Spear", 0.9), ("weapons-Bow_Wooden", 0.65), ("weapons-Sword", 0.65), ("guns-Pistol_1", 0.45),
+               ("guns-AssaultRifle_1", 0.75), ("guns-Shotgun_1", 0.75), ("guns-SubmachineGun_1", 0.55), ("guns-SniperRifle_1", 0.85),
+               ("rpg-Crystal1", 0.25), ("rpg-Crystal3", 0.2), ("rpg-Armor_Leather", 0.4)]:
+    model(f"q-{n}", f"q-{n}", fit=fit)
+
 # The present day's rooms: Kenney's Mini Market, a unit to a square.
 for n in ["floor", "floor-wood", "wall", "wall-window", "wall-door-rotate", "column"]:
     model(f"shop-{n}", f"shop-{n}", 1)
@@ -169,14 +197,31 @@ MODERN = {
     "bench": ["kk-bench"], "barrier": [["roads-construction-barrier", "roads-construction-cone"]], "fire-hydrant": ["kk-firehydrant"], "lantern": ["holiday-lantern-hanging"], "flag": ["platformer-flag"],
 }
 
+# Looks the same in every kit: Quaternius's creatures and things, and the nearest
+# model for creatures that have none of their own, since a model suits the map
+# better than a picture. Each kit tries its own list first.
+EVERY = {
+    "bat": ["q-bat"], "dragon": ["q-dragon"], "slime": ["q-slime"], "wolf": ["q-wolf"], "werewolf": ["q-wolf"],
+    "giant-bee": ["q-cute-Bee"], "cyclops": ["q-cute-Cyclops"], "demon": ["q-cute-Demon"], "imp": ["q-cute-GreenDemon"],
+    "mushroom": ["q-cute-Mushroom"], "treant": ["q-cute-Tree"], "yeti": ["q-cute-Yeti"], "alien-tentacled": ["q-cute-Cthulhu"],
+    "alien-brute": ["q-cute-Alien_Tall"], "alien-flyer": ["q-cute-Alien"], "mech": [["q-mech-Leela", "q-mech-Mike", "q-mech-Stan", "q-mech-George"]],
+    "goblin": ["orc"], "troll": ["orc"], "ogre": ["orc"], "cultist": ["rogue-hooded"], "space-marine": ["soldier", "astronaut"], "mimic": ["chest", "md-chest"],
+    "dagger": ["q-weapons-Dagger"], "spear": ["q-weapons-Spear"], "bow": ["q-weapons-Bow_Wooden"], "katana": ["q-weapons-Sword"],
+    "pistol": ["q-guns-Pistol_1"], "blaster": ["q-guns-Pistol_1"], "rifle": ["q-guns-AssaultRifle_1"], "shotgun": ["q-guns-Shotgun_1"],
+    "smg": ["q-guns-SubmachineGun_1"], "sniper-rifle": ["q-guns-SniperRifle_1"], "crystal": [["q-rpg-Crystal1", "q-rpg-Crystal3"]],
+    "armor-vest": ["q-rpg-Armor_Leather"],
+}
+
 
 def looks_for(style, allowed):
     """Each look's first choice that `allowed` lets through: one model, or, for a
-    group, every model in it allowed, to vary among."""
-    order = MODERN if style == "modern" else FANTASY
+    group, every model in it allowed, to vary among. A kit's own era comes first,
+    then the other's: a car in a fantasy game is better drawn as a model than as
+    a picture."""
+    first, then = (MODERN, FANTASY) if style == "modern" else (FANTASY, MODERN)
     out = {}
-    for look in sorted(set(FANTASY) | set(MODERN)):
-        choices = order.get(look, []) + (FANTASY.get(look, []) if style == "modern" else [])
+    for look in sorted(set(FANTASY) | set(MODERN) | set(EVERY)):
+        choices = first.get(look, []) + EVERY.get(look, []) + then.get(look, [])
         for choice in choices:
             group = [m for m in ([choice] if isinstance(choice, str) else choice) if allowed(m)]
             if group:

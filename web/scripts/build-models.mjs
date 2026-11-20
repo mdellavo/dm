@@ -3,11 +3,13 @@
 // map plays, without the spare weapons KayKit's heroes carry, and with its vertices
 // quantized to make it smaller.
 //
-// Usage, from web/: node scripts/build-models.mjs <downloads>
+// Usage, from web/: node scripts/build-models.mjs <downloads> [name...]
 //
 // <downloads> holds each pack as it comes: KayKit's as their GitHub repositories
 // (https://github.com/KayKit-Game-Assets/<name>), Kenney's as their zips unpacked
-// into folders of the zip's name (https://kenney.nl/assets).
+// into folders of the zip's name (https://kenney.nl/assets), and Quaternius's as
+// GLBs made by convert-fbx.mjs, in `quaternius-glb`. Naming models (as written to
+// public/tilesets/models, without `.glb`) builds only those.
 
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
@@ -15,7 +17,7 @@ import { dedup, prune, quantize, resample } from "@gltf-transform/functions";
 import fs from "node:fs";
 import path from "node:path";
 
-const [DL] = process.argv.slice(2);
+const [DL, ...ONLY] = process.argv.slice(2);
 if (!DL) {
   console.error("Usage: node scripts/build-models.mjs <downloads>");
   process.exit(1);
@@ -54,10 +56,20 @@ const FOOD = kenney("kenney_food-kit");
 const HOME = `${DL}/kenney_furniturePack/GLB`;
 const SHOP = kenney("kenney_mini-shop_2.1");
 const BOATS = kenney("kenney_watercraft_kit_0");
+const QUATERNIUS = `${DL}/quaternius-glb`;
 
 /// The animations each family of characters plays: standing, walking, hurt, fallen.
 const KAYKIT_MOVES = ["Idle", "Walking_A", "Hit_A", "Death_A_Pose"];
 const KENNEY_MOVES = ["idle", "walk", "die", "emote-no"];
+/// Quaternius's creatures, by the animations each keeps.
+const QUATERNIUS_MOVES = {
+  monster: ["MonsterArmature|Idle", "MonsterArmature|Walk", "MonsterArmature|HitRecieve", "MonsterArmature|Death", "MonsterArmature|Flying"],
+  bat: ["BatArmature|Bat_Flying", "BatArmature|Bat_Hit", "BatArmature|Bat_Death"],
+  dragon: ["DragonArmature|Dragon_Flying", "DragonArmature|Dragon_Hit", "DragonArmature|Dragon_Death"],
+  slime: ["Armature|Slime_Idle", "Armature|Slime_Walk", "Armature|Slime_Death"],
+  wolf: ["WolfArmature|Idle", "WolfArmature|Walking"],
+  mech: ["RobotArmature|Idle", "RobotArmature|Walk", "RobotArmature|HitRecieve_1", "RobotArmature|Death"],
+};
 /// KayKit's heroes carry every weapon they might use; each keeps one set.
 const SPARE = {
   Knight: ["1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword"],
@@ -116,6 +128,14 @@ const MODELS = [
   ...["bone_A", "bone_B", "skull"].map((name) => [`kaykit-${name}`, `${HALLOWEEN}/${name}.gltf`]),
   ...["trash_A", "trash_B"].map((name) => [`kaykit-${name}`, `${CITY}/${name}.gltf`]),
   ...["rocks-small", "snow-pile", "tree-snow-a"].map((name) => [`holiday-${name}`, `${HOLIDAY}/${name}.glb`]),
+  // Quaternius's monsters, animals, mechs, weapons, guns and treasures.
+  ...["Alien", "Alien_Tall", "Bee", "Cthulhu", "Cyclops", "Demon", "GreenDemon", "Mushroom", "Tree", "Yeti"].map((name) => [`q-cute-${name}`, `${QUATERNIUS}/cute-${name}.glb`, QUATERNIUS_MOVES.monster]),
+  ["q-bat", `${QUATERNIUS}/monsters-Bat.glb`, QUATERNIUS_MOVES.bat],
+  ["q-dragon", `${QUATERNIUS}/monsters-Dragon.glb`, QUATERNIUS_MOVES.dragon],
+  ["q-slime", `${QUATERNIUS}/monsters-Slime.glb`, QUATERNIUS_MOVES.slime],
+  ["q-wolf", `${QUATERNIUS}/animals-Wolf.glb`, QUATERNIUS_MOVES.wolf],
+  ...["George", "Leela", "Mike", "Stan"].map((name) => [`q-mech-${name}`, `${QUATERNIUS}/mech-${name}.glb`, QUATERNIUS_MOVES.mech]),
+  ...["weapons-Dagger", "weapons-Spear", "weapons-Bow_Wooden", "weapons-Sword", "guns-Pistol_1", "guns-AssaultRifle_1", "guns-Shotgun_1", "guns-SubmachineGun_1", "guns-SniperRifle_1", "rpg-Crystal1", "rpg-Crystal3", "rpg-Armor_Leather"].map((name) => [`q-${name}`, `${QUATERNIUS}/${name}.glb`]),
 ];
 
 /// KayKit's dungeon pieces come as `name.gltf.glb`, a few as `name.glb`.
@@ -128,6 +148,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 fs.mkdirSync(OUT, { recursive: true });
 let total = 0;
 for (const [name, file, moves = []] of MODELS) {
+  if (ONLY.length && !ONLY.includes(name)) continue;
   const doc = await io.read(source(file));
   const root = doc.getRoot();
   // An animation's keyframes go with it (disposing it alone leaves them behind),
@@ -148,4 +169,4 @@ for (const [name, file, moves = []] of MODELS) {
   const missing = moves.filter((move) => !root.listAnimations().some((animation) => animation.getName() === move));
   console.log(`${name.padEnd(36)} ${(size / 1024).toFixed(0).padStart(6)} KB${missing.length ? `  missing: ${missing.join(", ")}` : ""}`);
 }
-console.log(`${MODELS.length} models, ${(total / 1024 / 1024).toFixed(1)} MB`);
+console.log(`${ONLY.length || MODELS.length} models, ${(total / 1024 / 1024).toFixed(1)} MB`);

@@ -12,6 +12,42 @@
    "walk": "walk",
    "hit": "emote-no",
    "dead": "die"
+  },
+  "q-bat": {
+   "idle": "BatArmature|Bat_Flying",
+   "hit": "BatArmature|Bat_Hit",
+   "dead": "BatArmature|Bat_Death"
+  },
+  "q-dragon": {
+   "idle": "DragonArmature|Dragon_Flying",
+   "hit": "DragonArmature|Dragon_Hit",
+   "dead": "DragonArmature|Dragon_Death"
+  },
+  "q-flier": {
+   "idle": "MonsterArmature|Flying",
+   "hit": "MonsterArmature|HitRecieve",
+   "dead": "MonsterArmature|Death"
+  },
+  "q-mech": {
+   "idle": "RobotArmature|Idle",
+   "walk": "RobotArmature|Walk",
+   "hit": "RobotArmature|HitRecieve_1",
+   "dead": "RobotArmature|Death"
+  },
+  "q-monster": {
+   "idle": "MonsterArmature|Idle",
+   "walk": "MonsterArmature|Walk",
+   "hit": "MonsterArmature|HitRecieve",
+   "dead": "MonsterArmature|Death"
+  },
+  "q-slime": {
+   "idle": "Armature|Slime_Idle",
+   "walk": "Armature|Slime_Walk",
+   "dead": "Armature|Slime_Death"
+  },
+  "q-wolf": {
+   "idle": "WolfArmature|Idle",
+   "walk": "WolfArmature|Walking"
   }
  },
  "models": {
@@ -575,6 +611,145 @@
   "platformer-jewel": {
    "src": "platformer-jewel.glb",
    "fit": 0.3
+  },
+  "q-bat": {
+   "src": "q-bat.glb",
+   "fit": 0.55,
+   "rig": "q-bat"
+  },
+  "q-cute-Alien": {
+   "src": "q-cute-Alien.glb",
+   "fit": 0.5,
+   "rig": "q-monster"
+  },
+  "q-cute-Alien_Tall": {
+   "src": "q-cute-Alien_Tall.glb",
+   "fit": 0.55,
+   "rig": "q-monster"
+  },
+  "q-cute-Bee": {
+   "src": "q-cute-Bee.glb",
+   "fit": 0.5,
+   "rig": "q-flier"
+  },
+  "q-cute-Cthulhu": {
+   "src": "q-cute-Cthulhu.glb",
+   "fit": 0.6,
+   "rig": "q-flier"
+  },
+  "q-cute-Cyclops": {
+   "src": "q-cute-Cyclops.glb",
+   "fit": 0.55,
+   "rig": "q-monster"
+  },
+  "q-cute-Demon": {
+   "src": "q-cute-Demon.glb",
+   "fit": 0.55,
+   "rig": "q-monster"
+  },
+  "q-cute-GreenDemon": {
+   "src": "q-cute-GreenDemon.glb",
+   "fit": 0.45,
+   "rig": "q-monster"
+  },
+  "q-cute-Mushroom": {
+   "src": "q-cute-Mushroom.glb",
+   "fit": 0.45,
+   "rig": "q-monster"
+  },
+  "q-cute-Tree": {
+   "src": "q-cute-Tree.glb",
+   "fit": 0.8,
+   "rig": "q-monster"
+  },
+  "q-cute-Yeti": {
+   "src": "q-cute-Yeti.glb",
+   "fit": 0.65,
+   "rig": "q-monster"
+  },
+  "q-dragon": {
+   "src": "q-dragon.glb",
+   "fit": 1.4,
+   "rig": "q-dragon"
+  },
+  "q-guns-AssaultRifle_1": {
+   "src": "q-guns-AssaultRifle_1.glb",
+   "fit": 0.75
+  },
+  "q-guns-Pistol_1": {
+   "src": "q-guns-Pistol_1.glb",
+   "fit": 0.45
+  },
+  "q-guns-Shotgun_1": {
+   "src": "q-guns-Shotgun_1.glb",
+   "fit": 0.75
+  },
+  "q-guns-SniperRifle_1": {
+   "src": "q-guns-SniperRifle_1.glb",
+   "fit": 0.85
+  },
+  "q-guns-SubmachineGun_1": {
+   "src": "q-guns-SubmachineGun_1.glb",
+   "fit": 0.55
+  },
+  "q-mech-George": {
+   "src": "q-mech-George.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-mech-Leela": {
+   "src": "q-mech-Leela.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-mech-Mike": {
+   "src": "q-mech-Mike.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-mech-Stan": {
+   "src": "q-mech-Stan.glb",
+   "fit": 0.8,
+   "rig": "q-mech"
+  },
+  "q-rpg-Armor_Leather": {
+   "src": "q-rpg-Armor_Leather.glb",
+   "fit": 0.4
+  },
+  "q-rpg-Crystal1": {
+   "src": "q-rpg-Crystal1.glb",
+   "fit": 0.25
+  },
+  "q-rpg-Crystal3": {
+   "src": "q-rpg-Crystal3.glb",
+   "fit": 0.2
+  },
+  "q-slime": {
+   "src": "q-slime.glb",
+   "fit": 0.5,
+   "rig": "q-slime"
+  },
+  "q-weapons-Bow_Wooden": {
+   "src": "q-weapons-Bow_Wooden.glb",
+   "fit": 0.65
+  },
+  "q-weapons-Dagger": {
+   "src": "q-weapons-Dagger.glb",
+   "fit": 0.45
+  },
+  "q-weapons-Spear": {
+   "src": "q-weapons-Spear.glb",
+   "fit": 0.9
+  },
+  "q-weapons-Sword": {
+   "src": "q-weapons-Sword.glb",
+   "fit": 0.65
+  },
+  "q-wolf": {
+   "src": "q-wolf.glb",
+   "fit": 0.8,
+   "rig": "q-wolf",
+   "turn": -1.5708
   },
   "roads-construction-barrier": {
    "src": "roads-construction-barrier.glb",
@@ -1157,6 +1332,9 @@
  },
  "looks": {
   "alien": "alien",
+  "alien-brute": "q-cute-Alien_Tall",
+  "alien-flyer": "q-cute-Alien",
+  "alien-tentacled": "q-cute-Cthulhu",
   "altar": [
    "shrine-candles",
    "altar-stone"
@@ -1164,6 +1342,7 @@
   "ambulance": "car-ambulance",
   "anvil": "workbench-anvil",
   "apple": "food-apple",
+  "armor-vest": "q-rpg-Armor_Leather",
   "astronaut": "astronaut",
   "axe": "tool-axe",
   "barrel": "survival-barrel",
@@ -1171,6 +1350,7 @@
    "roads-construction-barrier",
    "roads-construction-cone"
   ],
+  "bat": "q-bat",
   "bathtub": "home-bathtub",
   "bed": [
    "home-bedDouble",
@@ -1178,9 +1358,11 @@
    "station-bed-single"
   ],
   "bench": "kk-bench",
+  "blaster": "q-guns-Pistol_1",
   "boat": "boats-boat-speed-a",
   "bookshelf": "home-bookcaseOpen",
   "bottle": "bottle-A-brown",
+  "bow": "q-weapons-Bow_Wooden",
   "bread": "food-bread",
   "bucket": "bucket",
   "builder": "worker",
@@ -1238,9 +1420,18 @@
    "platformer-crate"
   ],
   "cryo-pod": "station-container-tall",
+  "crystal": [
+   "q-rpg-Crystal1",
+   "q-rpg-Crystal3"
+  ],
+  "cultist": "rogue-hooded",
+  "cyclops": "q-cute-Cyclops",
+  "dagger": "q-weapons-Dagger",
+  "demon": "q-cute-Demon",
   "desk": "home-desk",
   "detective": "male-b",
   "doctor": "female-c",
+  "dragon": "q-dragon",
   "dumpster": [
    "kk-dumpster",
    "roads-dumpster"
@@ -1262,6 +1453,8 @@
   ],
   "gem": "platformer-jewel",
   "ghost": "ghost",
+  "giant-bee": "q-cute-Bee",
+  "goblin": "orc",
   "grave": [
    "grave-A",
    "grave-kenney"
@@ -1279,6 +1472,8 @@
    "suburb-building-type-e",
    "suburb-building-type-h"
   ],
+  "imp": "q-cute-GreenDemon",
+  "katana": "q-weapons-Sword",
   "key": [
    "key",
    "md-key"
@@ -1293,10 +1488,19 @@
    "kk-food_dinner",
    "food-meat-cooked"
   ],
+  "mech": [
+   "q-mech-Leela",
+   "q-mech-Mike",
+   "q-mech-Stan",
+   "q-mech-George"
+  ],
   "medic": "female-d",
+  "mimic": "chest",
   "monk": "rogue",
+  "mushroom": "q-cute-Mushroom",
   "officer": "male-d",
   "official": "male-e",
+  "ogre": "orc",
   "old-man": "male-c",
   "old-woman": "female-b",
   "orc": "orc",
@@ -1308,6 +1512,7 @@
   "pickaxe": "survival-tool-pickaxe",
   "pilot": "male-b",
   "pirate-ship": "pirate-ship-pirate-medium",
+  "pistol": "q-guns-Pistol_1",
   "police": "male-d",
   "police-car": [
    "car-police",
@@ -1323,6 +1528,7 @@
   ],
   "priest": "keeper",
   "ranger": "rogue-hooded",
+  "rifle": "q-guns-AssaultRifle_1",
   "robot": "robot",
   "rover": "kk-spacetruck",
   "rowboat": "pirate-boat-row-small",
@@ -1345,6 +1551,7 @@
   ],
   "shop-shelf": "shop-shelf-boxes",
   "shopping-cart": "shop-shopping-cart",
+  "shotgun": "q-guns-Shotgun_1",
   "shovel": [
    "pirate-tool-shovel",
    "survival-tool-shovel"
@@ -1358,6 +1565,9 @@
    "kk-building_A"
   ],
   "sled": "holiday-sled",
+  "slime": "q-slime",
+  "smg": "q-guns-SubmachineGun_1",
+  "sniper-rifle": "q-guns-SniperRifle_1",
   "snowman": "holiday-snowman",
   "sofa": [
    "home-loungeSofa",
@@ -1368,7 +1578,9 @@
    "industrial-solar-panel-flat"
   ],
   "soldier": "soldier",
+  "space-marine": "soldier",
   "spaceship": "space-spaceCraft1",
+  "spear": "q-weapons-Spear",
   "stall": [
    "kk-hex-market",
    "town-stall-red",
@@ -1407,6 +1619,8 @@
    "castle-tower-square"
   ],
   "tractor": "car-tractor",
+  "treant": "q-cute-Tree",
+  "troll": "orc",
   "trooper": "soldier",
   "truck": "car-truck",
   "tv": "home-televisionModern",
@@ -1414,10 +1628,13 @@
   "villager": "male-a",
   "water-tower": "industrial-water-tower",
   "well": "kk-hex-well",
+  "werewolf": "q-wolf",
   "windmill": "industrial-windmill",
   "wizard": "mage",
+  "wolf": "q-wolf",
   "woman": "female-a",
   "wraith": "skeleton-mage",
+  "yeti": "q-cute-Yeti",
   "zombie": "zombie"
  }
 }
