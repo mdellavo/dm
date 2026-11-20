@@ -1253,3 +1253,54 @@ async fn only_admins_see_the_admin_panel() {
     assert_eq!(bob.get("/api/admin").await.0, StatusCode::OK);
     std::fs::remove_file(&admins).ok();
 }
+
+#[tokio::test]
+async fn admins_api_tokens_work_only_for_the_admin_api_and_only_while_theirs() {
+    let admins = std::env::temp_dir().join(format!("dm-admins-tokens-{}", std::process::id()));
+    std::fs::write(&admins, "alice@example.com\n").unwrap();
+    let file = admins.clone();
+    let server = serve_with(move |config| config.admins_file = Some(file)).await;
+    let (alice, slug, _) = started_game(&server).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let http = reqwest::Client::new();
+    let with_token = |method: reqwest::Method, path: &str, token: &str| http.request(method, format!("{}{path}", server.base)).bearer_auth(token);
+
+    // Only admins make them, in the browser, and see them once.
+    assert_eq!(bob.post("/api/admin/tokens", json!({"name": "mine"})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(alice.post("/api/admin/tokens", json!({"name": "  "})).await.0, StatusCode::BAD_REQUEST);
+    let (status, made) = alice.post("/api/admin/tokens", json!({"name": "Claude"})).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let token = made["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("dmadm_"));
+    let (_, listed) = alice.get("/api/admin/tokens").await;
+    assert_eq!(listed["tokens"][0]["name"], "Claude");
+    assert!(!listed.to_string().contains(&token));
+
+    // It reads and runs the admin API, with no browser's Origin.
+    let overview = with_token(reqwest::Method::GET, "/api/admin", &token).send().await.unwrap();
+    assert_eq!(overview.status(), StatusCode::OK);
+    let games: Value = with_token(reqwest::Method::GET, "/api/admin/games?status=active", &token).send().await.unwrap().json().await.unwrap();
+    assert_eq!(games["games"][0]["slug"], slug.as_str());
+    let (_, listed) = alice.get("/api/admin/tokens").await;
+    assert!(listed["tokens"][0]["last_used_at"].is_i64(), "{listed}");
+    let ended = with_token(reqwest::Method::POST, &format!("/api/admin/games/{slug}/end"), &token).json(&json!({})).send().await.unwrap();
+    assert!(ended.status().is_success(), "{}", ended.status());
+
+    // But nothing else: not the player's API, and not making more tokens.
+    assert_eq!(with_token(reqwest::Method::GET, "/api/games", &token).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(with_token(reqwest::Method::GET, "/api/admin/tokens", &token).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    let more = with_token(reqwest::Method::POST, "/api/admin/tokens", &token).json(&json!({"name": "more"})).send().await.unwrap();
+    assert_eq!(more.status(), StatusCode::NOT_FOUND);
+    assert_eq!(with_token(reqwest::Method::GET, "/api/admin", "dmadm_wrong").send().await.unwrap().status(), StatusCode::NOT_FOUND);
+
+    // It stops when its owner is no longer an admin, and when revoked.
+    std::fs::write(&admins, "").unwrap();
+    assert_eq!(with_token(reqwest::Method::GET, "/api/admin", &token).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    std::fs::write(&admins, "alice@example.com\n").unwrap();
+    assert_eq!(with_token(reqwest::Method::GET, "/api/admin", &token).send().await.unwrap().status(), StatusCode::OK);
+    let id = made["row"]["id"].as_i64().unwrap();
+    assert_eq!(bob.post(&format!("/api/admin/tokens/{id}/revoke"), json!({})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(alice.post(&format!("/api/admin/tokens/{id}/revoke"), json!({})).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(with_token(reqwest::Method::GET, "/api/admin", &token).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    assert_eq!(alice.get("/api/admin/tokens").await.1["tokens"], json!([]));
+}

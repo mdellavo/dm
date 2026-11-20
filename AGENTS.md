@@ -466,6 +466,19 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     `spend`, so it counts every attempt at a round.
   - On the server the file is `/etc/dm/admins`, written on first boot from the
     Terraform `admins` variable. Later changes are made on the server itself.
+  - **API tokens** (`api_tokens`, only hashes kept, `dmadm_` prefix) let tools call
+    the admin API with `Authorization: Bearer`. The `Admin` extractor takes a
+    token or a session; nothing else does, so a token can't use the player API.
+    Tokens are made and revoked only from a browser session (`AdminSession`), so
+    a token can't make more. One stops working when revoked, when its owner leaves
+    the admins file, or when their account is turned off. Admins make them in
+    `components/AdminTokens.svelte`.
+  - **`dm-mcp`** (`crates/dm-mcp`) is an MCP server over stdio, hand-written
+    JSON-RPC (initialize, ping, tools/list, tools/call), that calls the admin API
+    with `DM_URL` and `DM_ADMIN_TOKEN`. `.mcp.json` starts it for Claude Code. Its
+    tools are thin: a new admin power goes in `admin.rs` first, then gets a tool.
+    Tools that change things are marked `destructiveHint`, so clients ask first.
+    `game_log` leaves the system prompt and request bodies out unless `full`.
 - **Spectator links** (`/watch/{token}`) show a game to anyone, signed in or not.
   - The owner turns the link on (always as a new link, which stops the old one) or
     off through `POST /games/{slug}/watch`. Members see it as `watch_url`.

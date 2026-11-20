@@ -1356,3 +1356,67 @@ mod tests {
         assert!(!redeem_invite(&db, game.id, "nonsense").unwrap());
     }
 }
+
+/// An admin's API token, as their list shows it: never the token itself.
+#[derive(Debug, Clone, Serialize)]
+pub struct ApiToken {
+    pub id: i64,
+    pub name: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+/// Makes an API token for a user, returning it: the only time it's seen whole.
+pub fn create_api_token(db: &Database, user_id: i64, name: &str) -> Result<(ApiToken, String)> {
+    let token = format!("dmadm_{}", secret::token());
+    let now = now_ms();
+    let id = db.with(|connection| {
+        connection.execute(
+            "INSERT INTO api_tokens (user_id, name, token_hash, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![user_id, name, secret::hash(&token), now],
+        )?;
+        Ok(connection.last_insert_rowid())
+    })?;
+    Ok((ApiToken { id, name: name.to_string(), created_at: now, last_used_at: None }, token))
+}
+
+/// A user's API tokens that still work, newest first.
+pub fn api_tokens(db: &Database, user_id: i64) -> Result<Vec<ApiToken>> {
+    db.with(|connection| {
+        connection
+            .prepare("SELECT id, name, created_at, last_used_at FROM api_tokens WHERE user_id = ?1 AND revoked_at IS NULL ORDER BY id DESC")?
+            .query_map(params![user_id], |row| Ok(ApiToken { id: row.get(0)?, name: row.get(1)?, created_at: row.get(2)?, last_used_at: row.get(3)? }))?
+            .collect()
+    })
+}
+
+/// Stops one of a user's API tokens working. False if they have no such token.
+pub fn revoke_api_token(db: &Database, user_id: i64, id: i64) -> Result<bool> {
+    db.with(|connection| {
+        Ok(connection.execute("UPDATE api_tokens SET revoked_at = ?1 WHERE id = ?2 AND user_id = ?3 AND revoked_at IS NULL", params![now_ms(), id, user_id])? > 0)
+    })
+}
+
+/// The account an API token belongs to, if it works and the account is on. Its use
+/// is noted at most once a minute.
+pub fn user_for_api_token(db: &Database, token: &str) -> Result<Option<(i64, String, Option<String>)>> {
+    let hash = secret::hash(token);
+    let now = now_ms();
+    db.with(|connection| {
+        let found = connection
+            .query_row(
+                "SELECT users.id, users.email, users.display_name, api_tokens.last_used_at FROM api_tokens
+                 JOIN users ON users.id = api_tokens.user_id
+                 WHERE api_tokens.token_hash = ?1 AND api_tokens.revoked_at IS NULL AND users.disabled_at IS NULL",
+                params![hash],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, Option<i64>>(3)?)),
+            )
+            .optional()?;
+        if let Some((_, _, _, last)) = &found
+            && last.is_none_or(|last| now - last > 60_000)
+        {
+            connection.execute("UPDATE api_tokens SET last_used_at = ?1 WHERE token_hash = ?2", params![now, hash])?;
+        }
+        Ok(found.map(|(id, email, name, _)| (id, email, name)))
+    })
+}

@@ -319,6 +319,7 @@ crates/
     usage.rs      token and cost tracking, and the cost limit
     throttle.rs   backing off when rate limited
   dm-cli/       the `dm` binary: play in the terminal
+  dm-mcp/       an MCP server for running an instance from Claude, through the admin API
   dm-server/    the backend
     auth.rs       email sign-in and sessions
     google.rs     signing in with Google (OpenID Connect, run on the server)
@@ -579,6 +580,31 @@ cd ../.. && deploy/deploy.sh
 
 For the server's logs, open a shell on it through SSM and use `journalctl -u dm -f`.
 [Logs](deploy/README.md#logs) in deploy/README.md has the details.
+
+## Running it from Claude
+
+`dm-mcp` is an MCP server that lets Claude (Claude Code, Claude Desktop, or any MCP
+client) run an instance through its admin API: check usage and spend, list and
+inspect games and players, read each round's log of prompts and Claude's
+responses, and end games, remove or unban players, and turn accounts off or on.
+
+1. On the admin page (`/admin`), under **API tokens**, make a token. It's shown once.
+   A token works only for the admin API, and only while you're in the admins file.
+2. Give it to Claude Code, for example in `.claude/settings.local.json` (git-ignored):
+
+   ```json
+   { "env": { "DM_ADMIN_TOKEN": "dmadm_..." } }
+   ```
+
+   `DM_URL` picks the instance (`https://dm.quuux.org` unless set).
+3. The repository's `.mcp.json` starts it (`cargo run --release -p dm-mcp`) as the
+   `dm-admin` server. Approve it when Claude Code asks, and run
+   `cargo build --release -p dm-mcp` once first so it starts quickly.
+
+Its tools are `usage`, `list_games`, `get_game`, `game_log`, `list_players`,
+`get_player`, `health`, and the ones that change things: `end_game`,
+`remove_player`, `unban_player` and `set_account_disabled`. For another MCP client,
+run the binary with the same two environment variables.
 
 ## Playing in the terminal
 

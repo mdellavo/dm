@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "dm-admin": {
+      "type": "stdio",
+      "command": "cargo",
+      "args": ["run", "--quiet", "--release", "-p", "dm-mcp"],
+      "env": {
+        "DM_URL": "${DM_URL:-https://dm.quuux.org}",
+        "DM_ADMIN_TOKEN": "${DM_ADMIN_TOKEN:-}"
+      }
+    }
+  }
+}

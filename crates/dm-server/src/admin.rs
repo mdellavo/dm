@@ -46,16 +46,96 @@ fn listed(text: &str, email: &str) -> bool {
         .any(|line| !line.is_empty() && line.eq_ignore_ascii_case(email.trim()))
 }
 
-/// A signed-in admin. Anyone else gets a 404, as if there were no panel.
+/// A signed-in admin, by their session or an API token (`Authorization: Bearer`,
+/// for tools like dm-mcp). Anyone else gets a 404, as if there were no panel.
 pub struct Admin(pub User);
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let user = User::from_request_parts(parts, state).await?;
+        let user = match bearer(&parts.headers) {
+            Some(token) => {
+                let (id, email, display_name) = store::user_for_api_token(&state.db, token)?.ok_or(ApiError::NotFound)?;
+                User { id, email, display_name }
+            }
+            None => User::from_request_parts(parts, state).await?,
+        };
         if is_admin(state.config.admins_file.as_deref(), &user.email) { Ok(Self(user)) } else { Err(ApiError::NotFound) }
     }
+}
+
+/// An admin signed in in a browser: API tokens are made and revoked only this way,
+/// so a token can't make more of itself.
+pub struct AdminSession(pub User);
+
+impl FromRequestParts<AppState> for AdminSession {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        if bearer(&parts.headers).is_some() {
+            return Err(ApiError::NotFound);
+        }
+        let Admin(user) = Admin::from_request_parts(parts, state).await?;
+        Ok(Self(user))
+    }
+}
+
+/// The token in an `Authorization: Bearer` header, if there is one.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ").map(str::trim).filter(|token| !token.is_empty())
+}
+
+/// How many games `/admin/games` lists at most.
+const MAX_GAMES: u32 = 500;
+const MAX_TOKEN_NAME_CHARS: usize = 60;
+
+#[derive(Deserialize)]
+pub struct GamesQuery {
+    status: Option<String>,
+    limit: Option<u32>,
+}
+
+/// GET /admin/games: the latest games, most recently played first, with what each
+/// cost; `status` (lobby, active or over) and `limit` (up to 500) narrow it.
+pub async fn games(State(state): State<AppState>, _admin: Admin, Query(query): Query<GamesQuery>) -> ApiResult<Json<Value>> {
+    let limit = query.limit.unwrap_or(100).clamp(1, MAX_GAMES);
+    let games: Vec<_> = store::recent_games(&state.db, if query.status.is_some() { MAX_GAMES } else { limit })?
+        .into_iter()
+        .filter(|game| query.status.as_deref().is_none_or(|status| game.status == status))
+        .take(limit as usize)
+        .collect();
+    Ok(Json(json!({ "games": games })))
+}
+
+/// GET /admin/tokens: your API tokens.
+pub async fn tokens(State(state): State<AppState>, AdminSession(me): AdminSession) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({ "tokens": store::api_tokens(&state.db, me.id)? })))
+}
+
+#[derive(Deserialize)]
+pub struct NewToken {
+    name: String,
+}
+
+/// POST /admin/tokens: makes an API token, shown this once.
+pub async fn create_token(State(state): State<AppState>, AdminSession(me): AdminSession, Json(request): Json<NewToken>) -> ApiResult<Json<Value>> {
+    let name = request.name.trim();
+    if name.is_empty() || name.chars().count() > MAX_TOKEN_NAME_CHARS {
+        return Err(ApiError::BadRequest(format!("Give the token a name of up to {MAX_TOKEN_NAME_CHARS} characters.")));
+    }
+    let (row, token) = store::create_api_token(&state.db, me.id, name)?;
+    tracing::info!(admin = me.id, token = row.id, "made an API token");
+    Ok(Json(json!({ "token": token, "row": row })))
+}
+
+/// POST /admin/tokens/{id}/revoke: stops one of your API tokens working.
+pub async fn revoke_token(State(state): State<AppState>, AdminSession(me): AdminSession, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    if !store::revoke_api_token(&state.db, me.id, id)? {
+        return Err(ApiError::NotFound);
+    }
+    tracing::info!(admin = me.id, token = id, "revoked an API token");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Everything the panel shows.

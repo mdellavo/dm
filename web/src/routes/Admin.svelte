@@ -8,6 +8,7 @@
   import { link } from "../lib/router.svelte";
   import type { AdminPanel, AdminDay } from "../lib/types";
   import AdminUsers from "../components/AdminUsers.svelte";
+  import AdminTokens from "../components/AdminTokens.svelte";
 
   let panel = $state<AdminPanel | null>(null);
   let error = $state<string | null>(null);
@@ -164,6 +165,8 @@
       {panel.settings.cost_limit_usd ? money(panel.settings.cost_limit_usd) : "none"} for the server.
       Costs are estimates, counted for every attempt at a round.
     </p>
+
+    <AdminTokens />
   {/if}
 </div>
 

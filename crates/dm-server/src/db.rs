@@ -203,6 +203,18 @@ const MIGRATIONS: &[&str] = &["
         banned_by INTEGER NOT NULL REFERENCES users (id),
         PRIMARY KEY (game_id, user_id)
     );
+", "
+    -- Admins' API tokens, for tools like the dm-mcp server: only their hashes, and
+    -- good only for the admin API, and only while their owner is an admin.
+    CREATE TABLE api_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        revoked_at INTEGER
+    );
 "];
 
 #[derive(Debug)]
