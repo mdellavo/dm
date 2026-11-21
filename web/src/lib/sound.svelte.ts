@@ -180,7 +180,52 @@ class Sound {
 
   /// Plays an effect, after `delay` ms. Nothing happens before the page may make sound.
   effect(effect: Effect, delay = 0) {
+    if (effect === "fumble") return this.trombone(delay);
     return this.cue(effect, { delay, gain: LOUDNESS[effect] ?? 1 });
+  }
+
+  /// The sad trombone, for a natural 1: four notes sliding down, the last one
+  /// long and wobbling. Made on the spot, so there's no file to load.
+  async trombone(delay = 0) {
+    const context = this.#context;
+    if (!this.effects || !context || !this.#effectsGain || context.state !== "running") return;
+    const start = context.currentTime + Math.max(0, delay) / 1000 + 0.05;
+    const notes = [233.1, 220, 207.7, 196];
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 900;
+    filter.Q.value = 4;
+    const out = context.createGain();
+    out.gain.value = 0.32;
+    filter.connect(out).connect(this.#effectsGain);
+    notes.forEach((frequency, index) => {
+      const at = start + index * 0.42;
+      const long = index === notes.length - 1;
+      const length = long ? 1.1 : 0.36;
+      const voice = context.createOscillator();
+      voice.type = "sawtooth";
+      voice.frequency.setValueAtTime(frequency * 1.02, at);
+      voice.frequency.exponentialRampToValueAtTime(frequency, at + 0.08);
+      if (long) {
+        // The wah-wah-wah of the last note.
+        const wobble = context.createOscillator();
+        const depth = context.createGain();
+        wobble.frequency.value = 5.5;
+        depth.gain.value = 5;
+        wobble.connect(depth).connect(voice.frequency);
+        wobble.start(at + 0.15);
+        wobble.stop(at + length);
+        voice.frequency.exponentialRampToValueAtTime(frequency * 0.94, at + length);
+      }
+      const envelope = context.createGain();
+      envelope.gain.setValueAtTime(0, at);
+      envelope.gain.linearRampToValueAtTime(1, at + 0.04);
+      envelope.gain.setValueAtTime(1, at + length - 0.12);
+      envelope.gain.linearRampToValueAtTime(0, at + length);
+      voice.connect(envelope).connect(filter);
+      voice.start(at);
+      voice.stop(at + length + 0.02);
+    });
   }
 
   /// Plays one of the files in `sfx` by name (a take at random, for those with a

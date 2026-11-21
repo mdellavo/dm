@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { draftNarration, narration } from "../lib/format";
-  import type { Draft, MemberView, Pending, PlayedRound, Roll } from "../lib/types";
+  import { colourNames, memberColour } from "../lib/look";
+  import type { Draft, GameState, MemberView, Pending, PlayedRound, Roll } from "../lib/types";
   import Dice, { landsAfter } from "./Dice.svelte";
 
   // `draft`: the round being played as the DM writes it, when it's streamed.
@@ -13,6 +14,7 @@
     draft = null,
     acting = [],
     onread = null,
+    state: world = null,
   }: {
     rounds: PlayedRound[];
     members: MemberView[];
@@ -22,6 +24,8 @@
     acting?: Pending[];
     /// Reads a round aloud, for its 🔊 button; none where it can't be.
     onread?: ((round: PlayedRound) => void) | null;
+    /// The world, for the players' colours.
+    state?: GameState | null;
   } = $props();
   let end: HTMLElement | undefined = $state();
 
@@ -135,7 +139,7 @@
       {#if round.actions.some((action) => action.user_id !== "system")}
         <ul class="actions">
           {#each round.actions.filter((action) => action.user_id !== "system") as action, index (index)}
-            <li><strong>{nameOf(action.user_id) ?? "Someone"}</strong> {action.text}</li>
+            <li><strong style:color={memberColour(world, members, action.user_id)}>{nameOf(action.user_id) ?? "Someone"}</strong> {action.text}</li>
           {/each}
         </ul>
       {/if}
@@ -151,7 +155,7 @@
           {/if}
         </div>
       {/if}
-      <div class="narration" class:after-dice={live && round.rolls.length > 0} style:--after="{times.done}ms">{@html narration(round.narration)}</div>
+      <div class="narration" class:after-dice={live && round.rolls.length > 0} style:--after="{times.done}ms">{@html colourNames(narration(round.narration), world)}</div>
     </section>
     {/if}
   {:else}
@@ -163,7 +167,7 @@
       {#if acting.length}
         <ul class="actions">
           {#each acting as action, index (index)}
-            <li><strong>{action.name ?? "Someone"}</strong> {action.text}</li>
+            <li><strong style:color={memberColour(world, members, action.user_id)}>{action.name ?? "Someone"}</strong> {action.text}</li>
           {/each}
         </ul>
       {/if}
@@ -178,7 +182,7 @@
       {/if}
       {#if drafting?.text}
         <!-- Screen readers hear the round once it's done, not every few words. -->
-        <div class="narration writing" aria-hidden="true">{@html draftNarration(drafting.text)}</div>
+        <div class="narration writing" aria-hidden="true">{@html colourNames(draftNarration(drafting.text), world)}</div>
       {:else}
         <p class="muted"><span class="quill">✒︎</span> The DM is {drafting?.rolls.length ? "rolling the dice" : "thinking"}…</p>
       {/if}
@@ -210,6 +214,7 @@
   .narration { font-family: var(--serif); font-size: 1.1rem; line-height: 1.65; }
   .narration :global(p) { margin: 0 0 0.85em; }
   .narration :global(strong) { color: #f3d79c; font-weight: 600; }
+  .narration :global(.pc) { font-weight: 600; }
   .rolls { display: grid; grid-template-columns: auto 1fr; gap: 0.45rem 0.9rem; margin: 0 0 1rem; }
   .more { grid-column: 1 / -1; justify-self: start; font-size: 0.85rem; padding-left: 0; }
   .after-dice { animation: appear 0.5s ease-out both; animation-delay: var(--after); }

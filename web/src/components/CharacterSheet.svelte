@@ -7,6 +7,7 @@
   import { ABILITIES, isEquipped, itemActions, modifier, progress, signed } from "../lib/sheet";
   import type { Tileset } from "../lib/tileset";
   import type { Entity, GameState, MemberView } from "../lib/types";
+  import { portraits } from "../lib/portraits.svelte";
   import Sprite from "./Sprite.svelte";
 
   let {
@@ -57,8 +58,10 @@
 <dialog bind:this={dialog} class="sheet" aria-labelledby="sheet-name" onclose={onclose} onclick={backdrop} style:--colour={playerColour(world, entity.id)}>
   <div class="body">
     <header>
-      <div class="portrait" class:drawn={!!look} aria-hidden="true">
-        {#if tiles && look}
+      <div class="portrait" class:drawn={!!look || !!portraits[entity.id]} aria-hidden="true">
+        {#if portraits[entity.id]}
+          <img class="model" src={portraits[entity.id]} alt="" class:grey={life.tone === "down"} />
+        {:else if tiles && look}
           <Sprite {tiles} tile={look} scale={4} grey={life.tone === "down"} />
         {:else}
           {entity.name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "?"}
@@ -268,4 +271,7 @@
   }
   @media (pointer: coarse) { .doing select { font-size: 16px; } }
   @media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }
+  .portrait { overflow: hidden; }
+  .model { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .model.grey { filter: grayscale(1) brightness(0.8); }
 </style>

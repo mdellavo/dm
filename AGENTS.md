@@ -113,7 +113,35 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     - Light is the light texture (below), sampled by a few lines added to three's
       shaders (`#shade`): a top at its own square, a side at the square it faces,
       a character or picture at the square it stands on. Models are also shaded a
-      little by an ambient and a directional light.
+      little by a hemisphere light (sky and ground) and a sun, coloured by tone.
+    - **The finish** (`lib/map/grade.ts`): each frame is drawn into a half-float
+      buffer (`EffectComposer`), so light can go past white; then a bloom pass,
+      where only what's brighter than white glows (fires, lava, spells, halos,
+      your ring, kit materials with emissive colour, like a skeleton's eyes);
+      then the tone's grade: highlights rolled off smoothly, saturation (less in
+      the dark), contrast, a tint in the shadows and highlights, and a vignette.
+      The backdrop is cleared with zero alpha, so the grade leaves it alone.
+      Anything meant to glow is drawn with colours above 1 (`HDR` in
+      `projectiles.ts`).
+    - **Characters** are drawn as a cartoon's (`MeshToonMaterial`, three steps,
+      `toonRamp`), with their edges lit (`MAP_RIM` in `#shade`): players in their
+      own colour, monsters red, anyone else a soft white. Fliers and floaters
+      (`HOVERS`) hover and bob; loot twinkles; your ring breathes. Things that
+      give off light (`Light.source`) get a halo that wavers with it.
+    - **Bursts** (`lib/map/particles.ts`): sparks where a blow lands (when the hit
+      flash starts, so after its shot), green motes for healing, dust for a miss
+      and a fall, coins leaping up for money gained, stars for a level, a swirl
+      round a spell's caster (`Projectiles.onCast`), and embers, frost or magic
+      where a spell lands (`onLand`). Points sized by `#pixelsPerUnit`, glowing
+      ones added (and bloomed), dust blended. None with reduced motion.
+    - **Area titles:** `set_map` takes a `name`, kept as `GameState.area` (up to
+      `MAX_AREA_CHARS`); `MapView3D` sweeps it across the map when it changes,
+      and once when the page opens.
+    - **Portraits:** the map renders each player's model, head and shoulders, to
+      a PNG (`#portrait`), handed out through `onPortrait` into
+      `lib/portraits.svelte.ts`, which the party cards and character sheets show
+      instead of the tileset's picture. The store holds data URLs only, so
+      nothing outside the map imports three.
     - Nobody is lost from view: trees in front of someone fade, walls and rock
       in front of them are cut down to stubs, and everyone is also drawn faintly
       through walls.
@@ -138,7 +166,9 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     and `weather`; floors, walls, doors and caves are roofed and dark. Each
     character carries a light, and features whose name or look says fire or glow
     (`lightOf`) and `*` squares give off their own, stopped by walls as sight is.
-    Its alpha says what the party knows of each square, and the shader draws
+    A light's colour comes from what gives it off (`lightColour`): torches
+    orange, candles yellow, magic violet, spirits cyan, poison green, holy things
+    gold, machines blue. Its alpha says what the party knows of each square, and the shader draws
     remembered ground as a dim, cold memory.
   - **Weather** (`lib/map/weather.ts`): rain and storms as falling streaks, snow,
     and drifting fog banks over open ground the party knows; embers rising from
@@ -236,6 +266,14 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **Migrations are append-only.** `MIGRATIONS` in `crates/dm-server/src/db.rs` is
   applied in order by `PRAGMA user_version`. Never edit one that has been committed;
   add a new entry.
+- **Natural 20s and 1s:** as such a die lands (`Dice.svelte`), `flashCrit`
+  (`lib/crit.svelte.ts`) has `CritFlash.svelte` light the screen: gold rays and
+  "Natural 20!", or a grey slump and "Natural 1…". The 1's sound is a sad
+  trombone made on the spot (`Sound.trombone`), not a file.
+- **Player colours** (`PLAYER_COLOURS`, `playerColour` in `lib/look.ts`) mark a
+  player everywhere: their ring and rim light on the map, their card, their name
+  in chat and the story's actions (`memberColour`), and their character's name
+  in the narration (`colourNames`, which colours text only, never inside tags).
 - **Look names live in `assets/looks.json`.** The engine (`include_str!`) and the web
   app (a JSON import) both read it. Changing a look means updating every tileset
   manifest, and the model kits (`build-model-kits.py`). `cargo test -p dm-engine`

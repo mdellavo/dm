@@ -1,6 +1,7 @@
 // How things are coloured and marked until the WebGL map draws them from tiles.
 
-import type { Entity, GameState, Kind } from "./types";
+import { escape } from "./format";
+import type { Entity, GameState, Kind, MemberView } from "./types";
 
 export const PLAYER_COLOURS = ["#5aa9e6", "#f2a541", "#8bd17c", "#c792ea", "#ef6f6c", "#4ecdc4"];
 
@@ -85,4 +86,42 @@ export function health(entity: Entity): { ratio: number; tone: "good" | "hurt" |
 /// The DM's description of a carried item, if there is one.
 export function itemDescription(state: GameState, item: string): string | undefined {
   return state.item_descriptions?.[item.trim().toLowerCase()];
+}
+
+/// A member's colour, their character's, wherever they're named: chat, the story.
+export function memberColour(state: GameState | null | undefined, members: MemberView[], userId: number | string | null | undefined): string | undefined {
+  const member = members.find((candidate) => String(candidate.user_id) === String(userId));
+  if (!state || !member || !state.entities.some((entity) => entity.id === member.entity_id)) return undefined;
+  return playerColour(state, member.entity_id);
+}
+
+/// Words that start or end many names, so a name isn't recognised by them alone.
+const TITLES = new Set(["the", "a", "an", "of", "sir", "dame", "lady", "lord", "captain", "colonel", "general", "sergeant", "doctor", "dr", "mr", "mrs", "ms", "miss", "king", "queen", "prince", "princess", "brother", "sister", "father", "mother", "old", "young", "little", "big", "great", "agent", "officer", "detective", "professor"]);
+
+/// Narration (as HTML) with the players' characters' names in their colours: the
+/// whole name, or a word of it that's theirs alone, like "Forbin" for "Colonel
+/// Forbin". Only text is touched, never tags.
+export function colourNames(html: string, state: GameState | null | undefined): string {
+  if (!state) return html;
+  const players = state.entities.filter((entity) => entity.kind === "player");
+  const found = new Map<string, string>();
+  const words = new Map<string, string[]>();
+  for (const entity of players) {
+    const name = entity.name.trim();
+    if (name.length < 2) continue;
+    const tint = playerColour(state, entity.id);
+    found.set(escape(name).toLowerCase(), tint);
+    for (const word of name.split(/\s+/)) {
+      if (word.length < 3 || TITLES.has(word.toLowerCase())) continue;
+      words.set(word.toLowerCase(), [...(words.get(word.toLowerCase()) ?? []), tint]);
+    }
+  }
+  for (const [word, tints] of words) if (tints.length === 1 && !found.has(word)) found.set(escape(word), tints[0]!);
+  if (!found.size) return html;
+  const names = [...found.keys()].sort((a, b) => b.length - a.length).map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${names.join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  return html
+    .split(/(<[^>]*>)/)
+    .map((part) => (part.startsWith("<") ? part : part.replace(pattern, (name) => `<span class="pc" style="color:${found.get(name.toLowerCase())}">${name}</span>`)))
+    .join("");
 }

@@ -68,7 +68,7 @@ Played as things happen on the map, from where they happen. The packs:
 | `sfx/step-1.mp3` to `step-5.mp3` | footsteps on ground and stone | RPG Audio, `footstep00` to `footstep04` |
 | `sfx/wood-1.mp3` to `wood-3.mp3` | footsteps on wood | 100 CC0 SFX #2, `footstep_wood_01` to `03` |
 | `sfx/wet-1.mp3` to `wet-3.mp3` | footsteps in water, mud and snow | 100 CC0 SFX #2, `footstep_wet_01` to `03` |
-| `sfx/crit.mp3`, `fumble.mp3` | a natural 20 or a 1 | Interface Sounds, `confirmation_002`, `error_004` |
+| `sfx/crit.mp3` | a natural 20 (a 1 plays a sad trombone made in the browser) | Interface Sounds, `confirmation_002` |
 | `sfx/voice-*.mp3` | a creature appears, by its look | 80 CC0 creature SFX: `howl`, `barking_01`, `roar_01`, `roar_02`, `troll_01`, `grunt_01`, `grunt_03`, `monster_01`, `monster_05`, `alien_01`, `alien_04`, `bug_01`, `bug_03`, `burble_01` (slime), `spit_01` (hiss), `cute_04` (squeak), `breath`, `scream_01`; 30 CC0 SFX loops: `weird_01`, `weird_04` (ghost); Sci-Fi Sounds: `computerNoise_000` (robot) |
 
 ## Ambience

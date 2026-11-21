@@ -230,7 +230,7 @@ export class Weather {
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     return new THREE.Points(
       geometry,
-      new THREE.PointsMaterial({ color: colour, size, sizeAttenuation: false, map: this.#soft, transparent: true, opacity, depthWrite: false, blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending }),
+      new THREE.PointsMaterial({ color: glow ? new THREE.Color(colour).multiplyScalar(2) : colour, size, sizeAttenuation: false, map: this.#soft, transparent: true, opacity, depthWrite: false, blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending }),
     );
   }
 

@@ -1,7 +1,7 @@
 // The DM's narration is plain text with **bold** names and the odd *emphasis*.
 // It's escaped first, so nothing it says can become markup.
 
-function escape(text: string): string {
+export function escape(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 

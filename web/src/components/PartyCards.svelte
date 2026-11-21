@@ -4,6 +4,7 @@
   import { isEquipped } from "../lib/sheet";
   import type { GameState, MemberView } from "../lib/types";
   import CharacterSheet from "./CharacterSheet.svelte";
+  import { portraits } from "../lib/portraits.svelte";
   import Sprite from "./Sprite.svelte";
   import Tip from "./Tip.svelte";
 
@@ -40,8 +41,10 @@
     {@const look = tiles?.lookOf(world, entity!)}
     <article class="card player" class:down={life.tone === "down"} style:--colour={playerColour(world, entity!.id)}>
       <header>
-        <div class="portrait" class:drawn={!!look} aria-hidden="true">
-          {#if tiles && look}
+        <div class="portrait" class:drawn={!!look || !!portraits[entity!.id]} aria-hidden="true">
+          {#if portraits[entity!.id]}
+            <img class="model" src={portraits[entity!.id]} alt="" class:grey={life.tone === "down"} />
+          {:else if tiles && look}
             <Sprite {tiles} tile={look} scale={3} grey={life.tone === "down"} />
           {:else}
             {entity!.name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "?"}
@@ -138,4 +141,7 @@
   .items { list-style: none; padding: 0; margin: 0.7rem 0 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
   .items li { border: 1px solid var(--line); border-radius: 6px; padding: 0.1rem 0.45rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.3rem; }
   .empty { font-size: 0.8rem; margin: 0.7rem 0 0; }
+  .portrait { overflow: hidden; }
+  .model { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .model.grey { filter: grayscale(1) brightness(0.8); }
 </style>

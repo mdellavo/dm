@@ -2,9 +2,10 @@
   // The party talking among themselves, out of character. None of it reaches the DM.
   import { tick } from "svelte";
   import type { LiveGame } from "../lib/game.svelte";
-  import type { ChatMessage, MemberView } from "../lib/types";
+  import { memberColour } from "../lib/look";
+  import type { ChatMessage, GameState, MemberView } from "../lib/types";
 
-  let { live, me, members }: { live: LiveGame; me: number; members: MemberView[] } = $props();
+  let { live, me, members, state: world = null }: { live: LiveGame; me: number; members: MemberView[]; state?: GameState | null } = $props();
   let text = $state("");
   let sending = $state(false);
   let loadingOlder = $state(false);
@@ -83,14 +84,14 @@
       <div class="run" class:mine={run.user_id === me}>
         <div class="who">
           <span class="dot" class:on={online(run.user_id)}></span>
-          <strong>{run.user_id === me ? "You" : run.name}</strong>
+          <strong style:color={memberColour(world, members, run.user_id)}>{run.user_id === me ? "You" : run.name}</strong>
           <span class="faint">{time(run.messages[0]!.at)}</span>
         </div>
         {#each run.messages as message (message.id)}
           {#if emote(message)}
             <p class="emote">* {message.name} {message.text.slice(4)}</p>
           {:else}
-            <p class="bubble">{message.text}</p>
+            <p class="bubble" class:tinted={!!memberColour(world, members, run.user_id)} style:--who={memberColour(world, members, run.user_id)}>{message.text}</p>
           {/if}
         {/each}
       </div>
@@ -118,6 +119,7 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
   .dot.on { background: var(--good); }
   .bubble { margin: 0; background: var(--surface-2); border-radius: 12px; padding: 0.4rem 0.7rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bubble.tinted { border-left: 3px solid var(--who); }
   .mine .bubble { background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); }
   .emote { margin: 0; font-style: italic; color: var(--muted); }
   .empty { margin: auto; text-align: center; font-size: 0.9rem; }

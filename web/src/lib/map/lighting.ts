@@ -41,10 +41,30 @@ const INDOORS = new Set(["_", "w", "r", "#", "+", "c", " "]);
 /// What blocks light, as it blocks sight (`dm_engine::fog::blocks_sight`).
 const BLOCKS = new Set(["#", "^", "T", "+"]);
 /// What the party can always make out in sight, however dark it is.
-const SEEN_FLOOR = 0.3;
+const SEEN_FLOOR = 0.36;
 
 const FIRE = /\b(fire|camp ?fire|bonfire|torch|brazier|candle|lantern|lamp|forge|hearth|lava|magma|flame|ember|furnace|pyre|beacon|kiln|oven)s?\b/i;
-const GLOW = /\b(glow|glowing|crystal|rune|portal|wisp|moon ?well|spirit|ghost|wraith|phantom|altar|shrine|sigil|orb|star|mushroom|fungus|ward)s?\b/i;
+const GLOW = /\b(glow|glowing|crystal|rune|portal|wisp|moon ?well|spirit|ghost|wraith|phantom|altar|shrine|sigil|orb|star|mushroom|fungus|ward|poison|acid|toxic|slime|ooze|venom|holy|blessed|magic|arcane|spell|neon|screen|terminal|console|reactor)s?\b/i;
+
+/// The colour of a light, by what gives it off: a torch is orange, a candle
+/// yellow, a forge red; magic is violet, spirits a ghostly cyan, poison green,
+/// holy things gold, and machines blue. Anything else of its kind keeps its kind's.
+const COLOURS: [RegExp, Rgb][] = [
+  [/candle|lantern|lamp|oven/i, [1, 0.78, 0.42]],
+  [/forge|lava|magma|furnace|kiln|ember/i, [1, 0.42, 0.16]],
+  [/poison|acid|toxic|slime|ooze|venom|mushroom|fungus/i, [0.45, 1, 0.38]],
+  [/wisp|spirit|ghost|wraith|phantom|moon ?well/i, [0.48, 0.95, 1]],
+  [/holy|blessed|altar|shrine|star/i, [1, 0.88, 0.5]],
+  [/neon|screen|terminal|console|reactor/i, [0.35, 0.8, 1]],
+  [/crystal|rune|portal|sigil|orb|ward|magic|arcane|spell/i, [0.72, 0.5, 1]],
+];
+const FIRE_COLOUR: Rgb = [1, 0.6, 0.3];
+const GLOW_COLOUR: Rgb = [0.62, 0.78, 1];
+
+/// What colour something's light is, given the words for it and its kind.
+export function lightColour(words: string, kind: "fire" | "glow"): Rgb {
+  return COLOURS.find(([pattern]) => pattern.test(words))?.[1] ?? (kind === "fire" ? FIRE_COLOUR : GLOW_COLOUR);
+}
 const CARRIED_LIGHT = /\b(torch|lantern|lamp|candle|light)\b/i;
 
 export interface Light {
@@ -56,6 +76,9 @@ export interface Light {
   /// How it moves: fire wavers, magic breathes.
   kind: "fire" | "glow" | "carried";
   seed: number;
+  /// Something on the map gives it off (a campfire, a crystal), so the map draws
+  /// a halo there; a character's own light and glowing ground have none.
+  source?: boolean;
 }
 
 export function isOutdoors(tile: string): boolean {
@@ -91,19 +114,20 @@ export function lights(state: GameState): Light[] {
     if (entity.kind === "player") {
       const carried = [...(entity.items ?? []), ...(entity.sheet?.equipped ?? [])].some((item) => CARRIED_LIGHT.test(item));
       if (entity.hp === 0) return;
-      found.push({ x: entity.x, y: entity.y, radius: carried ? 5.5 : 4.5, colour: [1, 0.82, 0.6], strength: carried ? 0.6 : 0.5, kind: "carried", seed });
+      found.push({ x: entity.x, y: entity.y, radius: carried ? 6 : 5, colour: [1, 0.84, 0.62], strength: carried ? 0.7 : 0.6, kind: "carried", seed });
       return;
     }
     const kind = lightOf(entity);
-    if (kind === "fire") found.push({ x: entity.x, y: entity.y, radius: 4, colour: [1, 0.6, 0.32], strength: 0.8, kind, seed });
-    if (kind === "glow") found.push({ x: entity.x, y: entity.y, radius: 2.8, colour: [0.62, 0.78, 1], strength: 0.6, kind, seed });
+    const words = `${entity.name} ${entity.look ?? ""}`;
+    if (kind === "fire") found.push({ x: entity.x, y: entity.y, radius: 4.5, colour: lightColour(words, kind), strength: 0.9, kind, seed, source: true });
+    if (kind === "glow") found.push({ x: entity.x, y: entity.y, radius: 3.2, colour: lightColour(words, kind), strength: 0.75, kind, seed, source: true });
   });
   // Props light as things do: a campfire, a lamp, a crystal.
   (state.props ?? []).forEach((prop, index) => {
     const kind = lightOf({ id: "", kind: "feature", name: prop.look, look: prop.look, x: prop.x, y: prop.y } as Entity);
     const seed = ((index + 7) * 0.618) % 1;
-    if (kind === "fire") found.push({ x: prop.x, y: prop.y, radius: 3.5, colour: [1, 0.6, 0.32], strength: 0.7, kind, seed });
-    if (kind === "glow") found.push({ x: prop.x, y: prop.y, radius: 2.4, colour: [0.62, 0.78, 1], strength: 0.5, kind, seed });
+    if (kind === "fire") found.push({ x: prop.x, y: prop.y, radius: 4, colour: lightColour(prop.look, kind), strength: 0.8, kind, seed, source: true });
+    if (kind === "glow") found.push({ x: prop.x, y: prop.y, radius: 2.8, colour: lightColour(prop.look, kind), strength: 0.65, kind, seed, source: true });
   });
   for (let y = 0; y < state.height; y++) {
     for (let x = 0; x < state.width; x++) {
@@ -174,7 +198,7 @@ export class LightMap {
     this.#storm = state.weather === "storm";
     const open = sky(tone, state.weather);
     // Under a roof it's dark, whatever the sky; a little gets in all the same.
-    const roofed = Math.max(0.1, open.level * 0.22);
+    const roofed = Math.max(0.16, open.level * 0.3);
     for (let ty = 0; ty < this.height; ty++) {
       for (let tx = 0; tx < this.width; tx++) {
         const x = Math.floor(tx / TEXELS);
@@ -268,7 +292,7 @@ function shoulder(value: number): number {
 }
 
 /// How strong a light is at a moment: fire flickers, magic breathes slowly.
-function waver(light: Light, seconds: number): number {
+export function waver(light: Light, seconds: number): number {
   const t = seconds + light.seed * 10;
   if (light.kind === "glow") return 1 + 0.14 * Math.sin(t * 2.1);
   const flicker = 0.07 * Math.sin(t * 9.7) + 0.05 * Math.sin(t * 15.3 + 1.7) + 0.04 * Math.sin(t * 4.1);

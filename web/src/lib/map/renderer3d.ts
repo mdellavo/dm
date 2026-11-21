@@ -18,13 +18,19 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { colour, markers } from "../look";
+import { colour, markers, playerColour } from "../look";
 import { lookName, type Tileset, type TileRef } from "../tileset";
 import type { Effect, Entity, GameState } from "../types";
 import { happenings } from "./happenings";
-import { LightMap, isOutdoors, sky } from "./lighting";
+import { GRADE_SHADER, gradeFor } from "./grade";
+import { LightMap, isOutdoors, lights, sky, waver, type Light } from "./lighting";
 import { Models, shared, type KitGround, type Model, type Move } from "./models";
+import { Particles } from "./particles";
 import { Projectiles, shotTimes } from "./projectiles";
 import { Weather } from "./weather";
 
@@ -51,7 +57,7 @@ const GHOSTS = 1;
 /// whether it's in front of the camera.
 export type Project = (x: number, y: number, height?: number) => { left: number; top: number; shown: boolean };
 
-type Shaded = THREE.MeshBasicMaterial | THREE.MeshLambertMaterial;
+type Shaded = THREE.MeshBasicMaterial | THREE.MeshLambertMaterial | THREE.MeshToonMaterial;
 
 /// A character's model and what it's doing.
 interface Acting {
@@ -84,6 +90,10 @@ interface Shown {
   /// A picture drawn faintly through walls, so nobody is lost behind one. Models
   /// are drawn so on their own layer instead.
   ghost: THREE.Mesh | null;
+  /// A twinkle over loot lying about.
+  sparkle: THREE.Sprite | null;
+  /// It flies or floats, so it hovers above the ground, bobbing.
+  hovers: boolean;
   size: number;
   /// How tall it stands: a picture's size (twice that for a two-cell sprite), or a
   /// model's height.
@@ -158,12 +168,34 @@ export class Map3D {
   /// Drawn only where something stands in front, so nobody seen plainly is tinted.
   readonly #projectiles = new Projectiles(this.#scene);
   readonly #weather = new Weather(this.#scene);
+  /// Sparks, dust, coins and swirls, for what happens (`particles.ts`).
+  readonly #particles = new Particles(this.#scene);
   /// Seconds, for water moving and lava breathing.
   readonly #time = { value: 0 };
   /// Ground that glows, pulsing a little: its materials and their own colours.
   #glowing: { material: THREE.MeshBasicMaterial; base: THREE.Color }[] = [];
   #water = false;
   readonly #ghost = new THREE.MeshBasicMaterial({ color: 0xb8c4ff, transparent: true, opacity: 0.32, depthFunc: THREE.GreaterDepth, depthWrite: false });
+  /// Each frame is drawn past white into a float buffer, bright things bloom, and
+  /// the tone's grade finishes it (`grade.ts`).
+  readonly #composer: EffectComposer;
+  readonly #bloom: UnrealBloomPass;
+  readonly #grade = new ShaderPass(GRADE_SHADER);
+  /// Light on models from the sky and the ground, and from the sun, by tone.
+  readonly #hemisphere = new THREE.HemisphereLight(0xffffff, 0x8a7560, Math.PI * 0.7);
+  readonly #sun = new THREE.DirectionalLight(0xffffff, Math.PI * 0.5);
+  /// The sky or dark behind the map, which the grade leaves alone.
+  readonly #backdrop = new THREE.Color();
+  /// Whether this frame has models on it, so it's drawn in three steps.
+  #ghosts = false;
+  /// Halos over what gives off light (a campfire, a crystal), flickering with it.
+  readonly #halos = new THREE.Group();
+  #haloList: { sprite: THREE.Sprite; light: Light; size: number }[] = [];
+  /// Characters' shading: a few hard steps of light, as a cartoon's.
+  readonly #toonRamp = toonRamp();
+  /// Called with a picture of each player's character, made from its model.
+  onPortrait: ((id: string, url: string) => void) | null = null;
+  readonly #portraitsMade = new Map<string, string>();
   /// Called for each sound something on the map makes: a file in `sfx` (a take at
   /// random for those with several), from a square, after `delay` ms.
   onSound: ((name: string, at: { x: number; y: number }, cue: { delay?: number; gain?: number }) => void) | null = null;
@@ -174,18 +206,27 @@ export class Map3D {
     readonly canvas: HTMLCanvasElement,
     private tileset: Tileset,
   ) {
-    this.#renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    // Smoothed in the composer's buffer (`samples`), so not here.
+    this.#renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
     this.#renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     // Colours are worked in the screen's own space, as the 2D map's are, so the
     // same light texture gives the same result.
     this.#renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-    this.#scene.background = new THREE.Color(tileset.manifest.background ?? "#0c0d10");
-    this.#scene.add(this.#static, this.#things);
-    // Light for the models' shapes only (pictures aren't lit): even all round, and
-    // a little more from above. Three divides by pi, so these are multiples of it.
-    const sun = new THREE.DirectionalLight(0xffffff, Math.PI * 0.5);
-    sun.position.set(-0.6, 1, 0.9);
-    this.#scene.add(new THREE.AmbientLight(0xffffff, Math.PI * 0.62), sun);
+    this.#backdrop.set(tileset.manifest.background ?? "#0c0d10");
+    this.#scene.add(this.#static, this.#things, this.#halos);
+    // Light for the models' shapes only (pictures aren't lit): from the sky and
+    // the ground, and a little more from the sun. Three divides by pi, so these are
+    // multiples of it.
+    this.#sun.position.set(-0.6, 1, 0.9);
+    this.#scene.add(this.#hemisphere, this.#sun);
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.#composer = new EffectComposer(this.#renderer, target);
+    this.#composer.addPass(new Draw(() => this.#drawScene()));
+    // Only what's brighter than white blooms: fires, spells, glowing ground.
+    this.#bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.45, 0.95);
+    (this.#bloom.highPassUniforms as { smoothWidth: { value: number } }).smoothWidth.value = 0.4;
+    this.#composer.addPass(this.#bloom);
+    this.#composer.addPass(this.#grade);
     this.#still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     this.#controls = new OrbitControls(this.#camera, canvas);
@@ -198,6 +239,23 @@ export class Map3D {
     this.#controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     this.#controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     this.#controls.addEventListener("change", () => (this.#dirty = true));
+
+    this.#projectiles.onCast = (at, kind) => {
+      if (this.#still) return;
+      const state = this.#state;
+      const floor = state ? this.#baseAt(state, Math.floor(at.x), Math.floor(at.z)) : 0;
+      this.#particles.burst("swirl", new THREE.Vector3(at.x, floor, at.z), performance.now(), { floor, colour: SWIRLS[kind] });
+    };
+    this.#projectiles.onLand = (at, kind, missed) => {
+      if (this.#still) return;
+      const state = this.#state;
+      const floor = state ? this.#baseAt(state, Math.floor(at.x), Math.floor(at.z)) : 0;
+      const now = performance.now();
+      if (missed) this.#particles.burst("dust", at, now, { floor });
+      else if (kind === "fire") this.#particles.burst("embers", at, now, { floor });
+      else if (kind === "frost") this.#particles.burst("frost", at, now, { floor });
+      else if (kind === "magic" || kind === "lightning") this.#particles.burst("magic", at, now, { floor, colour: SWIRLS[kind] });
+    };
 
     const kit = tileset.manifest.models;
     if (kit) {
@@ -227,8 +285,10 @@ export class Map3D {
       this.#rows = rows;
       this.#build(state);
     }
+    if (toneChanged || before === null) this.#applyGrade(tone);
     if (before !== state || toneChanged) {
       this.#lightMap = new LightMap(state, tone);
+      this.#makeHalos(state);
       this.#lastLight = -1;
       this.#background(state, tone);
       if (!this.#still) this.#weather.set(state, tone);
@@ -237,6 +297,7 @@ export class Map3D {
     const hits = before && !this.#still ? happenings(before, state) : [];
     if (before && !newArea) this.#sounds(before, state);
     this.#place(state, now, newArea || before === null);
+    this.#portraits(state);
     for (const happening of hits) {
       const shown = this.#shown.get(happening.entity.id);
       if (shown && (happening.kind === "hurt" || happening.kind === "healed")) {
@@ -244,6 +305,13 @@ export class Map3D {
         shown.hit = { at: now, colour: new THREE.Color(hurt ? 0xff4a3a : 0x7cf08a), hurt, acted: false };
       }
       if (shown && happening.kind === "levelled") this.#projectiles.beam(new THREE.Vector3(shown.to.x + 0.5, this.#baseAt(state, shown.to.x, shown.to.y), shown.to.y + 0.5), now + TWEEN_MS);
+      if (!shown || this.#still) continue;
+      // Money leaps up, a level rises in stars, and the fallen land in dust.
+      const floor = this.#baseAt(state, shown.to.x, shown.to.y);
+      const feet = new THREE.Vector3(shown.to.x + 0.5, floor + 0.1, shown.to.y + 0.5);
+      if (happening.kind === "gold") this.#particles.burst("coins", feet.clone().setY(floor + Math.max(0.3, shown.height * 0.6)), now, { delay: TWEEN_MS, floor });
+      if (happening.kind === "levelled") this.#particles.burst("stars", feet, now, { delay: TWEEN_MS, floor });
+      if (happening.kind === "fell") this.#particles.burst("dust", feet, now, { delay: TWEEN_MS + 250, floor });
     }
     this.#dirty = true;
     this.#loop();
@@ -408,9 +476,15 @@ export class Map3D {
     this.#models?.dispose();
     this.#projectiles.dispose();
     this.#weather.dispose();
+    this.#particles.dispose();
     for (const texture of this.#textures.values()) texture.dispose();
     this.#light.value?.dispose();
     this.#ghost.dispose();
+    this.#clearHalos();
+    this.#toonRamp.dispose();
+    this.#bloom.dispose();
+    this.#grade.dispose();
+    this.#composer.dispose();
     this.#renderer.dispose();
   }
 
@@ -463,14 +537,26 @@ export class Map3D {
     return this.#shade(new THREE.MeshBasicMaterial(parameters), at);
   }
 
-  /// Makes a material take the light texture, as `#lit` says.
-  #shade<T extends THREE.Material>(material: T, at?: { x: number; y: number }): T {
+  /// Makes a material take the light texture, as `#lit` says. With `rim`, its
+  /// edges are lit in that colour, so a character stands out from the ground; a
+  /// kit material that glows (`userData.glows`) shines whatever the light.
+  #shade<T extends THREE.Material>(material: T, at?: { x: number; y: number }, rim?: THREE.Color): T {
     const fixed = { value: new THREE.Vector3(at?.x ?? 0, at?.y ?? 0, at ? 1 : 0) };
     material.userData.fixed = fixed;
+    const glows = !!material.userData.glows;
+    const rimmed = rim ? { value: rim.clone() } : null;
+    material.userData.rim = rimmed;
+    material.userData.rimBase = rim?.clone() ?? null;
+    material.defines = { ...(material.defines ?? {}) };
+    delete material.defines.MAP_RIM;
+    delete material.defines.MAP_GLOW;
+    if (rimmed) material.defines.MAP_RIM = "";
+    if (glows) material.defines.MAP_GLOW = "";
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uLight = this.#light;
       shader.uniforms.uSize = this.#size;
       shader.uniforms.uFixed = fixed;
+      if (rimmed) shader.uniforms.uRim = rimmed;
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nuniform vec3 uFixed;\nvarying vec2 vLightAt;")
         .replace(
@@ -489,18 +575,27 @@ export class Map3D {
           vLightAt = uFixed.z > 0.5 ? uFixed.xy : lightWorld.xz + facing;`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform sampler2D uLight;\nuniform vec2 uSize;\nvarying vec2 vLightAt;")
+        .replace("#include <common>", "#include <common>\nuniform sampler2D uLight;\nuniform vec2 uSize;\nvarying vec2 vLightAt;\n#ifdef MAP_RIM\nuniform vec3 uRim;\n#endif")
         .replace(
           "#include <opaque_fragment>",
           `vec4 lightHere = texture2D(uLight, vLightAt / uSize);
           vec3 seen = outgoingLight * lightHere.rgb * 2.0;
+          #ifdef MAP_RIM
+            vec3 rimView = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(vViewPosition);
+            float rim = pow(1.0 - clamp(dot(normal, rimView), 0.0, 1.0), 2.5);
+            seen += uRim * rim * (0.5 + 0.5 * clamp(dot(lightHere.rgb, vec3(0.667)), 0.0, 1.0));
+          #endif
+          #ifdef MAP_GLOW
+            seen += totalEmissiveRadiance * 1.8;
+          #endif
           float memory = clamp((1.0 - lightHere.a) * 2.0, 0.0, 1.0);
           float luma = dot(outgoingLight, vec3(0.3, 0.59, 0.11));
           outgoingLight = mix(seen, luma * vec3(0.24, 0.26, 0.34), memory);
           #include <opaque_fragment>`,
         );
     };
-    material.customProgramCacheKey = () => "lit-by-map";
+    material.customProgramCacheKey = () => `lit-by-map${rimmed ? "-rim" : ""}${glows ? "-glow" : ""}`;
+    material.needsUpdate = true;
     return material;
   }
 
@@ -510,6 +605,8 @@ export class Map3D {
     const source = original as THREE.MeshStandardMaterial;
     const map = source.map ?? null;
     if (map) map.colorSpace = THREE.NoColorSpace;
+    const emissive = source.emissive?.clone().convertLinearToSRGB() ?? new THREE.Color(0, 0, 0);
+    if (source.emissiveMap) source.emissiveMap.colorSpace = THREE.NoColorSpace;
     const material = new THREE.MeshLambertMaterial({
       map,
       color: (source.color ?? new THREE.Color(1, 1, 1)).clone().convertLinearToSRGB(),
@@ -518,9 +615,13 @@ export class Map3D {
       opacity: source.opacity,
       alphaTest: source.alphaTest,
       side: source.side,
+      emissive,
+      emissiveMap: source.emissiveMap ?? null,
     });
     material.name = source.name;
     material.userData.kit = true;
+    // A skeleton's eyes, say: they shine in the dark, and bloom.
+    material.userData.glows = emissive.r + emissive.g + emissive.b > 0.05;
     original.dispose();
     return this.#shade(material);
   }
@@ -886,7 +987,7 @@ export class Map3D {
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying vec2 vFlow;").replace(
         "#include <opaque_fragment>",
         `float flow = sin(vFlow.x * 3.1 + uTime * 0.6 + sin(vFlow.y * 2.3 + uTime * 0.4) * 1.5) * sin(vFlow.y * 3.7 - uTime * 0.5 + sin(vFlow.x * 1.9) * 1.2);
-        outgoingLight *= mix(0.45, 1.25, smoothstep(-0.6, 0.8, flow));
+        outgoingLight *= mix(0.5, 2.1, smoothstep(-0.6, 0.8, flow));
         #include <opaque_fragment>`,
       );
     };
@@ -926,12 +1027,12 @@ export class Map3D {
     }
     const dark = new THREE.Color(this.tileset.manifest.background ?? "#0c0d10");
     if (!known || open / known < 0.4) {
-      this.#scene.background = dark;
+      this.#backdrop.copy(dark);
       return;
     }
     const { level, tint } = sky(tone, state.weather);
     const above = new THREE.Color(tint[0] * 0.32, tint[1] * 0.4, tint[2] * 0.55).multiplyScalar(Math.min(1, level));
-    this.#scene.background = dark.lerp(above, 0.85);
+    this.#backdrop.copy(dark.lerp(above, 0.85));
   }
 
   /// A tree from the kit, with its own materials so it can fade on its own.
@@ -947,13 +1048,15 @@ export class Map3D {
   }
 
   /// Gives each mesh of a copied model its own copy of its materials, lit at a
-  /// fixed square if `at` says one.
-  #ownMaterials(object: THREE.Object3D, at: { x: number; y: number } | null): THREE.MeshLambertMaterial[] {
-    const materials: THREE.MeshLambertMaterial[] = [];
+  /// fixed square if `at` says one. A character (`rim`) is drawn in a cartoon's
+  /// few steps of light, its edges lit in its rim colour.
+  #ownMaterials(object: THREE.Object3D, at: { x: number; y: number } | null, rim: THREE.Color | null = null): (THREE.MeshLambertMaterial | THREE.MeshToonMaterial)[] {
+    const materials: (THREE.MeshLambertMaterial | THREE.MeshToonMaterial)[] = [];
     object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       const own = (material: THREE.Material) => {
-        const copy = this.#shade((material as THREE.MeshLambertMaterial).clone(), at ?? undefined);
+        const source = material as THREE.MeshLambertMaterial;
+        const copy = this.#shade(rim ? toon(source, this.#toonRamp) : source.clone(), at ?? undefined, rim ?? undefined);
         copy.userData.kit = false;
         copy.userData.base = copy.color.clone();
         materials.push(copy);
@@ -966,7 +1069,7 @@ export class Map3D {
 
   /// A glowing spot: a soft light lying on the ground, drawn bright whatever the light.
   #glow(x: number, y: number) {
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial("rgba(250,232,140,0.9)"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radial("rgba(250,232,140,0.9)"), color: new THREE.Color(1.2, 1.05, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     glow.position.set(x + 0.5, 0.02, y + 0.5);
     glow.userData.glow = true;
     this.#static.add(glow);
@@ -1001,6 +1104,162 @@ export class Map3D {
         this.onSound(stepOn(state.rows[y]?.[x] ?? "."), { x, y }, { delay: walkers * 60 + (i * TWEEN_MS) / (steps + 1), gain: entity.id === this.#me ? 0.4 : 0.25 });
       }
     }
+  }
+
+  // The look: the tone's grade, halos, sparkles and portraits.
+
+  /// The tone's colour grade, bloom and light on models (`grade.ts`).
+  #applyGrade(tone: string | null) {
+    const grade = gradeFor(tone);
+    const uniforms = this.#grade.uniforms;
+    uniforms.uExposure!.value = grade.exposure;
+    uniforms.uSaturation!.value = grade.saturation;
+    uniforms.uContrast!.value = grade.contrast;
+    (uniforms.uLift!.value as THREE.Vector3).set(...grade.lift);
+    (uniforms.uGain!.value as THREE.Vector3).set(...grade.gain);
+    uniforms.uVignette!.value = grade.vignette;
+    this.#bloom.strength = grade.bloom;
+    this.#hemisphere.color.setRGB(...grade.sky);
+    this.#hemisphere.groundColor.setRGB(...grade.ground);
+    this.#sun.color.setRGB(...grade.sky);
+  }
+
+  /// A halo over each thing that gives off light, in its light's colour, bright
+  /// enough to bloom.
+  #makeHalos(state: GameState) {
+    this.#clearHalos();
+    for (const light of lights(state)) {
+      if (!light.source) continue;
+      const fire = light.kind === "fire";
+      const size = fire ? 0.75 : 0.7;
+      const material = new THREE.SpriteMaterial({ map: radial("rgba(255,255,255,0.6)"), color: new THREE.Color(...light.colour).multiplyScalar(fire ? 1.15 : 1.25), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+      const sprite = new THREE.Sprite(material);
+      sprite.position.set(light.x + 0.5, this.#baseAt(state, light.x, light.y) + (fire ? 0.38 : 0.45), light.y + 0.5);
+      sprite.scale.setScalar(size);
+      sprite.renderOrder = 6;
+      this.#halos.add(sprite);
+      this.#haloList.push({ sprite, light, size });
+    }
+  }
+
+  #clearHalos() {
+    for (const { sprite } of this.#haloList) sprite.material.dispose();
+    this.#halos.clear();
+    this.#haloList = [];
+  }
+
+  /// Halos waver as their light does.
+  #flicker(seconds: number) {
+    for (const { sprite, light, size } of this.#haloList) {
+      const strength = waver(light, seconds);
+      sprite.scale.setScalar(size * (0.7 + 0.3 * strength));
+      sprite.material.opacity = 0.45 + 0.3 * (strength - 0.8);
+    }
+  }
+
+  /// A twinkle for loot on the ground.
+  #sparkle(entity: Entity): THREE.Sprite | null {
+    if (entity.kind !== "item") return null;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: star(), color: new THREE.Color(2.2, 1.9, 1.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    sprite.renderOrder = 6;
+    this.#things.add(sprite);
+    return sprite;
+  }
+
+  /// A picture of each player's character from its model, once it has loaded,
+  /// and again whenever its model changes.
+  #portraits(state: GameState) {
+    const models = this.#models;
+    if (!this.onPortrait || !models) return;
+    for (const entity of state.entities) {
+      if (entity.kind !== "player") continue;
+      const model = models.look(lookName(state, entity), entity.id);
+      if (!model || this.#portraitsMade.get(entity.id) === model.name) continue;
+      this.#portraitsMade.set(entity.id, model.name);
+      try {
+        this.onPortrait(entity.id, this.#portrait(model, new THREE.Color(playerColour(state, entity.id))));
+      } catch (error) {
+        console.warn("No portrait:", error);
+      }
+    }
+  }
+
+  /// A model's head and shoulders, standing idle, lit from the front and edged in
+  /// `colour` from behind, on a clear ground: a PNG data URL.
+  #portrait(model: Model, colour: THREE.Color): string {
+    const SIZE = 112;
+    const DRAWN = SIZE * 3;
+    const scene = new THREE.Scene();
+    const object = model.animated ? cloneSkinned(model.object) : model.object.clone(true);
+    const made: THREE.Material[] = [];
+    object.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const swap = (material: THREE.Material) => {
+        // Smooth shading, so the coloured light from behind only edges it.
+        const source = material as THREE.MeshLambertMaterial;
+        const copy = new THREE.MeshLambertMaterial({ map: source.map, color: source.color, vertexColors: source.vertexColors, transparent: source.transparent, opacity: source.opacity, alphaTest: source.alphaTest, side: source.side, emissive: source.emissive, emissiveMap: source.emissiveMap });
+        made.push(copy);
+        return copy;
+      };
+      child.material = Array.isArray(child.material) ? child.material.map(swap) : swap(child.material);
+    });
+    let mixer: THREE.AnimationMixer | null = null;
+    const idle = model.clips.find((clip) => clip.name === model.moves.idle);
+    if (idle) {
+      mixer = new THREE.AnimationMixer(object);
+      mixer.clipAction(idle).play();
+      mixer.update(0.4);
+    }
+    object.rotation.y = 0.45;
+    const key = new THREE.DirectionalLight(0xffffff, Math.PI * 0.9);
+    key.position.set(1.5, 2, 3);
+    const back = new THREE.DirectionalLight(colour, Math.PI * 1.8);
+    back.position.set(-1.2, 1.5, -2.5);
+    scene.add(object, new THREE.HemisphereLight(0xffffff, 0x806a58, Math.PI * 0.6), key, back);
+    // Its head and shoulders, from where it really reaches, with a little room above.
+    object.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object);
+    const top = Number.isFinite(box.max.y) ? box.max.y : model.height;
+    const height = Math.max(0.3, top - (Number.isFinite(box.min.y) ? box.min.y : 0));
+    const reach = Math.max(0.2, height * 0.46);
+    const focus = top - reach * 0.86;
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
+    camera.position.set(0, focus + height * 0.06, reach / Math.tan(THREE.MathUtils.degToRad(15)));
+    camera.lookAt(0, focus, 0);
+
+    const renderer = this.#renderer;
+    const target = new THREE.WebGLRenderTarget(DRAWN, DRAWN);
+    const previous = renderer.getRenderTarget();
+    const clear = renderer.getClearColor(new THREE.Color());
+    const clearAlpha = renderer.getClearAlpha();
+    const pixels = new Uint8Array(DRAWN * DRAWN * 4);
+    try {
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 0, 0, DRAWN, DRAWN, pixels);
+    } finally {
+      renderer.setRenderTarget(previous);
+      renderer.setClearColor(clear, clearAlpha);
+      target.dispose();
+      for (const material of made) material.dispose();
+      mixer?.stopAllAction();
+    }
+    // The pixels come bottom row first.
+    const big = document.createElement("canvas");
+    big.width = big.height = DRAWN;
+    const context = big.getContext("2d")!;
+    const image = context.createImageData(DRAWN, DRAWN);
+    const row = DRAWN * 4;
+    for (let y = 0; y < DRAWN; y++) image.data.set(pixels.subarray((DRAWN - 1 - y) * row, (DRAWN - y) * row), y * row);
+    context.putImageData(image, 0, 0);
+    const small = document.createElement("canvas");
+    small.width = small.height = SIZE;
+    const shrink = small.getContext("2d")!;
+    shrink.imageSmoothingQuality = "high";
+    shrink.drawImage(big, 0, 0, SIZE, SIZE);
+    return small.toDataURL("image/png");
   }
 
   // What's on the map.
@@ -1062,14 +1321,14 @@ export class Map3D {
     const ghost = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: flat ? 0 : 0.32, depthTest: false, depthWrite: false, color: 0xb8c4ff }));
     ghost.renderOrder = 5;
     this.#things.add(ghost);
-    return { ...this.#marks(state, entity, living, size), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, lunge: null, seed: Math.random() * 10, object: mesh, materials: [material], billboard: !flat, acting: null, ghost, size: flat ? 0 : size, height: flat ? 0 : height, key };
+    return { ...this.#marks(state, entity, living, size), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, lunge: null, seed: Math.random() * 10, object: mesh, materials: [material], billboard: !flat, acting: null, ghost, sparkle: this.#sparkle(entity), hovers: false, size: flat ? 0 : size, height: flat ? 0 : height, key };
   }
 
   /// Something drawn as a model, animated if it has a skeleton.
   #makeModel(state: GameState, entity: Entity, model: Model, key: string, at: { x: number; y: number }): Shown {
     const living = entity.kind === "player" || entity.kind === "monster" || entity.kind === "npc";
     const object = model.animated ? cloneSkinned(model.object) : model.object.clone(true);
-    const materials = this.#ownMaterials(object, { x: at.x + 0.5, y: at.y + 0.5 });
+    const materials = this.#ownMaterials(object, { x: at.x + 0.5, y: at.y + 0.5 }, living ? rimColour(state, entity) : null);
     object.traverse((child) => child.layers.enable(GHOSTS));
     this.#things.add(object);
     let acting: Acting | null = null;
@@ -1092,7 +1351,8 @@ export class Map3D {
         if (acting && event.action === actions.hit) acting.doing = null;
       });
     }
-    const shown: Shown = { ...this.#marks(state, entity, living, 0.6), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, lunge: null, seed: Math.random() * 10, object, materials, billboard: false, acting, ghost: null, size: 0.6, height: model.height, key };
+    const hovers = living && HOVERS.test(`${lookName(state, entity) ?? ""} ${model.name}`);
+    const shown: Shown = { ...this.#marks(state, entity, living, 0.6), entity, from: at, to: at, moved: 0, born: 0, gone: null, hit: null, lunge: null, seed: Math.random() * 10, object, materials, billboard: false, acting, ghost: null, sparkle: this.#sparkle(entity), hovers, size: 0.6, height: model.height, key };
     object.rotation.y = living ? AZIMUTH : ((at.x * 3 + at.y) % 4) * (Math.PI / 2);
     return shown;
   }
@@ -1104,7 +1364,10 @@ export class Map3D {
     let ring: THREE.Mesh | null = null;
     if (entity.kind === "player") {
       const me = entity.id === this.#me;
-      ring = new THREE.Mesh(new THREE.RingGeometry(me ? 0.36 : 0.38, 0.45, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour(state, entity)), transparent: true, opacity: me ? 0.95 : 0.6, depthWrite: false }));
+      // Yours is brighter than white, so it glows, and it breathes (`#things3d`).
+      const tint = new THREE.Color(colour(state, entity)).multiplyScalar(me ? 1.5 : 1);
+      ring = new THREE.Mesh(new THREE.RingGeometry(me ? 0.35 : 0.38, 0.45, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: me ? 0.95 : 0.65, depthWrite: false }));
+      ring.userData.me = me;
       this.#things.add(ring);
     }
     return { shadow, ring };
@@ -1112,10 +1375,11 @@ export class Map3D {
 
   #remove(shown: Shown) {
     shown.acting?.mixer.stopAllAction();
-    for (const object of [shown.object, shown.ghost, shown.shadow, shown.ring]) {
+    for (const object of [shown.object, shown.ghost, shown.shadow, shown.ring, shown.sparkle]) {
       if (!object) continue;
       this.#things.remove(object);
     }
+    shown.sparkle?.material.dispose();
     for (const object of [shown.ghost, shown.shadow, shown.ring]) {
       if (!object) continue;
       if (object !== shown.ghost) object.geometry.dispose();
@@ -1186,6 +1450,8 @@ export class Map3D {
     const size = this.#renderer.getSize(new THREE.Vector2());
     if (size.x !== width || size.y !== height) {
       this.#renderer.setSize(width, height, false);
+      this.#composer.setPixelRatio(this.#renderer.getPixelRatio());
+      this.#composer.setSize(width, height);
       this.#dirty = true;
     }
     const aspect = width / height;
@@ -1223,6 +1489,7 @@ export class Map3D {
       this.#stale = false;
       this.#build(state);
       this.#place(state, now, false);
+      this.#portraits(state);
     }
     this.#resize();
     let busy = false;
@@ -1262,12 +1529,14 @@ export class Map3D {
       this.#dirty = true;
     }
     if (map?.moving && !this.#still) busy = true;
+    if (this.#haloList.length && !this.#still) this.#flicker(seconds);
 
     const living = this.#things3d(now, seconds, delta);
     if (living.busy) busy = true;
     if (this.#fadeTrees(living.list)) busy = true;
     if (this.#cutWalls(living.list)) busy = true;
     if (this.#projectiles.update(now)) busy = true;
+    if (this.#particles.update(now, delta, this.#pixelsPerUnit())) busy = true;
     // Water moves, lava breathes, and the weather falls.
     if (!this.#still) {
       this.#time.value = seconds;
@@ -1289,6 +1558,15 @@ export class Map3D {
   /// The scene. With models on the map, in three steps: the map; then everyone's
   /// model faintly, only where the map hides them; then everyone as they are.
   #render(ghosts: boolean) {
+    this.#ghosts = ghosts;
+    this.#composer.render();
+  }
+
+  /// Draws the scene into the composer's buffer: the steps `#render` describes.
+  #drawScene() {
+    const ghosts = this.#ghosts;
+    // The backdrop is cleared to with no alpha, so the grade leaves it as it is.
+    this.#renderer.setClearColor(this.#backdrop, 0);
     if (!ghosts) {
       this.#renderer.render(this.#scene, this.#camera);
       return;
@@ -1296,10 +1574,6 @@ export class Map3D {
     this.#things.visible = false;
     this.#renderer.render(this.#scene, this.#camera);
     this.#things.visible = true;
-    // A background colour clears the screen whatever `autoClear` says, so it's
-    // taken away for the other two.
-    const background = this.#scene.background;
-    this.#scene.background = null;
     this.#renderer.autoClear = false;
     this.#scene.overrideMaterial = this.#ghost;
     this.#camera.layers.set(GHOSTS);
@@ -1309,7 +1583,6 @@ export class Map3D {
     this.#static.visible = false;
     this.#renderer.render(this.#scene, this.#camera);
     this.#static.visible = true;
-    this.#scene.background = background;
     this.#renderer.autoClear = true;
   }
 
@@ -1348,9 +1621,11 @@ export class Map3D {
         }
         busy = true;
       }
-      // On high ground, a step up.
+      // On high ground, a step up; flying, well up, bobbing.
       const base = this.#baseAt(this.#state!, Math.round(at.x), Math.round(at.y));
-      shown.object.position.set(x, base + bob, z);
+      const hover = shown.hovers && !down ? 0.22 + (this.#still ? 0 : Math.sin(seconds * 1.8 + shown.seed) * 0.06) : 0;
+      if (hover && !this.#still) busy = true;
+      shown.object.position.set(x, base + bob + hover, z);
       shown.ghost?.position.copy(shown.object.position);
       if (shown.billboard) {
         shown.object.rotation.set(-lean, yaw, 0, "YXZ");
@@ -1361,6 +1636,18 @@ export class Map3D {
       }
       shown.shadow?.position.set(x, base + 0.012, z);
       shown.ring?.position.set(x, base + 0.02, z);
+      if (shown.ring?.userData.me && !this.#still) {
+        shown.ring.scale.setScalar(1 + Math.sin(seconds * 2.6) * 0.06);
+        busy = true;
+      }
+      if (shown.sparkle) {
+        const twinkle = this.#still ? 1 : Math.max(0, Math.sin(seconds * 2.3 + shown.seed * 3));
+        shown.sparkle.position.set(x + 0.12, base + Math.max(0.25, shown.height) + 0.08, z);
+        shown.sparkle.scale.setScalar(0.08 + 0.2 * twinkle);
+        shown.sparkle.material.opacity = alpha * twinkle;
+        shown.sparkle.material.rotation = seconds * 0.8 + shown.seed;
+        if (!this.#still) busy = true;
+      }
       if (shown.ghost) (shown.ghost.material as THREE.MeshBasicMaterial).opacity = shown.size > 0 ? 0.32 * alpha : 0;
       if (this.#colour(shown, now, x, z, alpha, down && !shown.acting?.actions.dead)) busy = true;
       if (shown.size > 0 || !shown.billboard) list.push({ x, z, size: shown.billboard ? shown.size : 0.6, height: shown.height, billboard: shown.billboard });
@@ -1392,9 +1679,16 @@ export class Map3D {
     let flash: { colour: THREE.Color; amount: number } | null = null;
     if (shown.hit) {
       const t = (now - shown.hit.at) / HIT_MS;
-      if (t >= 0 && shown.hit.hurt && !shown.hit.acted) {
+      if (t >= 0 && !shown.hit.acted) {
         shown.hit.acted = true;
-        this.#act(shown, "hit");
+        // Sparks fly from a blow; healing rises round the feet.
+        const at = shown.object.position;
+        if (shown.hit.hurt) {
+          this.#act(shown, "hit");
+          if (!this.#still) this.#particles.burst("sparks", new THREE.Vector3(at.x, at.y + Math.max(0.25, shown.height * 0.55), at.z), now, { floor: at.y });
+        } else if (!this.#still) {
+          this.#particles.burst("heal", at.clone(), now, { floor: at.y });
+        }
       }
       if (t < 0) flash = { colour: shown.hit.colour, amount: 0 };
       else if (t < 1) flash = { colour: shown.hit.colour, amount: 0.8 * (1 - t) };
@@ -1411,6 +1705,8 @@ export class Map3D {
       if (grey) material.color.multiply(new THREE.Color(0.55, 0.55, 0.6));
       else if (tint) material.color.lerp(tint, 0.35);
       if (flash) material.color.lerp(flash.colour, flash.amount);
+      const rim = material.userData.rim as { value: THREE.Color } | null;
+      if (rim) rim.value.copy(material.userData.rimBase as THREE.Color).multiplyScalar(grey ? 0 : shownAlpha);
     }
     return flash !== null;
   }
@@ -1471,6 +1767,12 @@ export class Map3D {
       block.apply(block.cut);
     }
     return busy;
+  }
+
+  /// How many pixels of the drawing buffer one map unit is, at this zoom.
+  #pixelsPerUnit(): number {
+    const height = this.#renderer.getDrawingBufferSize(new THREE.Vector2()).y;
+    return (height * this.#camera.zoom) / Math.max(0.001, this.#camera.top - this.#camera.bottom);
   }
 
   #toCamera(x: number, z: number): number {
@@ -1602,6 +1904,93 @@ function noise(x: number, y: number, i: number, salt: number): number {
 /// A colour as written, taken as it should look on screen, as the map's colours are.
 function screenColour(hex: string): THREE.Color {
   return new THREE.Color().setStyle(hex, THREE.LinearSRGBColorSpace);
+}
+
+/// Draws the scene into the composer's buffer, as the first of its passes.
+class Draw extends Pass {
+  readonly #draw: () => void;
+  constructor(draw: () => void) {
+    super();
+    this.#draw = draw;
+    this.needsSwap = false;
+  }
+  override render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
+    renderer.setRenderTarget(read);
+    this.#draw();
+  }
+}
+
+/// Three hard steps of light, for characters drawn as a cartoon's.
+function toonRamp(): THREE.DataTexture {
+  const texture = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 190, 190, 190, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
+  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/// A cartoon-shaded copy of a kit material.
+function toon(source: THREE.MeshLambertMaterial, ramp: THREE.Texture): THREE.MeshToonMaterial {
+  const material = new THREE.MeshToonMaterial({
+    map: source.map,
+    color: source.color,
+    vertexColors: source.vertexColors,
+    transparent: source.transparent,
+    opacity: source.opacity,
+    alphaTest: source.alphaTest,
+    side: source.side,
+    emissive: source.emissive,
+    emissiveMap: source.emissiveMap,
+    gradientMap: ramp,
+  });
+  material.name = source.name;
+  material.userData.glows = source.userData.glows;
+  return material;
+}
+
+/// The colour a character's edges are lit in: a player's own colour, a monster's
+/// a warning red, anyone else's a soft warm white.
+function rimColour(state: GameState, entity: Entity): THREE.Color {
+  if (entity.kind === "player") return new THREE.Color(playerColour(state, entity.id)).multiplyScalar(0.8);
+  if (entity.kind === "monster") return new THREE.Color(0xff5040).multiplyScalar(0.6);
+  return new THREE.Color(0xfff2d8).multiplyScalar(0.35);
+}
+
+/// The colour of a spell's swirl and burst, by its kind (past 1, so it blooms).
+const SWIRLS: Partial<Record<Effect["kind"], [number, number, number]>> = {
+  fire: [2.6, 1.2, 0.35],
+  frost: [1.1, 1.9, 2.6],
+  magic: [1.8, 1.1, 2.6],
+  lightning: [1.6, 1.9, 2.8],
+};
+
+/// Creatures that fly or float, by their look or model, so they hover.
+const HOVERS = /\b(bat|bats|ghost|wisp|spirit|wraith|phantom|spectre|specter|eye|flier|flyer|fairy|pixie|sprite|drone|harpy|imp|gargoyle|dragon|wyvern|bird|owl|crow|raven|eagle|hawk|bee|wasp|butterfly|moth|jellyfish|beholder)\b/i;
+
+let stars: THREE.Texture | null = null;
+/// A four-pointed twinkle.
+function star(): THREE.Texture {
+  if (stars) return stars;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const context = canvas.getContext("2d")!;
+  const glow = context.createRadialGradient(32, 32, 0, 32, 32, 14);
+  glow.addColorStop(0, "rgba(255,255,255,1)");
+  glow.addColorStop(1, "rgba(255,255,255,0)");
+  context.fillStyle = glow;
+  context.fillRect(0, 0, 64, 64);
+  context.fillStyle = "rgba(255,255,255,0.95)";
+  context.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    const reach = i % 2 ? 5 : 30;
+    context.lineTo(32 + Math.cos(angle) * reach, 32 + Math.sin(angle) * reach);
+  }
+  context.closePath();
+  context.fill();
+  stars = new THREE.CanvasTexture(canvas);
+  return stars;
 }
 
 const radials = new Map<string, THREE.Texture>();

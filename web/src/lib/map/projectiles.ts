@@ -38,6 +38,10 @@ const STYLES: Record<Kind, Style> = {
   magic: { speed: 7, arc: 0.08, colour: 0xc08aff, glow: 0.65, burst: 1.1 },
 };
 
+/// How much brighter than white glowing things are drawn, so the map's bloom
+/// picks them out.
+const HDR = 2.2;
+
 /// Each shot waits for things to finish moving, and they follow one another.
 const START_MS = 650;
 const BETWEEN_MS = 260;
@@ -72,8 +76,14 @@ interface Flying {
   kind: Kind;
   trail: THREE.Sprite[];
   burst: THREE.Sprite | null;
+  missed: boolean;
+  /// Whether it has left yet, for `onCast`.
+  away: boolean;
   done: boolean;
 }
+
+/// Kinds that are spells, cast with a swirl round the caster.
+const SPELLS = new Set<Kind>(["fire", "frost", "magic", "lightning"]);
 
 export class Projectiles {
   readonly #group = new THREE.Group();
@@ -81,6 +91,10 @@ export class Projectiles {
   #flying: Flying[] = [];
   /// Columns of light rising where someone levelled up.
   #beams: { mesh: THREE.Mesh; start: number }[] = [];
+  /// A spell leaving its caster, from a point, of a kind.
+  onCast: ((at: THREE.Vector3, kind: Kind) => void) | null = null;
+  /// Something landing at a point (beside its target, if it missed).
+  onLand: ((at: THREE.Vector3, kind: Kind, missed: boolean) => void) | null = null;
 
   constructor(scene: THREE.Object3D) {
     scene.add(this.#group);
@@ -95,13 +109,13 @@ export class Projectiles {
       const { object, materials } = this.#make(shot.effect.kind, style, shot.from, shot.to);
       object.visible = false;
       this.#group.add(object);
-      this.#flying.push({ object, materials, from: shot.from, to: shot.to, start: now + shot.start, impact: now + shot.impact, style, kind: shot.effect.kind, trail: [], burst: null, done: false });
+      this.#flying.push({ object, materials, from: shot.from, to: shot.to, start: now + shot.start, impact: now + shot.impact, style, kind: shot.effect.kind, trail: [], burst: null, missed: !!shot.effect.missed, away: false, done: false });
     }
   }
 
   /// A column of golden light rising at a point and fading, for a level gained.
   beam(at: THREE.Vector3, now: number) {
-    const material = new THREE.MeshBasicMaterial({ color: 0xffd65c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd65c).multiplyScalar(1.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 3, 20, 1, true).translate(0, 1.5, 0), material);
     mesh.position.copy(at);
     mesh.renderOrder = 6;
@@ -147,6 +161,10 @@ export class Projectiles {
   #step(flying: Flying, now: number) {
     const { style } = flying;
     if (now < flying.start) return;
+    if (!flying.away) {
+      flying.away = true;
+      if (SPELLS.has(flying.kind)) this.onCast?.(flying.from, flying.kind);
+    }
     const flash = style.speed === 0;
     const landed = now >= flying.impact + (flash ? FLASH_MS : 0);
     if (!landed) {
@@ -167,6 +185,7 @@ export class Projectiles {
       }
     } else if (!flying.burst) {
       flying.object.visible = false;
+      this.onLand?.(flying.to, flying.kind, flying.missed);
       flying.burst = this.#sprite(style.colour, style.burst * 0.3);
       flying.burst.position.copy(flying.to);
       this.#group.add(flying.burst);
@@ -208,7 +227,8 @@ export class Projectiles {
   }
 
   #sprite(colour: number, size: number): THREE.Sprite {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.#glow, color: colour, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    // Brighter than white, so it blooms.
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.#glow, color: new THREE.Color(colour).multiplyScalar(HDR), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     sprite.scale.setScalar(size);
     sprite.renderOrder = 6;
     return sprite;
@@ -221,7 +241,7 @@ export class Projectiles {
     if (kind === "melee") return { object: new THREE.Group(), materials: [] };
     if (kind === "laser") {
       const length = from.distanceTo(to);
-      const material = new THREE.MeshBasicMaterial({ color: style.colour, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(style.colour).multiplyScalar(HDR), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, length, 6).rotateX(Math.PI / 2).translate(0, 0, length / 2), material);
       beam.position.copy(from);
       beam.lookAt(to);
@@ -229,7 +249,7 @@ export class Projectiles {
     }
     if (kind === "lightning") {
       // A jagged bolt: short beams between points knocked sideways at random.
-      const material = new THREE.MeshBasicMaterial({ color: style.colour, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(style.colour).multiplyScalar(HDR), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
       const bolt = new THREE.Group();
       const points = [from.clone()];
       for (let i = 1; i < 7; i++) points.push(from.clone().lerp(to, i / 7).add(new THREE.Vector3((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.35)));
@@ -249,6 +269,7 @@ export class Projectiles {
       // A bright core inside its glow.
       const group = new THREE.Group();
       const core = solid(kind === "bullet" ? 0xfff6d8 : 0xffffff);
+      core.color.multiplyScalar(HDR);
       const ball = new THREE.Mesh(new THREE.SphereGeometry(kind === "bullet" ? 0.035 : 0.07, 10, 8), core);
       if (kind === "bullet") ball.scale.set(1, 1, 3);
       group.add(ball, this.#sprite(style.colour, style.glow));

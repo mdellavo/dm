@@ -171,7 +171,7 @@ mod tests {
         let rows = vec![".".repeat(MAX_WIDTH); MAX_HEIGHT];
         let far = MAX_WIDTH - 2;
         state
-            .apply(&[Change::SetMap { rows }, Change::Move { id: "alice".into(), x: far, y: MAX_HEIGHT - 2 }])
+            .apply(&[Change::SetMap { rows, name: None }, Change::Move { id: "alice".into(), x: far, y: MAX_HEIGHT - 2 }])
             .unwrap();
         assert!(state.in_sight(MAX_WIDTH - 1, MAX_HEIGHT - 1) && state.in_sight(far - 6, MAX_HEIGHT - 2));
         assert!(!state.in_sight(far - 8, MAX_HEIGHT - 2) && !state.explored_square(0, 0));

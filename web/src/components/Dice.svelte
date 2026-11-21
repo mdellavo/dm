@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { flashCrit } from "../lib/crit.svelte";
   import { onMount, untrack } from "svelte";
   import { BUZZ, buzz } from "../lib/device";
   import { sound } from "../lib/sound.svelte";
@@ -49,8 +50,13 @@
           // A phone buzzes as the roll's last die lands, more for a natural 20.
           if (index === faces.length - 1) buzz(sides === 20 && faces.includes(20) ? BUZZ.crit : BUZZ.landed);
           // A natural 20 rings out, and a 1 groans.
-          if (sides === 20 && face === 20) sound.effect("crit");
-          else if (sides === 20 && face === 1) sound.effect("fumble");
+          if (sides === 20 && face === 20) {
+            sound.effect("crit");
+            flashCrit("crit");
+          } else if (sides === 20 && face === 1) {
+            sound.effect("fumble");
+            flashCrit("fumble");
+          }
         }, start + TUMBLE_MS + index * STAGGER_MS),
       );
     });

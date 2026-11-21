@@ -371,6 +371,16 @@ kind of ground to tiles on their sheets; the models' kits, in
 `web/public/tilesets/models`, map them to models. See that folder's README for
 how the models and kits are built.
 
+The map is graded by the game's tone: bright and saturated for comedy and
+adventure, cooler for mystery, grey with a heavy vignette for horror. Fires,
+lava, spells and glowing things bloom, and lights take the colour of what gives
+them off (torches orange, magic violet, poison green). Characters are drawn with
+cartoon shading and a lit edge in their player's colour (monsters in red), and
+the party cards show a portrait of each character rendered from its model.
+Sparks fly from blows, dust puffs up from misses, coins leap from money gained and
+spells swirl round their casters; a natural 20 lights the screen gold, a 1 gets a
+sad trombone, and each new area's name sweeps across the map as the party arrives.
+
 `cargo test -p dm-engine` checks that every tileset draws every look and every
 kind of ground with tiles that exist on its sheets, and that every kit's models
 exist.

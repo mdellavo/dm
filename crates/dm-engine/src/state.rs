@@ -21,6 +21,8 @@ pub const MAX_PROPS: usize = 120;
 const MAX_NAME_CHARS: usize = 40;
 const MAX_ITEMS: usize = 20;
 const MAX_QUEST_CHARS: usize = 200;
+/// The longest name an area can have: a title, like "The Drowned Crypt".
+pub const MAX_AREA_CHARS: usize = 60;
 /// The most the DM's private notes hold.
 pub const MAX_NOTES_CHARS: usize = 2_000;
 const MAX_STATS: usize = 8;
@@ -140,6 +142,10 @@ pub struct GameState {
     /// Scenery: barrels, stalls, tables and the like, drawn but not tracked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<Prop>,
+    /// What the area on the map is called, from `set_map`: the party sees it as a
+    /// title when they arrive. Empty when the DM gave none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub area: String,
     /// The DM's private notebook: the plan, the secrets, the clues placed and what's
     /// being set up. Claude gets it every round; players never do (`party_view`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -153,8 +159,13 @@ pub const WEATHERS: &[&str] = &["clear", "rain", "storm", "snow", "fog"];
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Change {
-    /// A new area, replacing the whole map. Everything on it must be moved onto it.
-    SetMap { rows: Vec<String> },
+    /// A new area, replacing the whole map, and what it's called. Everything on it
+    /// must be moved onto it.
+    SetMap {
+        rows: Vec<String>,
+        #[serde(default)]
+        name: Option<String>,
+    },
     SetTile { x: usize, y: usize, tile: String },
     Add {
         id: String,
@@ -284,6 +295,7 @@ impl GameState {
             visible: Vec::new(),
             weather: None,
             props: Vec::new(),
+            area: String::new(),
             notes: String::new(),
         };
         state.forget_map();
@@ -353,7 +365,11 @@ impl GameState {
 
     fn apply_one(&mut self, change: &Change) -> Result<(), String> {
         match change {
-            Change::SetMap { rows } => {
+            Change::SetMap { rows, name } => {
+                let name = name.as_deref().map(str::trim).unwrap_or_default();
+                if name.chars().count() > MAX_AREA_CHARS {
+                    return Err(format!("an area's name is at most {MAX_AREA_CHARS} characters"));
+                }
                 let height = rows.len();
                 let width = rows.first().map_or(0, |row| row.chars().count());
                 if !(MIN_SIZE..=MAX_HEIGHT).contains(&height) || !(MIN_SIZE..=MAX_WIDTH).contains(&width) {
@@ -365,6 +381,7 @@ impl GameState {
                     return Err(format!("row {row} isn't {width} characters long like the first"));
                 }
                 (self.width, self.height, self.rows) = (width, height, rows.clone());
+                self.area = name.to_string();
                 self.props.clear();
                 self.forget_map();
             }
@@ -706,12 +723,25 @@ mod tests {
         // A new map clears them, and the party sees only those on ground it knows.
         state.apply(&changes(r#"[{"op": "place", "look": "crate", "x": 2, "y": 2}]"#)).unwrap();
         let wide = vec![".".repeat(MAX_WIDTH); MAX_HEIGHT];
-        state.apply(&[Change::SetMap { rows: wide }, Change::Move { id: "alice".into(), x: 0, y: 0 }, Change::Place { look: "crate".into(), x: MAX_WIDTH - 1, y: MAX_HEIGHT - 1 }, Change::Place { look: "crate".into(), x: 1, y: 1 }]).unwrap();
+        state.apply(&[Change::SetMap { rows: wide, name: None }, Change::Move { id: "alice".into(), x: 0, y: 0 }, Change::Place { look: "crate".into(), x: MAX_WIDTH - 1, y: MAX_HEIGHT - 1 }, Change::Place { look: "crate".into(), x: 1, y: 1 }]).unwrap();
         assert_eq!(state.props.len(), 2, "the old map's props are gone");
         let view = state.party_view();
         assert_eq!(view.props, [Prop { look: "crate".into(), x: 1, y: 1 }], "the far corner is out of sight");
         state.apply(&changes(r#"[{"op": "reveal"}]"#)).unwrap();
         assert!(state.explored_square(MAX_WIDTH - 1, MAX_HEIGHT - 1), "the widest map's last column");
+    }
+
+    #[test]
+    fn a_new_map_has_the_name_it_was_given() {
+        let mut state = state();
+        let rows = r#""rows": ["....", "....", "....", "...."]"#;
+        state.apply(&changes(&format!(r#"[{{"op": "set_map", {rows}, "name": "  The Drowned Crypt "}}, {{"op": "move", "id": "alice", "x": 1, "y": 1}}]"#))).unwrap();
+        assert_eq!(state.area, "The Drowned Crypt");
+        assert_eq!(state.party_view().area, "The Drowned Crypt", "the party sees it");
+        state.apply(&changes(&format!(r#"[{{"op": "set_map", {rows}}}]"#))).unwrap();
+        assert!(state.area.is_empty(), "a map with no name has none");
+        let long = "a".repeat(MAX_AREA_CHARS + 1);
+        assert!(state.apply(&changes(&format!(r#"[{{"op": "set_map", {rows}, "name": "{long}"}}]"#))).is_err());
     }
 
     #[test]

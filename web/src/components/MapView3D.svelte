@@ -7,6 +7,7 @@
   // are, and sounds come from where they happen, left or right. Picking a square
   // offers things to do there, sent at once as the player's action.
   // It's loaded on its own, so three.js isn't in the main bundle.
+  import { portraits } from "../lib/portraits.svelte";
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, markers, tile } from "../lib/look";
   import { happenings, type Happening } from "../lib/map/happenings";
@@ -61,6 +62,9 @@
     }
     map.onFrame = place;
     map.onSound = heard;
+    // Another game's characters may share these ids, so its portraits go.
+    for (const id of Object.keys(portraits)) delete portraits[id];
+    map.onPortrait = (id, url) => (portraits[id] = url);
     map.update(world, me, tone);
     const resize = new ResizeObserver(() => map?.redraw());
     resize.observe(canvas);
@@ -139,6 +143,23 @@
       });
     }, after);
   }
+
+  // The area's name, sweeping across the map as the party arrives somewhere new
+  // (and once when the page opens), then fading.
+  const TITLE_MS = 3200;
+  let title = $state<{ key: number; text: string } | null>(null);
+  let titled = "";
+  let titles = 0;
+  let titleTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const area = world.area?.trim() ?? "";
+    if (!area || area === titled) return;
+    titled = area;
+    title = { key: ++titles, text: area };
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(() => (title = null), TITLE_MS);
+  });
+  onDestroy(() => clearTimeout(titleTimer));
 
   // Words floating up from the squares where things happened, for a moment: for
   // something a shot hit, once it lands.
@@ -418,6 +439,15 @@
       <span class="float {float.kind}" aria-hidden="true" data-x={float.x} data-y={float.y} data-lift={float.lift} style:--float="{FLOAT_MS}ms" hidden>{float.text}</span>
     {/each}
   </div>
+  {#if title}
+    {#key title.key}
+      <div class="title-card" style:--title="{TITLE_MS}ms" aria-live="polite">
+        <span class="rule" aria-hidden="true"></span>
+        <h2>{title.text}</h2>
+        <span class="rule" aria-hidden="true"></span>
+      </div>
+    {/key}
+  {/if}
   {#if hover && hovered && (hovered.here.length || hovered.ground)}
     <div class="tip" class:left={hover.left > 220} style:left="{hover.left}px" style:top="{hover.top}px">
       {#each hovered.here as entity (entity.id)}
@@ -476,6 +506,23 @@
 
 
 <style>
+  .title-card {
+    position: absolute; left: 0; right: 0; top: 18%; z-index: 4; pointer-events: none;
+    display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 0.6rem 1rem;
+    background: linear-gradient(90deg, transparent, rgba(8, 8, 12, 0.72) 25%, rgba(8, 8, 12, 0.72) 75%, transparent);
+    animation: title-in var(--title) ease-out forwards;
+  }
+  .title-card h2 {
+    margin: 0; font-family: var(--serif); font-weight: 700; font-size: clamp(1.4rem, 4.5vw, 2.6rem); letter-spacing: 0.06em;
+    color: #f6e7c1; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), 0 0 22px rgba(240, 190, 90, 0.45); text-align: center; text-wrap: balance;
+    animation: title-words var(--title) ease-out forwards;
+  }
+  .title-card .rule { flex: 0 1 4rem; height: 1px; background: linear-gradient(90deg, transparent, #e0a84f, transparent); }
+  @keyframes title-in { 0% { opacity: 0; } 12% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes title-words { 0% { transform: translateX(-6%); letter-spacing: 0.3em; opacity: 0; } 18% { transform: none; letter-spacing: 0.06em; opacity: 1; } 100% { transform: translateX(2%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .title-card, .title-card h2 { animation: none; }
+  }
   /* It fills the box it's given, whatever its shape; the camera fits the map in. */
   .map {
     position: relative;

@@ -192,6 +192,8 @@ export interface GameState {
   weather?: string;
   /// Scenery: looks drawn on squares, with no name or story.
   props?: Prop[];
+  /// What the area on the map is called, when the DM named it.
+  area?: string;
 }
 
 export interface Prop {

@@ -341,8 +341,8 @@ impl RoundTools {
                 "description": format!(
                     "Change the world so the map matches the story. Changes are made together, or not at all if \
                     one is wrong. Squares run from (0, 0) at the top left. Map characters: {}. Ops: \
-                    set_map {{rows}} replaces the map for a new area, up to {} wide and {} tall, every row the same length, \
-                    and clears its props; \
+                    set_map {{rows, name?}} replaces the map for a new area, up to {} wide and {} tall, every row the same length, \
+                    and clears its props; name it (a short title, like \"The Drowned Crypt\"), which the party sees as they arrive; \
                     set_tile {{x, y, tile}}; add {{id, kind: monster|npc|item|feature, name, x, y, hp?, max_hp?, look?, description?}}, where a \
                     feature is a place worth naming, like an altar, a den, or a glowing crystal; \
                     set_look {{id, look}}, for anything including players, like one who says they're a wizard; \

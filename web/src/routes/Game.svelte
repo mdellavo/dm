@@ -17,6 +17,7 @@
   import Spectating from "../components/Spectating.svelte";
   import Soundscape from "../components/Soundscape.svelte";
   import Celebration from "../components/Celebration.svelte";
+  import CritFlash from "../components/CritFlash.svelte";
   import SoundButton from "../components/SoundButton.svelte";
   import { readRound } from "../lib/voice/read";
   import { speaker } from "../lib/voice/speaker.svelte";
@@ -293,6 +294,7 @@
 {:else if game}
   <Soundscape {live} {game} me={live.game?.me.entity_id ?? null} />
   <Celebration {game} />
+  <CritFlash />
   <div class="page game" class:docked={narrow}>
     <div class="layout view-{panel}">
       <section class="world card" class:fullscreen bind:this={mapCard}>
@@ -361,6 +363,7 @@
             draft={live.draft}
             acting={live.playing}
             over={game.status === "over"}
+            state={game.state}
             onread={speaker.supported ? (round) => game && readRound(round, game.state, game.tone) : null}
           />
           {#if awayFromLatest}
@@ -399,7 +402,7 @@
           </div>
         {#if live.game}
           <div class="chat-panel" hidden={panel !== "chat"}>
-            <Chat {live} me={live.game.me.user_id} members={game.members} />
+            <Chat {live} me={live.game.me.user_id} members={game.members} state={game.state} />
           </div>
         {/if}
         {#if game.status === "active"}
