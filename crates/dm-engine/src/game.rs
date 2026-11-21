@@ -92,14 +92,23 @@ pub fn players(party: &[(String, String)]) -> Vec<Player> {
 /// What Claude gets each round: the game, the party, the story so far, the world,
 /// and this round's actions.
 pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: &[Action]) -> String {
+    let (stable, rest) = round_prompt_parts(game, players, rounds, actions);
+    stable + &rest
+}
+
+/// The round prompt in two parts: what's the same every round (the game, its
+/// premise, tone and guide), which is cached from one round to the next, and the
+/// rest.
+pub fn round_prompt_parts(game: &Game, players: &[Player], rounds: &[Round], actions: &[Action]) -> (String, String) {
     let name_of = |user_id: &str| players.iter().find(|player| player.user_id == user_id).map_or(user_id, |player| player.name.as_str()).to_string();
-    let mut prompt = format!("Game: {}\nPremise: {}\n", game.name, game.premise);
+    let mut stable = format!("Game: {}\nPremise: {}\n", game.name, game.premise);
     if !game.tone.is_empty() {
-        prompt.push_str(&format!("Tone: {}\n", game.tone));
+        stable.push_str(&format!("Tone: {}\n", game.tone));
     }
     if !game.guide.trim().is_empty() {
-        prompt.push_str(&format!("\nFor you alone, never to be told to the players as it is:\n{}\n", game.guide.trim()));
+        stable.push_str(&format!("\nFor you alone, never to be told to the players as it is:\n{}\n", game.guide.trim()));
     }
+    let mut prompt = String::new();
     if game.state.notes.is_empty() {
         prompt.push_str("\nYour notes: none yet. Keep your plan in them with set_notes.\n");
     } else {
@@ -149,7 +158,7 @@ pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: 
             prompt.push_str(&format!("No action from: {}\n", idle.join(", ")));
         }
     }
-    prompt
+    (stable, prompt)
 }
 
 /// The world as JSON, without the fog's bits, which mean nothing to Claude, or the

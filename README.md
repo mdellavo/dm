@@ -626,10 +626,14 @@ Its tools:
 - **Reading:** `usage`, `server_status` (release, uptime, spend against the limit,
   rounds playing, paused games and why, who's online, rate limits hit),
   `recent_errors` (the latest warnings and errors, kept in memory), `get_limits`,
-  `list_games`, `get_game`, `game_log`, `list_players`, `get_player`, `audit_log`
-  and `health`.
+  `list_games`, `get_game`, `game_log`, `list_players`, `get_player`, `audit_log`,
+  `round_stats` (each attempt at a game's rounds: cost, tokens, cache, time,
+  refused calls, and what the checks found), `outliers` (the rounds across every
+  game that stand out) and `health`.
 - **Changing things** (Claude Code asks first): `set_limits` (spending limits, model,
-  effort and game counts, at once and without a restart), `end_game`,
+  a cheaper `quiet_model` for rounds that aren't openings or fights, effort and game
+  counts, at once and without a restart), `play_round`, `set_game_budget`,
+  `fix_world`, `rewind`, `announce`, `set_player_budget`, `end_game`,
   `remove_player`, `unban_player`, `set_account_disabled` and
   `sign_out_everywhere`.
 
@@ -642,31 +646,10 @@ with the same two environment variables.
 More admin powers for `dm-mcp`. Each goes in `admin.rs` first, then gets a tool, and
 the admin page can show it too. Roughly in the order worth building.
 
-**Unsticking and repairing games**
-
-- `play_round`: play a game's waiting round now, or retry one that failed or paused.
-- `set_game_budget`: raise one game's spending limit, so a long campaign doesn't
-  pause.
-- `fix_world`: apply changes to a game's world (move a character out of a wall,
-  heal someone, take out a stuck monster) through the same checked `Change`s the DM
-  uses, logged as an admin's.
-- `rewind`: put a game back to how it was before a round, when the DM goes wrong.
-- Smaller ones: edit the DM's notes, reopen a game ended by mistake, hand a game to
-  another owner, turn off its spectator link.
-
-**Cost and quality**
-
-- Per-round numbers: cost, tokens, cache hits, how long it took, and retries.
-- Outliers across all games: the dearest rounds, and tool calls that failed or were
-  refused. The quickest way to find a prompt problem.
+- Smaller repairs: edit the DM's notes, reopen a game ended by mistake, hand a
+  game to another owner, turn off its spectator link.
 - The library's use: which stories are played, how far games get, and where
   they're left.
-
-**People**
-
-- A player's own daily budget, higher or lower than everyone's.
-- Announcements: a notice to one game or every running one, for example before
-  maintenance.
 
 ## Playing in the terminal
 
@@ -680,6 +663,17 @@ cargo run -p dm-cli -- resume saves/cave-in-the-woods-x7k2.json
   everyone has acted, or on `/go`. `/help` lists the other commands.
 - The game is saved after every action and round. The full game log is appended to
   `<save>.log.jsonl`.
+
+To check the DM after a prompt change, `dm eval` plays three short scripted games
+with the real DM (a goblin raid, a derelict starship, a country-house murder) and
+reports, round by round, what the checks find: creatures with no look, a map with
+no name, someone standing in a wall, effects from nobody, empty notes. It costs
+money (about $0.30 a game), so it needs a cost limit, and fails if any round had
+issues:
+
+```sh
+cargo run -p dm-cli -- eval --cost-limit 1 --rounds 2
+```
 
 ## Development
 

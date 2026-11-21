@@ -8,6 +8,7 @@
 
   interface Limits {
     model: string;
+    quiet_model: string | null;
     effort: string | null;
     cost_limit_usd: number | null;
     game_cost_limit_usd: number | null;
@@ -22,13 +23,14 @@
     overridden: Key[];
   }
 
-  const FIELDS: { key: Key; label: string; kind: "dollars" | "count" | "model" | "effort"; note: string }[] = [
+  const FIELDS: { key: Key; label: string; kind: "dollars" | "count" | "model" | "quiet" | "effort"; note: string }[] = [
     { key: "cost_limit_usd", label: "Server limit", kind: "dollars", note: "All-time spend at which every game pauses" },
     { key: "game_cost_limit_usd", label: "A game", kind: "dollars", note: "What one game may spend" },
     { key: "user_daily_cost_usd", label: "A player a day", kind: "dollars", note: "What one person's games may spend in a day" },
     { key: "max_active_games", label: "Games running", kind: "count", note: "At once, on the whole server" },
     { key: "max_games_per_user", label: "Games a player", kind: "count", note: "One person may have going" },
     { key: "model", label: "Model", kind: "model", note: "The DM plays with" },
+    { key: "quiet_model", label: "Quiet rounds", kind: "quiet", note: "A cheaper model for rounds that aren't openings or fights, like claude-sonnet-5-5; blank for the main one" },
     { key: "effort", label: "Effort", kind: "effort", note: "How hard it thinks" },
   ];
   const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
@@ -58,7 +60,7 @@
     const trimmed = text.trim();
     if (kind === "dollars") return trimmed === "" ? null : Number(trimmed);
     if (kind === "count") return Number(trimmed);
-    if (kind === "effort") return trimmed === "" ? null : trimmed;
+    if (kind === "effort" || kind === "quiet") return trimmed === "" ? null : trimmed;
     return trimmed;
   }
 
@@ -92,7 +94,7 @@
   }
 
   function shown(key: Key, value: unknown) {
-    if (value == null) return key === "effort" ? "default" : "none";
+    if (value == null) return key === "effort" ? "default" : key === "quiet_model" ? "the main model" : "none";
     return typeof value === "number" && key.endsWith("_usd") ? `$${value}` : String(value);
   }
 </script>
@@ -114,8 +116,8 @@
           {:else}
             <input
               bind:value={draft[field.key]}
-              inputmode={field.kind === "model" ? "text" : "decimal"}
-              placeholder={field.kind === "dollars" ? "none" : ""}
+              inputmode={field.kind === "model" || field.kind === "quiet" ? "text" : "decimal"}
+              placeholder={field.kind === "dollars" ? "none" : field.kind === "quiet" ? "the main model" : ""}
             />
           {/if}
           <span class="faint note">

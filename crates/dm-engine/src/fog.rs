@@ -25,7 +25,8 @@ impl GameState {
 
     /// Whether the party is in a fight: a monster still standing is in its sight.
     pub fn in_fight(&self) -> bool {
-        self.entities.iter().any(|entity| entity.kind == Kind::Monster && entity.hp.is_none_or(|hp| hp > 0) && self.in_sight(entity.x, entity.y))
+        !self.initiative.is_empty()
+            || self.entities.iter().any(|entity| entity.kind == Kind::Monster && entity.hp.is_none_or(|hp| hp > 0) && self.in_sight(entity.x, entity.y))
     }
 
     /// Whether the party has seen a square since coming to this map.
@@ -103,6 +104,8 @@ impl GameState {
                 || (matches!(entity.kind, Kind::Feature | Kind::Item) && self.explored_square(entity.x, entity.y))
         });
         view.props.retain(|prop| self.explored_square(prop.x, prop.y));
+        // Only those the party can see are in the turn order it's shown.
+        view.initiative.retain(|id| view.entities.iter().any(|entity| &entity.id == id));
         view
     }
 

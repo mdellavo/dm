@@ -43,6 +43,9 @@ export interface AdminPanel {
 
 /// A player as the admin panel lists them (`store::UserRow`).
 export interface AdminUser {
+  /// Their own daily budget, and everyone's, on the player's own page.
+  daily_cost_usd?: number | null;
+  server_daily_cost_usd?: number | null;
   id: number;
   email: string;
   name: string | null;
@@ -77,7 +80,12 @@ export interface AdminGameDetail {
     playing: boolean;
     paused: string | null;
     plays_at: number | null;
+    /// Its own budget, over the server's per-game one.
+    cost_limit_usd: number | null;
+    server_cost_limit_usd: number | null;
   };
+  /// Every attempt at its rounds, in numbers.
+  stats: RoundStat[];
   counts: { created_at: number; chat_messages: number; log_entries: number; invites: number; join_requests: number };
   cost_usd: number;
   tries: number;
@@ -194,6 +202,8 @@ export interface GameState {
   props?: Prop[];
   /// What the area on the map is called, when the DM named it.
   area?: string;
+  /// In a fight, who acts in what order, quickest first, by id.
+  initiative?: string[];
 }
 
 export interface Prop {
@@ -408,4 +418,22 @@ export interface Prompt {
   credit: string | null;
   featured: boolean;
   new: boolean;
+}
+
+/// One attempt at a round, in numbers, for admins.
+export interface RoundStat {
+  game: string;
+  round: number;
+  played: boolean;
+  model: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  requests: number;
+  ms: number;
+  refused: number;
+  issues: string[];
+  at: number;
 }

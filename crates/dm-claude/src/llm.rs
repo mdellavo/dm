@@ -261,9 +261,8 @@ pub async fn complete(
             if let Some(results) = tool_results {
                 messages.push(json!({"role": "user", "content": results}));
             }
-            // Each continuation resends everything, so from here on the whole
-            // conversation is worth caching. Not on the first request, where the
-            // tail is unique to this message and would never be read back.
+            // Each continuation resends everything, so the whole conversation is
+            // worth caching.
             if request.cache {
                 body["cache_control"] = cache_marker();
             }
@@ -324,6 +323,12 @@ fn build_body(request: &CompletionRequest<'_>) -> Value {
     if request.cache {
         // The prefix a reply can always read, whatever happens to the history after it.
         body["system"] = json!([{"type": "text", "text": request.system, "cache_control": cache_marker()}]);
+        // With tools, a reply nearly always calls one and the conversation goes on,
+        // resending this message: caching it now means paying for it once, not
+        // again as a cache write on the next request.
+        if request.local_tools.is_some() {
+            body["cache_control"] = cache_marker();
+        }
     }
     if let Some(effort) = request.effort {
         body["output_config"] = json!({"effort": effort});
@@ -630,6 +635,18 @@ mod tests {
             let seen = seen.lock().unwrap();
             assert!(seen[0].1.get("cache_control").is_none());
             assert_eq!(seen[1].1["cache_control"]["type"], "ephemeral");
+        }
+
+        #[tokio::test]
+        async fn a_request_with_tools_caches_its_message_from_the_start() {
+            let calls = response(json!([{"type": "tool_use", "id": "t1", "name": "finish", "input": {}}]), "tool_use", "claude-opus-5-5");
+            let (client, seen) = serve(vec![calls]).await;
+
+            let cached = CompletionRequest { cache: true, local_tools: Some(&FinishingTool), ..request() };
+            complete(&client, &cached, &tracker("tools"), &Throttle::new(Duration::from_secs(1))).await.unwrap();
+
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen[0].1["cache_control"]["type"], "ephemeral", "the continuation will read it back");
         }
 
         #[tokio::test]

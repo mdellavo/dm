@@ -8,6 +8,7 @@
   // offers things to do there, sent at once as the player's action.
   // It's loaded on its own, so three.js isn't in the main bundle.
   import { portraits } from "../lib/portraits.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import { onDestroy, onMount, untrack } from "svelte";
   import { colour, conditionMark, markers, tile } from "../lib/look";
   import { happenings, type Happening } from "../lib/map/happenings";
@@ -161,6 +162,23 @@
   });
   onDestroy(() => clearTimeout(titleTimer));
 
+  // Loot: each thing someone gains pops up over them, its picture and name, after
+  // they've moved, one after another.
+  const LOOT_MS = 2600;
+  let loot = $state<{ key: number; id: string; item: string }[]>([]);
+  let looted = 0;
+  function showLoot(found: Happening[]) {
+    const gained = found.flatMap((happening) => (happening.kind === "found" ? [{ key: ++looted, id: happening.entity.id, item: happening.item }] : [])).slice(0, 4);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    gained.forEach((card, index) => {
+      setTimeout(() => {
+        loot = [...loot, card];
+        map?.redraw();
+        setTimeout(() => (loot = loot.filter((other) => other.key !== card.key)), LOOT_MS);
+      }, still ? 0 : 700 + index * 550);
+    });
+  }
+
   // Words floating up from the squares where things happened, for a moment: for
   // something a shot hit, once it lands.
   const FLOAT_MS = 1600;
@@ -173,6 +191,7 @@
     const before = untrack(() => previous);
     previous = now;
     const found = happenings(before, now);
+    showLoot(found);
     const added = found.flatMap((happening) => {
       const text =
         happening.kind === "hurt"
@@ -415,6 +434,12 @@
     {#each bubbles as bubble (bubble.key)}
       <span class="bubble" data-entity={bubble.id} data-over="1" style:--say="{SAY_MS}ms" hidden>{bubble.line}</span>
     {/each}
+    {#each loot as card (card.key)}
+      <span class="loot" data-entity={card.id} data-over="1" style:--loot="{LOOT_MS}ms" hidden>
+        <ItemIcon item={card.item} {tiles} size={34} />
+        <span class="found">{card.item}</span>
+      </span>
+    {/each}
     {#each floats as float (float.key)}
       <span class="float {float.kind}" aria-hidden="true" data-x={float.x} data-y={float.y} data-lift={float.lift} style:--float="{FLOAT_MS}ms" hidden>{float.text}</span>
     {/each}
@@ -536,6 +561,21 @@
     color: #111;
     text-align: center;
     box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+  }
+  .loot {
+    position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3;
+    display: flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.6rem 0.25rem 0.3rem; border-radius: 999px;
+    background: rgb(20 16 8 / 0.85); border: 1px solid #e0b54a; box-shadow: 0 0 18px rgb(240 190 80 / 0.45);
+    color: #ffe39a; font: 600 clamp(10px, 2cqi, 14px) / 1.1 var(--sans); white-space: nowrap;
+    animation: loot var(--loot) cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+  }
+  .loot .found { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+  @keyframes loot {
+    0% { opacity: 0; transform: translate(-50%, -40%) scale(0.4); }
+    14% { opacity: 1; transform: translate(-50%, -110%) scale(1.08); }
+    22% { transform: translate(-50%, -100%) scale(1); }
+    80% { opacity: 1; transform: translate(-50%, -125%); }
+    100% { opacity: 0; transform: translate(-50%, -150%); }
   }
   .float {
     position: absolute;
@@ -702,6 +742,7 @@
   @media (pointer: coarse) { .hint { display: block; } }
   @media (prefers-reduced-motion: reduce) {
     .float { animation: none; transform: translate(-50%, -60%); }
+    .loot { animation: none; transform: translate(-50%, -110%); }
     .bubble { animation: none; }
   }
 </style>

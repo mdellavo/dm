@@ -37,6 +37,25 @@
     await load();
   }
 
+  // Their own daily budget for the DM, over everyone's.
+  let budget = $state("");
+  let budgetSaid = $state<string | null>(null);
+  $effect(() => {
+    budget = detail?.user.daily_cost_usd == null ? "" : String(detail.user.daily_cost_usd);
+  });
+  async function saveBudget(event: SubmitEvent) {
+    event.preventDefault();
+    budgetSaid = null;
+    try {
+      const amount = budget.trim() === "" ? null : Number(budget);
+      const answer = await post<{ daily_cost_usd: number | null }>(`/admin/users/${id}/budget`, { daily_cost_usd: amount });
+      budgetSaid = answer.daily_cost_usd === null ? "Back to everyone's." : `$${answer.daily_cost_usd} a day.`;
+      await load();
+    } catch (e) {
+      budgetSaid = (e as Error).message;
+    }
+  }
+
   async function setDisabled(disabled: boolean) {
     await post(`/admin/users/${id}/disabled`, { disabled });
     await load();
@@ -82,6 +101,12 @@
     {#if signedOut !== null}
       <p class="faint">Signed out of {signedOut} {signedOut === 1 ? "session" : "sessions"}.</p>
     {/if}
+    <form class="budget card" onsubmit={saveBudget}>
+      <label for="daily">What their games may spend a day ($)</label>
+      <input id="daily" bind:value={budget} inputmode="decimal" placeholder={user.server_daily_cost_usd ? `everyone's: ${user.server_daily_cost_usd}` : "no limit"} />
+      <button>Set</button>
+      {#if budgetSaid}<span class="faint">{budgetSaid}</span>{/if}
+    </form>
     {#if user.disabled_at}
       <p class="notice">Turned off {relativeTime(user.disabled_at)} ({when(user.disabled_at)}). They can't sign in, and were signed out everywhere.</p>
     {/if}
@@ -213,4 +238,8 @@
   .ban { display: grid; gap: 0.05rem; min-width: 0; flex: 1 1 18rem; }
   .ban a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 600px) { .facts { grid-template-columns: 1fr; } .facts dt { margin-top: 0.3rem; } }
+  .budget { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; font-size: 0.88rem; }
+  .budget label { color: var(--muted); }
+  .budget input { width: 8rem; }
+  @media (pointer: coarse) { .budget input { font-size: 16px; } }
 </style>

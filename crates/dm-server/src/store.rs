@@ -36,6 +36,8 @@ pub struct GameRow {
     pub tileset: String,
     /// The library prompt it began from, if it did.
     pub prompt_id: Option<String>,
+    /// Its own budget, set by an admin over the server's per-game one.
+    pub cost_limit_usd: Option<f64>,
 }
 
 impl GameRow {
@@ -78,7 +80,7 @@ pub struct PlayedRound {
     pub speech: Vec<Speech>,
 }
 
-const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at, tileset, prompt_id";
+const GAME_COLUMNS: &str = "id, slug, premise, owner_id, status, round, state_json, updated_at, tileset, prompt_id, cost_limit_usd";
 
 fn read_game(row: &Row<'_>) -> rusqlite::Result<(GameRow, String)> {
     let state_json: String = row.get(6)?;
@@ -94,6 +96,7 @@ fn read_game(row: &Row<'_>) -> rusqlite::Result<(GameRow, String)> {
             updated_at: row.get(7)?,
             tileset: row.get(8)?,
             prompt_id: row.get(9)?,
+            cost_limit_usd: row.get(10)?,
         },
         state_json,
     ))
@@ -327,11 +330,14 @@ pub fn restore_actions(db: &Database, game_id: i64, actions: &[Action]) -> Resul
 
 /// Records a played round and the world after it, and ends the game if it's over.
 /// Returns the round's event, written in the same transaction.
+/// Records a round played: the round, the world after it (the game's), and the world
+/// before it (`game.state`), kept so an admin can undo it.
 pub fn finish_round(db: &Database, game: &GameRow, played: &PlayedRound, state: &GameState, over: bool, event: &Value) -> Result<i64> {
     let now = now_ms();
+    let before = serde_json::to_string(&game.state)?;
     db.transaction(|transaction| {
         transaction.execute(
-            "INSERT INTO game_rounds (game_id, round, actions_json, narration, summary, rolls_json, suggestions_json, effects_json, speech_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO game_rounds (game_id, round, actions_json, narration, summary, rolls_json, suggestions_json, effects_json, speech_json, created_at, state_before_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 game.id,
                 played.round,
@@ -342,7 +348,8 @@ pub fn finish_round(db: &Database, game: &GameRow, played: &PlayedRound, state: 
                 serde_json::to_string(&played.suggestions)?,
                 serde_json::to_string(&played.effects)?,
                 serde_json::to_string(&played.speech)?,
-                now
+                now,
+                before
             ],
         )?;
         transaction.execute(
@@ -555,6 +562,160 @@ pub fn game_spend(db: &Database, game_id: i64) -> Result<f64> {
 pub fn owner_spend_since(db: &Database, owner_id: i64, since: i64) -> Result<f64> {
     db.with(|connection| {
         connection.query_row("SELECT COALESCE(SUM(cost_usd), 0) FROM spend WHERE owner_id = ?1 AND created_at > ?2", params![owner_id, since], |row| row.get(0))
+    })
+}
+
+/// A player's own daily budget, if an admin set one.
+pub fn user_daily_budget(db: &Database, user_id: i64) -> Result<Option<f64>> {
+    Ok(db.with(|connection| connection.query_row("SELECT daily_cost_usd FROM users WHERE id = ?1", params![user_id], |row| row.get(0)).optional())?.flatten())
+}
+
+pub fn set_user_daily_budget(db: &Database, user_id: i64, budget: Option<f64>) -> Result<bool> {
+    Ok(db.with(|connection| connection.execute("UPDATE users SET daily_cost_usd = ?2 WHERE id = ?1", params![user_id, budget]))? == 1)
+}
+
+pub fn set_game_budget(db: &Database, game_id: i64, budget: Option<f64>) -> Result<()> {
+    db.with(|connection| connection.execute("UPDATE games SET cost_limit_usd = ?2 WHERE id = ?1", params![game_id, budget]))?;
+    Ok(())
+}
+
+/// Puts a game's world right, as an admin changed it.
+pub fn save_state(db: &Database, game_id: i64, state: &GameState, event: &Value) -> Result<i64> {
+    let json = serde_json::to_string(state)?;
+    db.transaction(|transaction| {
+        transaction.execute("UPDATE games SET state_json = ?2, updated_at = ?3 WHERE id = ?1", params![game_id, json, now_ms()])?;
+        crate::hub::insert_event(transaction, game_id, "world_changed", event)
+    })
+}
+
+/// The world before a round, if it was kept (rounds before this was kept weren't).
+pub fn state_before(db: &Database, game_id: i64, round: u32) -> Result<Option<GameState>> {
+    let json: Option<Option<String>> = db.with(|connection| {
+        connection.query_row("SELECT state_before_json FROM game_rounds WHERE game_id = ?1 AND round = ?2", params![game_id, round], |row| row.get(0)).optional()
+    })?;
+    json.flatten().map(|json| serde_json::from_str(&json).context("a round's earlier world is broken")).transpose()
+}
+
+/// Undoes a game's rounds from `round` on: the world goes back to how it was
+/// before it, those rounds and any waiting actions are dropped, and the game is
+/// on again if it had ended.
+pub fn rewind(db: &Database, game_id: i64, round: u32, state: &GameState, event: &Value) -> Result<i64> {
+    let json = serde_json::to_string(state)?;
+    db.transaction(|transaction| {
+        transaction.execute("DELETE FROM game_rounds WHERE game_id = ?1 AND round >= ?2", params![game_id, round])?;
+        transaction.execute("DELETE FROM game_actions WHERE game_id = ?1", params![game_id])?;
+        transaction.execute("UPDATE games SET state_json = ?2, round = ?3, status = ?4, updated_at = ?5 WHERE id = ?1", params![game_id, json, round, ACTIVE, now_ms()])?;
+        crate::hub::insert_event(transaction, game_id, "rewound", event)
+    })
+}
+
+/// One attempt at a round, in numbers.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RoundStat {
+    pub game: String,
+    pub round: u32,
+    pub played: bool,
+    pub model: String,
+    pub cost_usd: f64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub requests: u32,
+    pub ms: u64,
+    pub refused: u32,
+    pub issues: Vec<String>,
+    pub at: i64,
+}
+
+pub fn record_round_stat(db: &Database, game_id: i64, stat: &RoundStat) -> Result<()> {
+    db.with(|connection| {
+        connection.execute(
+            "INSERT INTO round_stats (game_id, round, played, model, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, requests, ms, refused, issues_json, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                game_id,
+                stat.round,
+                stat.played,
+                stat.model,
+                stat.cost_usd,
+                stat.input_tokens as i64,
+                stat.output_tokens as i64,
+                stat.cache_read_tokens as i64,
+                stat.cache_write_tokens as i64,
+                stat.requests,
+                stat.ms as i64,
+                stat.refused,
+                serde_json::to_string(&stat.issues).unwrap_or_else(|_| "[]".into()),
+                now_ms()
+            ],
+        )
+    })?;
+    Ok(())
+}
+
+const STAT_COLUMNS: &str = "g.slug, s.round, s.played, s.model, s.cost_usd, s.input_tokens, s.output_tokens, s.cache_read_tokens, s.cache_write_tokens, s.requests, s.ms, s.refused, s.issues_json, s.created_at";
+
+fn read_stat(row: &Row<'_>) -> rusqlite::Result<RoundStat> {
+    let issues: String = row.get(12)?;
+    Ok(RoundStat {
+        game: row.get(0)?,
+        round: row.get(1)?,
+        played: row.get(2)?,
+        model: row.get(3)?,
+        cost_usd: row.get(4)?,
+        input_tokens: row.get::<_, i64>(5)? as u64,
+        output_tokens: row.get::<_, i64>(6)? as u64,
+        cache_read_tokens: row.get::<_, i64>(7)? as u64,
+        cache_write_tokens: row.get::<_, i64>(8)? as u64,
+        requests: row.get(9)?,
+        ms: row.get::<_, i64>(10)? as u64,
+        refused: row.get(11)?,
+        issues: serde_json::from_str(&issues).unwrap_or_default(),
+        at: row.get(13)?,
+    })
+}
+
+/// A game's rounds in numbers, every attempt, in order.
+pub fn round_stats(db: &Database, game_id: i64) -> Result<Vec<RoundStat>> {
+    db.with(|connection| {
+        connection
+            .prepare(&format!("SELECT {STAT_COLUMNS} FROM round_stats s JOIN games g ON g.id = s.game_id WHERE s.game_id = ?1 ORDER BY s.id"))?
+            .query_map(params![game_id], read_stat)?
+            .collect()
+    })
+}
+
+/// Rounds since `since` that stand out: the dearest, the slowest, those that
+/// failed, and those with refused tool calls or issues found, each list at most
+/// `limit` long; and the totals they're out of.
+pub fn outliers(db: &Database, since: i64, limit: u32) -> Result<Value> {
+    db.with(|connection| {
+        let list = |order_and_filter: &str| -> rusqlite::Result<Vec<RoundStat>> {
+            connection
+                .prepare(&format!("SELECT {STAT_COLUMNS} FROM round_stats s JOIN games g ON g.id = s.game_id WHERE s.created_at > ?1 {order_and_filter} LIMIT ?2"))?
+                .query_map(params![since, limit], read_stat)?
+                .collect()
+        };
+        let dearest = list("ORDER BY s.cost_usd DESC")?;
+        let slowest = list("ORDER BY s.ms DESC")?;
+        let failed = list("AND s.played = 0 ORDER BY s.created_at DESC")?;
+        let refused = list("AND s.refused > 0 ORDER BY s.refused DESC, s.created_at DESC")?;
+        let issues = list("AND s.issues_json != '[]' ORDER BY s.created_at DESC")?;
+        let totals = connection.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(cost_usd), 0), COALESCE(AVG(cost_usd), 0), COALESCE(AVG(ms), 0), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(cache_read_tokens), 0), COALESCE(SUM(cache_write_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(1 - played), 0) FROM round_stats WHERE created_at > ?1",
+            params![since],
+            |row| {
+                let (input, read, write): (i64, i64, i64) = (row.get(4)?, row.get(5)?, row.get(6)?);
+                let all = (input + read + write).max(1) as f64;
+                Ok(json!({
+                    "attempts": row.get::<_, i64>(0)?, "cost_usd": row.get::<_, f64>(1)?, "average_cost_usd": row.get::<_, f64>(2)?,
+                    "average_ms": row.get::<_, f64>(3)?, "output_tokens": row.get::<_, i64>(7)?, "failed": row.get::<_, i64>(8)?,
+                    "cache_read_share": read as f64 / all, "cache_write_share": write as f64 / all,
+                }))
+            },
+        )?;
+        Ok(json!({"totals": totals, "dearest": dearest, "slowest": slowest, "failed": failed, "refused": refused, "issues": issues}))
     })
 }
 

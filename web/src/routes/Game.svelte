@@ -18,6 +18,7 @@
   import Soundscape from "../components/Soundscape.svelte";
   import Celebration from "../components/Celebration.svelte";
   import CritFlash from "../components/CritFlash.svelte";
+  import TurnOrder from "../components/TurnOrder.svelte";
   import SoundButton from "../components/SoundButton.svelte";
   import { readRound } from "../lib/voice/read";
   import { speaker } from "../lib/voice/speaker.svelte";
@@ -295,10 +296,27 @@
   <Soundscape {live} {game} me={live.game?.me.entity_id ?? null} />
   <Celebration {game} />
   <CritFlash />
+  {#if live.announcement}
+    <div class="announcement" role="status">
+      <span aria-hidden="true">📣</span>
+      <p>{live.announcement.text}</p>
+      <button type="button" class="quiet" aria-label="Put the notice away" onclick={() => (live.announcement = null)}>✕</button>
+    </div>
+  {/if}
   <div class="page game" class:docked={narrow}>
     <div class="layout view-{panel}">
       <section class="world card" class:fullscreen bind:this={mapCard}>
         {#if quest && game.rounds.length}<p class="map-quest">🎯 {quest}</p>{/if}
+        {#if game.state.initiative?.length}
+          <TurnOrder
+            state={game.state}
+            members={game.members}
+            pending={live.thinking !== null ? live.playing : game.pending}
+            me={live.game?.me.entity_id ?? null}
+            playsAt={game.plays_at ?? null}
+            playing={live.thinking !== null}
+          />
+        {/if}
         {#if game.rounds.length === 0}
           <!-- Until the opening is played, the world is only the server's blank
                starting field, so the map waits for the DM's. -->
@@ -589,4 +607,12 @@
     .chat-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; --chat-height: 100%; }
     .play :global(.box) { position: static; box-shadow: none; }
   }
+  .announcement {
+    position: fixed; z-index: 55; top: calc(env(safe-area-inset-top, 0px) + 0.75rem); left: 50%; transform: translateX(-50%);
+    width: min(36rem, calc(100vw - 2rem)); display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.7rem 0.8rem 0.7rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--line)); border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface)); box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  }
+  .announcement p { margin: 0; flex: 1; min-width: 0; font-size: 0.92rem; }
+  .announcement button { min-height: 0; padding: 0 0.3rem; }
 </style>

@@ -272,8 +272,9 @@ impl RoundTools {
             UPDATE_STATE => {
                 let changes: Vec<Change> = serde_json::from_value(input["changes"].clone()).map_err(|error| format!("the changes couldn't be read: {error}"))?;
                 let mut state = self.state.lock().expect("state mutex poisoned");
+                let before = state.clone();
                 state.apply(&changes)?;
-                Ok(format!("Done. The state is now:\n{}", serde_json::to_string(&*state).unwrap_or_default()))
+                Ok(what_changed(&before, &state))
             }
             END_ROUND => {
                 let ending: Ending = serde_json::from_value(input.clone()).map_err(|error| format!("the ending couldn't be read: {error}"))?;
@@ -343,7 +344,8 @@ impl RoundTools {
                     one is wrong. Squares run from (0, 0) at the top left. Map characters: {}. Ops: \
                     set_map {{rows, name?}} replaces the map for a new area, up to {} wide and {} tall, every row the same length, \
                     and clears its props; name it (a short title, like \"The Drowned Crypt\"), which the party sees as they arrive; \
-                    set_tile {{x, y, tile}}; add {{id, kind: monster|npc|item|feature, name, x, y, hp?, max_hp?, look?, description?}}, where a \
+                    set_tile {{x, y, tile}}; set_initiative {{order: [ids]}} as a fight starts, everyone in it, quickest first \
+                    (roll for it), and set_initiative {{order: []}} when it's over; add {{id, kind: monster|npc|item|feature, name, x, y, hp?, max_hp?, look?, description?}}, where a \
                     feature is a place worth naming, like an altar, a den, or a glowing crystal; \
                     set_look {{id, look}}, for anything including players, like one who says they're a wizard; \
                     move {{id, x, y}}; set_hp {{id, hp}}, where 0 means fallen; remove {{id}}, not for players; \
@@ -464,6 +466,38 @@ fn truncate(text: &str, chars: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
+
+/// What `update_state` says back: that it's done, and what changed, in short. Not
+/// the whole world, which Claude was given already and which would be paid for
+/// again in every request after.
+pub fn what_changed(before: &GameState, after: &GameState) -> String {
+    let mut lines = vec!["Done.".to_string()];
+    if before.rows != after.rows {
+        lines.push(if before.width != after.width || before.height != after.height {
+            format!("The map is now {}x{}{}.", after.width, after.height, if after.area.is_empty() { String::new() } else { format!(", {}", after.area) })
+        } else {
+            "The map has changed.".to_string()
+        });
+    }
+    let was: std::collections::HashMap<&str, &crate::state::Entity> = before.entities.iter().map(|entity| (entity.id.as_str(), entity)).collect();
+    let mut changed = Vec::new();
+    for entity in &after.entities {
+        if was.get(entity.id.as_str()).is_none_or(|old| serde_json::to_value(old).ok() != serde_json::to_value(entity).ok()) {
+            changed.push(serde_json::to_string(entity).unwrap_or_default());
+        }
+    }
+    if !changed.is_empty() {
+        lines.push(format!("Now:\n{}", changed.join("\n")));
+    }
+    let gone: Vec<&str> = before.entities.iter().filter(|entity| !after.entities.iter().any(|now| now.id == entity.id)).map(|entity| entity.id.as_str()).collect();
+    if !gone.is_empty() {
+        lines.push(format!("Gone: {}.", gone.join(", ")));
+    }
+    if before.props.len() != after.props.len() {
+        lines.push(format!("Props on the map: {}.", after.props.len()));
+    }
+    lines.join("\n")
+}
 #[cfg(test)]
 mod tests {
     use super::*;

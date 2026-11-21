@@ -24,7 +24,9 @@ type Seen = Arc<Mutex<Vec<Value>>>;
 async fn fake_claude() -> (Anthropic, Seen) {
     async fn messages(State(seen): State<Seen>, Json(body): Json<Value>) -> axum::response::Response {
         use axum::response::IntoResponse;
-        let user = body["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+        // The prompt comes as text, or as blocks: the part cached across rounds, then the rest.
+        let content = &body["messages"][0]["content"];
+        let user = content.as_str().map(str::to_string).unwrap_or_else(|| content.as_array().into_iter().flatten().filter_map(|block| block["text"].as_str()).collect());
         let streamed = body["stream"] == true;
         seen.lock().unwrap().push(body);
         let changes = if user.contains("This is the opening") {
@@ -86,6 +88,12 @@ async fn serve() -> Server {
 }
 
 /// A server with settings changed by `adjust`.
+/// The round prompt in a request to Claude: its cached part and the rest, together.
+fn prompt_of(request: &Value) -> String {
+    let content = &request["messages"][0]["content"];
+    content.as_str().map(str::to_string).unwrap_or_else(|| content.as_array().into_iter().flatten().filter_map(|block| block["text"].as_str()).collect())
+}
+
 async fn serve_with(adjust: impl FnOnce(&mut Config)) -> Server {
     let (anthropic, claude) = fake_claude().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -285,7 +293,7 @@ async fn a_party_gathers_and_plays() {
     let roll = &opening["payload"]["round"]["rolls"][0];
     assert_eq!((roll["reason"].as_str(), roll["sides"].as_u64(), roll["faces"].as_array().map(Vec::len)), (Some("Luck"), Some(20), Some(1)));
     assert_eq!(roll["total"], roll["faces"][0]);
-    assert!(server.claude.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().contains("- Bob, whose character is \"bob\""));
+    assert!(prompt_of(&server.claude.lock().unwrap()[0]).contains("- Bob, whose character is \"bob\""));
 
     // Both players are here, so the round plays as soon as both have acted.
     assert_eq!(alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I light a torch"})).await.0, StatusCode::ACCEPTED);
@@ -295,7 +303,7 @@ async fn a_party_gathers_and_plays() {
     let (round, _) = alice.wait_for(&slug, "round_played", seq).await;
     assert_eq!(round["payload"]["round"]["round"], 1);
     assert_eq!(round["payload"]["round"]["actions"].as_array().unwrap().len(), 2);
-    let prompt = server.claude.lock().unwrap().last().unwrap()["messages"][0]["content"].as_str().unwrap().to_string();
+    let prompt = prompt_of(server.claude.lock().unwrap().last().unwrap());
     assert!(prompt.contains("[Alice] I light a torch\n[Bob] I follow\n"), "{prompt}");
 
     // The game, as either player sees it now.
@@ -1370,4 +1378,102 @@ async fn admins_change_settings_live_see_status_and_errors_sign_players_out_and_
     assert_eq!(entries[3]["detail"]["after"]["max_active_games"], 1);
     let (_, older) = alice.get(&format!("/api/admin/audit?limit=2&before={}", entries[1]["id"])).await;
     assert_eq!(older["entries"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn admins_unstick_games_read_round_numbers_and_announce() {
+    let admins = std::env::temp_dir().join(format!("dm-admins-powers-{}", std::process::id()));
+    std::fs::write(&admins, "alice@example.com\n").unwrap();
+    let file = admins.clone();
+    let server = serve_with(move |config| config.admins_file = Some(file)).await;
+    let (alice, slug, seq) = started_game(&server).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    for path in ["/api/admin/outliers", &format!("/api/admin/games/{slug}/stats")] {
+        assert_eq!(bob.get(path).await.0, StatusCode::NOT_FOUND, "{path}");
+    }
+    assert_eq!(bob.post(&format!("/api/admin/games/{slug}/play"), json!({})).await.0, StatusCode::NOT_FOUND);
+
+    // The opening in numbers, with what the checks found. The fake's opening moves a
+    // Bob this game hasn't got, so its changes are refused and it tries again.
+    let (status, stats) = alice.get(&format!("/api/admin/games/{slug}/stats")).await;
+    assert_eq!(status, StatusCode::OK, "{stats}");
+    let opening = &stats["stats"][0];
+    assert_eq!((opening["round"].as_u64(), opening["played"].as_bool()), (Some(0), Some(true)), "{stats}");
+    let requests = opening["requests"].as_u64().unwrap();
+    assert!(requests > 1 && opening["refused"].as_u64() == Some(requests), "{stats}");
+    assert_eq!(opening["output_tokens"].as_u64(), Some(100 * requests), "{stats}");
+    assert!(opening["cost_usd"].as_f64().unwrap() > 0.0, "{stats}");
+    assert!(opening["issues"].to_string().contains("the DM's notes are empty"), "{stats}");
+    let (_, outliers) = alice.get("/api/admin/outliers?days=1").await;
+    assert_eq!(outliers["totals"]["attempts"], 1, "{outliers}");
+    assert_eq!(outliers["issues"][0]["game"], slug.as_str());
+    assert_eq!(outliers["refused"][0]["game"], slug.as_str());
+
+    // Nothing to play until someone acts; a game's own budget pauses it, and
+    // lifting it lets an admin play the round at once.
+    let (_, nothing) = alice.post(&format!("/api/admin/games/{slug}/play"), json!({})).await;
+    assert_eq!(nothing["started"], false, "{nothing}");
+    let (status, set) = alice.post(&format!("/api/admin/games/{slug}/budget"), json!({"cost_limit_usd": 0.001})).await;
+    assert_eq!((status, set["cost_limit_usd"].as_f64()), (StatusCode::OK, Some(0.001)), "{set}");
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I walk on"})).await;
+    let (_, seq) = alice.wait_for(&slug, "paused", seq).await;
+    alice.post(&format!("/api/admin/games/{slug}/budget"), json!({"cost_limit_usd": null})).await;
+    let (_, played) = alice.post(&format!("/api/admin/games/{slug}/play"), json!({})).await;
+    assert_eq!(played["started"], true, "{played}");
+    let (_, seq) = alice.wait_for(&slug, "round_played", seq).await;
+
+    // The world can be put right between rounds, through checked changes.
+    let (status, fixed) = alice.post(&format!("/api/admin/games/{slug}/world"), json!({"changes": [{"op": "set_hp", "id": "alice", "hp": 1}]})).await;
+    assert_eq!(status, StatusCode::OK, "{fixed}");
+    let (changed, seq) = alice.wait_for(&slug, "world_changed", seq).await;
+    assert!(changed["payload"]["state"]["entities"].to_string().contains("\"hp\":1"), "{changed}");
+    assert_eq!(alice.post(&format!("/api/admin/games/{slug}/world"), json!({"changes": [{"op": "move", "id": "nobody", "x": 1, "y": 1}]})).await.0, StatusCode::BAD_REQUEST);
+
+    // A round undone: the game goes back to before it.
+    assert_eq!(alice.post(&format!("/api/admin/games/{slug}/rewind"), json!({"round": 9})).await.0, StatusCode::BAD_REQUEST);
+    let (status, rewound) = alice.post(&format!("/api/admin/games/{slug}/rewind"), json!({"round": 1})).await;
+    assert_eq!(status, StatusCode::OK, "{rewound}");
+    let (_, seq) = alice.wait_for(&slug, "rewound", seq).await;
+    let (_, game) = alice.get(&format!("/api/games/{slug}")).await;
+    assert_eq!(game["rounds"].as_array().unwrap().len(), 1, "only the opening is left");
+
+    // An announcement reaches the game at once.
+    assert_eq!(alice.post("/api/admin/announce", json!({"text": "  "})).await.0, StatusCode::BAD_REQUEST);
+    let (_, told) = alice.post("/api/admin/announce", json!({"text": "Back in five minutes", "slug": slug})).await;
+    assert_eq!(told["games"], 1);
+    let (announced, _) = alice.wait_for(&slug, "announcement", seq).await;
+    assert_eq!(announced["payload"]["text"], "Back in five minutes");
+
+    // A player's own daily budget.
+    let (status, _) = alice.post("/api/admin/users/2/budget", json!({"daily_cost_usd": 3.5})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(alice.get("/api/admin/users/2").await.1["user"]["daily_cost_usd"], 3.5);
+    assert_eq!(alice.post("/api/admin/users/999/budget", json!({"daily_cost_usd": 1})).await.0, StatusCode::NOT_FOUND);
+
+    let (_, audit) = alice.get("/api/admin/audit").await;
+    let actions: Vec<&str> = audit["entries"].as_array().unwrap().iter().map(|entry| entry["action"].as_str().unwrap()).collect();
+    assert_eq!(actions, ["set_player_budget", "announce", "rewind", "fix_world", "play_round", "set_game_budget", "set_game_budget"], "{audit}");
+    std::fs::remove_file(admins).ok();
+}
+
+#[tokio::test]
+async fn a_quiet_round_goes_to_the_quiet_model_and_the_opening_doesnt() {
+    let admins = std::env::temp_dir().join(format!("dm-admins-quiet-{}", std::process::id()));
+    std::fs::write(&admins, "alice@example.com\n").unwrap();
+    let file = admins.clone();
+    let server = serve_with(move |config| config.admins_file = Some(file)).await;
+    let alice = sign_in(&server, "alice@example.com", Some("Alice"), false).await;
+    let (status, set) = alice.post("/api/admin/settings", json!({"set": {"quiet_model": "claude-sonnet-5-5"}})).await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    assert_eq!(alice.post("/api/admin/settings", json!({"set": {"quiet_model": "gpt"}})).await.0, StatusCode::BAD_REQUEST);
+    let (_, game) = alice.post("/api/games", json!({"premise": "a quiet road"})).await;
+    let slug = game["slug"].as_str().unwrap().to_string();
+    alice.post(&format!("/api/games/{slug}/start"), json!({})).await;
+    let (_, seq) = alice.wait_for(&slug, "round_played", 0).await;
+    assert_eq!(server.claude.lock().unwrap()[0]["model"], "claude-opus-5-5", "the opening is played with the main model");
+    let before = server.claude.lock().unwrap().len();
+    alice.post(&format!("/api/games/{slug}/actions"), json!({"text": "I walk on"})).await;
+    alice.wait_for(&slug, "round_played", seq).await;
+    assert_eq!(server.claude.lock().unwrap()[before]["model"], "claude-sonnet-5-5");
+    std::fs::remove_file(admins).ok();
 }

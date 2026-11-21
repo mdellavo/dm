@@ -23,6 +23,8 @@ const MAX_ITEMS: usize = 20;
 const MAX_QUEST_CHARS: usize = 200;
 /// The longest name an area can have: a title, like "The Drowned Crypt".
 pub const MAX_AREA_CHARS: usize = 60;
+/// The most in a fight's turn order.
+pub const MAX_INITIATIVE: usize = 24;
 /// The most the DM's private notes hold.
 pub const MAX_NOTES_CHARS: usize = 2_000;
 const MAX_STATS: usize = 8;
@@ -146,6 +148,10 @@ pub struct GameState {
     /// title when they arrive. Empty when the DM gave none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub area: String,
+    /// In a fight, who acts in what order, quickest first, by id: set by the DM as
+    /// it starts and cleared when it's over. Empty out of a fight.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub initiative: Vec<String>,
     /// The DM's private notebook: the plan, the secrets, the clues placed and what's
     /// being set up. Claude gets it every round; players never do (`party_view`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -195,6 +201,8 @@ pub enum Change {
     },
     Take { id: String, item: String },
     SetQuest { quest: String },
+    /// A fight's turn order, quickest first; empty when it's over.
+    SetInitiative { order: Vec<String> },
     /// Replaces the DM's private notes (`GameState::notes`).
     SetNotes { notes: String },
     /// The weather outdoors: one of `WEATHERS`.
@@ -296,6 +304,7 @@ impl GameState {
             weather: None,
             props: Vec::new(),
             area: String::new(),
+            initiative: Vec::new(),
             notes: String::new(),
         };
         state.forget_map();
@@ -357,6 +366,9 @@ impl GameState {
         }
         next.check_positions()?;
         next.prune_item_descriptions();
+        // Whoever is gone from the map is gone from the turn order.
+        let here: std::collections::HashSet<String> = next.entities.iter().map(|entity| entity.id.clone()).collect();
+        next.initiative.retain(|id| here.contains(id));
         next.prune_equipped();
         next.look();
         *self = next;
@@ -523,6 +535,20 @@ impl GameState {
                     return Err(format!("{id} isn't carrying {item}"));
                 };
                 entity.items.remove(position);
+            }
+            Change::SetInitiative { order } => {
+                if order.len() > MAX_INITIATIVE {
+                    return Err(format!("the turn order is at most {MAX_INITIATIVE} long"));
+                }
+                for (index, id) in order.iter().enumerate() {
+                    if self.entity(id).is_none() {
+                        return Err(format!("there's nothing called {id} for the turn order"));
+                    }
+                    if order[..index].contains(id) {
+                        return Err(format!("{id} is in the turn order twice"));
+                    }
+                }
+                self.initiative = order.clone();
             }
             Change::SetQuest { quest } => {
                 if quest.chars().count() > MAX_QUEST_CHARS {
@@ -729,6 +755,20 @@ mod tests {
         assert_eq!(view.props, [Prop { look: "crate".into(), x: 1, y: 1 }], "the far corner is out of sight");
         state.apply(&changes(r#"[{"op": "reveal"}]"#)).unwrap();
         assert!(state.explored_square(MAX_WIDTH - 1, MAX_HEIGHT - 1), "the widest map's last column");
+    }
+
+    #[test]
+    fn a_fight_has_a_turn_order_that_forgets_the_gone() {
+        let mut state = state();
+        state.apply(&changes(r#"[{"op": "add", "id": "wolf", "kind": "monster", "name": "Wolf", "x": 3, "y": 3, "hp": 5}, {"op": "set_initiative", "order": ["wolf", "alice"]}]"#)).unwrap();
+        assert_eq!(state.initiative, ["wolf", "alice"]);
+        assert!(state.in_fight());
+        assert!(state.apply(&changes(r#"[{"op": "set_initiative", "order": ["alice", "alice"]}]"#)).is_err(), "twice");
+        assert!(state.apply(&changes(r#"[{"op": "set_initiative", "order": ["ghost"]}]"#)).is_err(), "nobody");
+        state.apply(&changes(r#"[{"op": "remove", "id": "wolf"}]"#)).unwrap();
+        assert_eq!(state.initiative, ["alice"], "the wolf is gone from it");
+        state.apply(&changes(r#"[{"op": "set_initiative", "order": []}]"#)).unwrap();
+        assert!(state.initiative.is_empty());
     }
 
     #[test]

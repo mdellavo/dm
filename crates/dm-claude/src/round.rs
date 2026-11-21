@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::sync::Mutex;
 
 use anyhow::Result;
-use dm_engine::game::{Action, Game, Player, Round, first_sentence, round_prompt};
+use dm_engine::game::{Action, Game, Player, Round, first_sentence, round_prompt_parts};
 use dm_engine::state::GameState;
 use dm_engine::tools::{END_ROUND, Ending, ROLL_DICE, Roll, RoundTools, narration_so_far};
 use serde_json::{Value, json};
@@ -133,7 +133,11 @@ impl Dm<'_> {
     }
 
     async fn play_round(&self, game: &Game, players: &[Player], rounds: &[Round], actions: &[Action], on_progress: Option<OnProgress<'_>>) -> Played {
-        let prompt = round_prompt(game, players, rounds, actions);
+        // The game, its premise and guide come first, the same every round, so
+        // they're read from the cache by the next round as well as this one's
+        // continuations.
+        let (stable, rest) = round_prompt_parts(game, players, rounds, actions);
+        let prompt = format!("{stable}{rest}");
         let tools = RoundTools::new(game.state.clone());
         let exchanges = Mutex::new(Vec::new());
         let narration = Mutex::new(String::new());
@@ -150,14 +154,14 @@ impl Dm<'_> {
             model: self.model,
             effort: self.effort,
             system: dm_engine::PROMPT,
-            user: &prompt,
+            stable_context: &stable,
+            user: &rest,
             cache: true,
             max_tokens: MAX_TOKENS,
             local_tools: Some(&Tools { tools: &tools, live }),
             label: LABEL,
             exchanges: Some(&exchanges),
             on_tool_input: live.is_some().then_some(&on_tool_input as llm::OnToolInput<'_>),
-            ..Default::default()
         };
         let answered = llm::complete(self.anthropic, &request, self.usage, self.rate_limit).await;
         let ending = tools.ending.lock().expect("ending mutex poisoned").take();

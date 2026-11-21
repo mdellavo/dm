@@ -311,6 +311,7 @@ export class Map3D {
       const feet = new THREE.Vector3(shown.to.x + 0.5, floor + 0.1, shown.to.y + 0.5);
       if (happening.kind === "gold") this.#particles.burst("coins", feet.clone().setY(floor + Math.max(0.3, shown.height * 0.6)), now, { delay: TWEEN_MS, floor });
       if (happening.kind === "levelled") this.#particles.burst("stars", feet, now, { delay: TWEEN_MS, floor });
+      if (happening.kind === "found") this.#particles.burst("coins", feet.clone().setY(floor + Math.max(0.3, shown.height * 0.7)), now, { delay: TWEEN_MS, floor, colour: [2.4, 2.1, 1.2] });
       if (happening.kind === "fell") this.#particles.burst("dust", feet, now, { delay: TWEEN_MS + 250, floor });
     }
     this.#dirty = true;

@@ -10,6 +10,8 @@
   import type { AdminGameDetail } from "../lib/types";
   import ConfirmButton from "../components/ConfirmButton.svelte";
   import AdminRoundLog from "../components/AdminRoundLog.svelte";
+  import AdminGameControls from "../components/AdminGameControls.svelte";
+  import AdminRoundStats from "../components/AdminRoundStats.svelte";
 
   let { slug }: { slug: string } = $props();
   let detail = $state<AdminGameDetail | null>(null);
@@ -83,6 +85,8 @@
         {/if}
       </div>
     </header>
+
+    <AdminGameControls {detail} onchange={load} />
 
     <section class="tiles">
       <div class="tile card"><span class="value">{money(detail.cost_usd)}</span><span class="faint">spent, {detail.tries} tries</span></div>
@@ -215,6 +219,12 @@
           </table>
         </div>
       {/if}
+    </section>
+
+    <section class="card stack">
+      <h2>Rounds in numbers</h2>
+      <p class="faint small">Every attempt: its model, cost, tokens and how much came from the cache, requests, time, refused tool calls, and what the checks found.</p>
+      <AdminRoundStats stats={[...detail.stats].reverse()} />
     </section>
 
     {#if unplayed.length}

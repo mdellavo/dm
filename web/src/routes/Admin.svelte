@@ -12,6 +12,8 @@
   import AdminServer from "../components/AdminServer.svelte";
   import AdminLimits from "../components/AdminLimits.svelte";
   import AdminAudit from "../components/AdminAudit.svelte";
+  import AdminOutliers from "../components/AdminOutliers.svelte";
+  import AdminAnnounce from "../components/AdminAnnounce.svelte";
 
   let panel = $state<AdminPanel | null>(null);
   let error = $state<string | null>(null);
@@ -76,6 +78,7 @@
     </section>
 
     <AdminServer />
+    <AdminOutliers />
 
     <section class="card stack">
       <div class="chart-head">
@@ -164,6 +167,7 @@
     </section>
 
     <AdminLimits />
+    <AdminAnnounce />
     <p class="faint small">Costs are estimates, counted for every attempt at a round.</p>
 
     <AdminAudit />

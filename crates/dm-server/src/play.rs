@@ -140,12 +140,12 @@ impl Tables {
         if limits.cost_limit_usd.is_some_and(|limit| self.usage.cost_usd() >= limit) {
             return Ok(Some("The DM has hit the server's spending limit, so the game is paused until it's raised.".to_string()));
         }
-        if let Some(limit) = limits.game_cost_limit_usd
+        if let Some(limit) = game.cost_limit_usd.or(limits.game_cost_limit_usd)
             && store::game_spend(&self.db, game.id)? >= limit
         {
             return Ok(Some(format!("This game has used its ${limit:.2} budget for the DM, so it's paused.")));
         }
-        if let Some(limit) = limits.user_daily_cost_usd
+        if let Some(limit) = store::user_daily_budget(&self.db, game.owner_id)?.or(limits.user_daily_cost_usd)
             && store::owner_spend_since(&self.db, game.owner_id, crate::db::now_ms() - DAY_MS)? >= limit
         {
             return Ok(Some(format!(
@@ -232,13 +232,75 @@ impl Tables {
     /// Plays the game's next round, if one is waiting. `only_round` is for a timer
     /// set during that round, which shouldn't play a later one.
     async fn play(self: &Arc<Self>, game_id: i64, only_round: Option<u32>) {
-        let lock = Arc::clone(self.locks.lock().expect("locks mutex poisoned").entry(game_id).or_default());
+        let lock = self.lock_for(game_id);
         let _held = lock.lock().await;
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         if let Err(err) = self.play_locked(game_id, only_round).await {
             warn!(err = format!("{err:#}"), game = game_id, "failed to play a round");
         }
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    /// The game's lock: held while a round is played, or an admin changes its world,
+    /// so the two never cross.
+    fn lock_for(&self, game_id: i64) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(self.locks.lock().expect("locks mutex poisoned").entry(game_id).or_default())
+    }
+
+    /// For an admin: plays the game's waiting round now (or its opening), or says
+    /// why it can't.
+    pub fn play_now(self: &Arc<Self>, game: &GameRow) -> Result<Option<String>> {
+        if game.status != store::ACTIVE {
+            return Ok(Some("The game isn't being played.".to_string()));
+        }
+        if let Some(reason) = self.pause_reason(game)? {
+            return Ok(Some(reason));
+        }
+        if game.round > 0 && store::pending_actions(&self.db, game.id)?.is_empty() {
+            return Ok(Some("Nothing's waiting: nobody has acted this round yet.".to_string()));
+        }
+        if self.is_playing(game.id) {
+            return Ok(Some("A round is being played right now.".to_string()));
+        }
+        self.play_soon(game.id);
+        Ok(None)
+    }
+
+    /// For an admin: changes a game's world through the same checked changes the
+    /// DM makes, between rounds. The party's pages are sent the new world. Err for
+    /// a change that's refused, saying why.
+    pub async fn fix_world(&self, game_id: i64, changes: &[dm_engine::state::Change], admin: i64) -> Result<Result<dm_engine::state::GameState, String>> {
+        let lock = self.lock_for(game_id);
+        let _held = lock.lock().await;
+        let Some(game) = store::by_id(&self.db, game_id)? else { return Ok(Err("There's no such game.".to_string())) };
+        let mut state = game.state.clone();
+        if let Err(err) = state.apply(changes) {
+            return Ok(Err(err));
+        }
+        self.log(&game, "admin_fix", json!({"admin": admin, "changes": serde_json::to_value(changes.iter().map(|change| format!("{change:?}")).collect::<Vec<_>>())?}));
+        store::save_state(&self.db, game.id, &state, &json!({"state": state.party_view()}))?;
+        self.hub.notify(game.id);
+        Ok(Ok(state))
+    }
+
+    /// For an admin: undoes the game's rounds from `round` on, back to the world
+    /// before it. Err if it can't be, saying why.
+    pub async fn rewind(&self, game_id: i64, round: u32, admin: i64) -> Result<Result<(), String>> {
+        let lock = self.lock_for(game_id);
+        let _held = lock.lock().await;
+        let Some(game) = store::by_id(&self.db, game_id)? else { return Ok(Err("There's no such game.".to_string())) };
+        if round >= game.round {
+            return Ok(Err(format!("The game has played {} rounds, numbered 0 to {}.", game.round, game.round.saturating_sub(1))));
+        }
+        let Some(state) = store::state_before(&self.db, game.id, round)? else {
+            return Ok(Err(format!("The world before round {round} wasn't kept: it was played before the server kept it.")));
+        };
+        self.timers.lock().expect("timers mutex poisoned").remove(&game.id);
+        self.set_paused(game.id, None);
+        store::rewind(&self.db, game.id, round, &state, &json!({"round": round}))?;
+        store::log(&self.db, game.id, round, "rewound", None, &json!({"admin": admin, "from": game.round, "to": round}))?;
+        self.hub.notify(game.id);
+        Ok(Ok(()))
     }
 
     /// Whether a round of the game is being played right now, for a page that opens
@@ -360,7 +422,12 @@ impl Tables {
         let players: Vec<_> = members.iter().map(Member::player).collect();
         let rounds = store::engine_rounds(&store::rounds(&self.db, game.id)?);
         let limits = self.settings.get();
-        let dm = Dm { anthropic, usage: &self.usage, rate_limit: &self.rate_limit, model: &limits.model, effort: limits.effort.as_deref() };
+        // A quiet round (not the opening, not a fight) can go to a cheaper model,
+        // if an admin chose one.
+        let quiet = game.round > 0 && !game.state.in_fight();
+        let model = limits.quiet_model.as_deref().filter(|_| quiet).unwrap_or(&limits.model).to_string();
+        let dm = Dm { anthropic, usage: &self.usage, rate_limit: &self.rate_limit, model: &model, effort: limits.effort.as_deref() };
+        let started = Instant::now();
         // The round is shown as it's written: each roll as it's made, and the
         // narration a few times a second.
         let last_told = Mutex::new((None::<Instant>, 0usize));
@@ -376,7 +443,7 @@ impl Tables {
         let guide = game.prompt_id.as_deref().and_then(|id| self.prompts.iter().find(|prompt| prompt.id == id)).map(crate::prompts::guide).unwrap_or_default();
         let played = dm.play_live(&game.engine(tone, guide), &players, &rounds, &actions, &on_progress).await;
         self.hub.clear_draft(game.id);
-        for (kind, data) in played.log_entries(&limits.model, limits.effort.as_deref()) {
+        for (kind, data) in played.log_entries(&model, limits.effort.as_deref()) {
             self.log(&game, kind, data);
         }
         if let Err(err) = store::save_usage(&self.db, &self.usage.snapshot()) {
@@ -388,9 +455,11 @@ impl Tables {
             warn!(err = format!("{err:#}"), game = game.id, "failed to record spend");
         }
 
+        let mut stat = round_stat(&played, &game, &model, started.elapsed());
         let Outcome { ending, state, rolls } = match played.outcome {
             Ok(outcome) => outcome,
             Err(err) => {
+                self.record_stat(game.id, &stat);
                 warn!(err = format!("{err:#}"), game = game.id, "the round failed");
                 self.log(&game, "round_failed", json!({"error": format!("{err:#}"), "actions": actions}));
                 store::restore_actions(&self.db, game.id, &actions)?;
@@ -399,6 +468,12 @@ impl Tables {
             }
         };
 
+        stat.played = true;
+        stat.issues = dm_engine::checks::check_round(&game.state, &state, &ending, game.round == 0);
+        if !stat.issues.is_empty() {
+            self.log(&game, "issues", json!({"issues": stat.issues}));
+        }
+        self.record_stat(game.id, &stat);
         self.log(&game, "round", json!({"narration": ending.narration, "summary": ending.summary, "game_over": ending.game_over, "rolls": rolls, "suggestions": ending.suggestions, "effects": ending.effects, "speech": ending.speech, "actions": actions}));
         self.log(&game, "state", serde_json::to_value(&state)?);
         if ending.game_over {
@@ -449,6 +524,12 @@ impl Tables {
         }
     }
 
+    fn record_stat(&self, game_id: i64, stat: &store::RoundStat) {
+        if let Err(err) = store::record_round_stat(&self.db, game_id, stat) {
+            warn!(err = format!("{err:#}"), game = game_id, "failed to record a round's numbers");
+        }
+    }
+
     pub fn log(&self, game: &GameRow, kind: &str, data: serde_json::Value) {
         if let Err(err) = store::log(&self.db, game.id, game.round, kind, None, &data) {
             warn!(err = format!("{err:#}"), game = game.id, kind, "failed to write to the game log");
@@ -461,6 +542,24 @@ impl Tables {
             warn!(err = format!("{err:#}"), game = game.id, "failed to write to the game log");
         }
     }
+}
+
+/// An attempt at a round in numbers, from what was sent and said: not yet played,
+/// and with no issues, which the caller fills in.
+fn round_stat(played: &dm_claude::round::Played, game: &GameRow, model: &str, took: Duration) -> store::RoundStat {
+    let mut stat = store::RoundStat { round: game.round, model: model.to_string(), cost_usd: played.cost_usd(), ms: took.as_millis() as u64, ..Default::default() };
+    for exchange in &played.exchanges {
+        stat.requests += 1;
+        let Ok(response) = &exchange.response else { continue };
+        let usage = &response["usage"];
+        let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+        stat.input_tokens += count("input_tokens");
+        stat.output_tokens += count("output_tokens");
+        stat.cache_read_tokens += count("cache_read_input_tokens");
+        stat.cache_write_tokens += count("cache_creation_input_tokens");
+    }
+    stat.refused = played.calls.iter().filter(|call| call["refused"] == true).count() as u32;
+    stat
 }
 
 /// What a notification says: the game (by its premise), what happened, and the

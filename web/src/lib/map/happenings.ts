@@ -13,6 +13,7 @@ export type Happening =
   | { kind: "condition"; entity: Entity; condition: string }
   | { kind: "fell"; entity: Entity }
   | { kind: "gold"; entity: Entity; amount: number }
+  | { kind: "found"; entity: Entity; item: string }
   | { kind: "gone"; entity: Entity };
 
 /// Whether the party is somewhere else now: another map, not just more of this one.
@@ -44,6 +45,15 @@ export function happenings(before: GameState | null, after: GameState): Happenin
     }
     const richer = gold(entity) - gold(old);
     if (richer > 0) found.push({ kind: "gold", entity, amount: richer });
+    // Things gained: what they carry now that they didn't, one of each name.
+    if (entity.kind === "player" || entity.kind === "npc") {
+      const had = [...(old.items ?? [])];
+      for (const item of entity.items ?? []) {
+        const at = had.findIndex((held) => held.toLowerCase() === item.toLowerCase());
+        if (at >= 0) had.splice(at, 1);
+        else found.push({ kind: "found", entity, item });
+      }
+    }
     const level = entity.sheet?.level ?? 1;
     if (old.sheet && level > (old.sheet.level ?? 1)) found.push({ kind: "levelled", entity, level });
     const had = new Set(old.sheet?.conditions ?? []);

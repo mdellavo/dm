@@ -235,6 +235,34 @@ const MIGRATIONS: &[&str] = &["
         detail_json TEXT NOT NULL DEFAULT '{}'
     );
     CREATE INDEX admin_audit_at ON admin_audit (at);
+", "
+    -- A game's own budget and a player's own daily one, set by an admin over the
+    -- server's settings; and the world before each round, so a round can be undone.
+    ALTER TABLE games ADD COLUMN cost_limit_usd REAL;
+    ALTER TABLE users ADD COLUMN daily_cost_usd REAL;
+    ALTER TABLE game_rounds ADD COLUMN state_before_json TEXT;
+    -- Each attempt at a round in numbers: what it cost, its tokens and requests, how
+    -- long it took, its refused tool calls, and what the checks found
+    -- (dm_engine::checks).
+    CREATE TABLE round_stats (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL REFERENCES games (id),
+        round INTEGER NOT NULL,
+        played INTEGER NOT NULL,
+        model TEXT NOT NULL,
+        cost_usd REAL NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cache_read_tokens INTEGER NOT NULL,
+        cache_write_tokens INTEGER NOT NULL,
+        requests INTEGER NOT NULL,
+        ms INTEGER NOT NULL,
+        refused INTEGER NOT NULL,
+        issues_json TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX round_stats_game ON round_stats (game_id, round);
+    CREATE INDEX round_stats_at ON round_stats (created_at);
 "];
 
 #[derive(Debug)]

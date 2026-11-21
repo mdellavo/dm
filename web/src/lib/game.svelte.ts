@@ -9,7 +9,7 @@ import { ApiError, get, post } from "./api";
 import type { ChatMessage, Draft, GameEvent, GameView, LobbyView, Pending, PlayedRound, WatchView } from "./types";
 
 /// Event kinds that change so much it's simplest to fetch the game again.
-const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "member_left", "game_over", "join_requested", "request_decided", "watch_changed"]);
+const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "member_left", "game_over", "join_requested", "request_decided", "watch_changed", "world_changed", "rewound"]);
 const LINK_OFF = "The party has stopped sharing this game. Ask them for a new link.";
 const REMOVED = "You've been taken out of this game by the people who run the server.";
 
@@ -48,6 +48,8 @@ export class LiveGame {
   playing = $state<Pending[]>([]);
   /// The last time a round couldn't be played, and why.
   notice = $state<string | null>(null);
+  /// A notice from the people who run the server, shown until it's put away.
+  announcement = $state<{ text: string; at: number } | null>(null);
   online = $state<number[]>([]);
   /// How many spectators have the game open.
   watching = $state(0);
@@ -239,6 +241,13 @@ export class LiveGame {
         if (game) game.plays_at = null;
         break;
       }
+      case "announcement":
+        this.announcement = { text: event.payload.text, at: event.payload.at };
+        break;
+      case "world_changed":
+        // An admin put the world right; it's shown at once, and the refetch follows.
+        if (game && event.payload.state) game.state = event.payload.state;
+        break;
       case "round_timer":
         // A countdown for the round being waited for.
         if (game && event.payload.round === game.round) game.plays_at = event.payload.plays_at;

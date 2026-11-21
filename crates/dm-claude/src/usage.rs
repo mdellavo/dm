@@ -34,7 +34,7 @@ const CACHE_WRITE_MULTIPLIER: f64 = 1.25;
 fn cache_read_price(model: &str, input_price: f64) -> f64 {
     match model {
         "claude-opus-5-5" => 0.20,
-        "claude-sonnet-5-5" => 0.20,
+        "claude-sonnet-5-5" => 0.10,
         "claude-fable-5-1" => 0.25,
         _ => input_price * 0.1,
     }

@@ -207,7 +207,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "set_limits",
-            "Changes settings at once, without a restart, and keeps them across restarts: model, effort (low, medium, high, xhigh, max, or null for the default), cost_limit_usd (the whole server's spend, for all time, at which every game pauses), game_cost_limit_usd (one game's), user_daily_cost_usd (what one person's games may spend in a day), max_active_games, max_games_per_user. Dollar limits take null or 0 for none. `reset` sets settings back to the environment's. Checked whole: if any value is wrong, nothing changes.",
+            "Changes settings at once, without a restart, and keeps them across restarts: model, quiet_model (a cheaper model for quiet rounds, not openings or fights, like claude-sonnet-5-5, or null to use model for every round), effort (low, medium, high, xhigh, max, or null for the default), cost_limit_usd (the whole server's spend, for all time, at which every game pauses), game_cost_limit_usd (one game's), user_daily_cost_usd (what one person's games may spend in a day), max_active_games, max_games_per_user. Dollar limits take null or 0 for none. `reset` sets settings back to the environment's. Checked whole: if any value is wrong, nothing changes.",
             json!({
                 "set": { "type": "object", "description": "Settings to change, by name, like {\"cost_limit_usd\": 50}." },
                 "reset": { "type": "array", "items": { "type": "string" }, "description": "Settings to set back to the environment's." },
@@ -224,6 +224,68 @@ fn tools() -> Vec<Value> {
             }),
             &[],
             false,
+        ),
+        tool(
+            "play_round",
+            "Plays a game's waiting round now, or retries one that failed or paused. Says why if it can't: nothing waiting, a budget reached, a rate limit.",
+            json!({ "slug": slug }),
+            &["slug"],
+            true,
+        ),
+        tool(
+            "set_game_budget",
+            "Sets one game's own spending limit for the DM, over the server's per-game one, so a long campaign doesn't pause. null goes back to the server's.",
+            json!({ "slug": slug, "cost_limit_usd": { "type": ["number", "null"], "description": "Dollars, or null for the server's." } }),
+            &["slug", "cost_limit_usd"],
+            true,
+        ),
+        tool(
+            "fix_world",
+            "Changes a game's world between rounds through the same checked changes the DM makes (update_state's ops: move, set_hp, remove, add, give, take, set_tile, set_quest, set_notes, set_initiative and the rest), all or none. Use it to move someone out of a wall, heal a character, or take out a stuck monster. The party sees the new world at once.",
+            json!({ "slug": slug, "changes": { "type": "array", "items": { "type": "object" }, "description": "Like [{\"op\": \"move\", \"id\": \"alice\", \"x\": 3, \"y\": 4}]." } }),
+            &["slug", "changes"],
+            true,
+        ),
+        tool(
+            "rewind",
+            "Undoes a game's rounds from `round` (numbered from 0, as game_log numbers them) on, putting the world back as it was before it, when the DM went wrong. Waiting actions are dropped. Only rounds played since the world was kept with each can be undone.",
+            json!({ "slug": slug, "round": { "type": "integer", "description": "The first round to undo." } }),
+            &["slug", "round"],
+            true,
+        ),
+        tool(
+            "round_stats",
+            "Every attempt at a game's rounds in numbers: model, cost, input, output and cache tokens, requests, how long it took, refused tool calls, and issues the checks found (creatures with no look, an unnamed map, someone in a wall).",
+            json!({ "slug": slug }),
+            &["slug"],
+            false,
+        ),
+        tool(
+            "outliers",
+            "Rounds across every game that stand out, over the last `days`: the dearest, the slowest, those that failed, and those with refused tool calls or issues found, with totals (attempts, spend, average cost and time, the share of input read from the cache). The quickest way to a prompt problem.",
+            json!({
+                "days": { "type": "integer", "description": "How far back (default 7)." },
+                "limit": { "type": "integer", "description": "At most this many in each list (default 10)." },
+            }),
+            &[],
+            false,
+        ),
+        tool(
+            "announce",
+            "Shows a notice from the people who run the server to everyone with a game open, at once: one game, or every game being played (for example before maintenance).",
+            json!({
+                "text": { "type": "string", "description": "Up to 300 characters." },
+                "slug": { "type": "string", "description": "One game; leave it out for every game being played." },
+            }),
+            &["text"],
+            true,
+        ),
+        tool(
+            "set_player_budget",
+            "Sets what the games one player owns may spend on the DM in a day, higher or lower than everyone's. null goes back to the server's.",
+            json!({ "user_id": user_id, "daily_cost_usd": { "type": ["number", "null"], "description": "Dollars a day, or null for the server's." } }),
+            &["user_id", "daily_cost_usd"],
+            true,
         ),
         tool(
             "sign_out_everywhere",
@@ -339,6 +401,32 @@ async fn call(api: &Api, name: &str, arguments: &Value) -> Result<String> {
             }
             api.get(&path).await?
         }
+        "play_round" => api.post(&format!("/api/admin/games/{}/play", slug()?), json!({})).await?,
+        "set_game_budget" => api.post(&format!("/api/admin/games/{}/budget", slug()?), json!({ "cost_limit_usd": arguments["cost_limit_usd"] })).await?,
+        "fix_world" => {
+            let changes = arguments.get("changes").filter(|changes| changes.is_array()).cloned().context("`changes` is needed, as a list of changes.")?;
+            let mut answer = api.post(&format!("/api/admin/games/{}/world", slug()?), json!({ "changes": changes })).await?;
+            // The whole world is long: what changed is in the changes asked for.
+            if let Some(world) = answer.get_mut("world") {
+                *world = json!({ "entities": world["entities"], "quest": world["quest"], "initiative": world["initiative"] });
+            }
+            answer
+        }
+        "rewind" => api.post(&format!("/api/admin/games/{}/rewind", slug()?), json!({ "round": number("round")? })).await?,
+        "round_stats" => api.get(&format!("/api/admin/games/{}/stats", slug()?)).await?,
+        "outliers" => {
+            let days = arguments["days"].as_i64().unwrap_or(7).clamp(1, 365);
+            let limit = arguments["limit"].as_i64().unwrap_or(10).clamp(1, 100);
+            api.get(&format!("/api/admin/outliers?days={days}&limit={limit}")).await?
+        }
+        "announce" => {
+            let mut body = json!({ "text": text("text")? });
+            if let Ok(slug) = slug() {
+                body["slug"] = json!(slug);
+            }
+            api.post("/api/admin/announce", body).await?
+        }
+        "set_player_budget" => api.post(&format!("/api/admin/users/{}/budget", number("user_id")?), json!({ "daily_cost_usd": arguments["daily_cost_usd"] })).await?,
         "sign_out_everywhere" => api.post(&format!("/api/admin/users/{}/sign-out", number("user_id")?), json!({})).await?,
         other => bail!("There's no tool called {other}."),
     };

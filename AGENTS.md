@@ -239,6 +239,27 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   library game its `guide` (`prompts::guide`: length, difficulty, content, the
   opening's setup, the cast, and the `## For the DM` section). Players never get
   the guide: the library's JSON skips those fields (`#[serde(skip)]`).
+  - **Caching:** `round_prompt_parts` splits it in two. The game, premise, tone
+    and guide come first, the same every round, sent as `stable_context` with its
+    own cache mark, so the next round reads them too. A request with tools is
+    cached whole from the first (`build_body`), since its continuations resend it.
+    Keep anything that changes round to round out of the first part.
+  - **`update_state` replies with what changed** (`tools::what_changed`): the
+    entities that changed, those gone, a new map's size and name. Never the
+    whole world, which Claude already has and would pay for again in every
+    request after.
+- **A fight's turn order** (`GameState::initiative`, set with `set_initiative`,
+  cleared with an empty order): ids, quickest first. Whoever leaves the map leaves
+  it, the party is shown only those it can see, and a set order counts as a fight
+  (`in_fight`, for the shorter timer). The web app shows it over the map
+  (`TurnOrder.svelte`): who has acted, who's still to, the countdown.
+- **Round checks** (`dm_engine::checks::check_round`) list what's allowed but
+  usually a mistake: a creature with no look, a new map with no name, someone on
+  ground nobody stands on, an effect or a line from someone not there, empty
+  notes, no quest, a turn order with no enemy in sight. The server records them
+  with each round's numbers (`round_stats`); `dm eval` (`dm-cli/src/eval.rs`)
+  plays scripted games with the real DM, under a required `--cost-limit`, and
+  reports them. Add a check there when a prompt problem turns up.
 - **The DM's notebook** (`GameState::notes`, changed with `set_notes`) holds its
   plan between rounds, up to `MAX_NOTES_CHARS`. It's in every round prompt and
   stripped from `party_view`, so players never see it.
@@ -287,6 +308,9 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **Item icons** (`ItemIcon.svelte`): a carried item's 3D model, rendered by the
   map like the portraits (`portraits["item:<look>"]`), else its sprite.
   Conditions show the map's mark beside them (`conditionMark`).
+- **Loot:** a thing someone now carries that they didn't is a `found` happening
+  (`happenings.ts`): the map bursts gold over them and `MapView3D` pops its icon
+  and name over their head.
 - **Look names live in `assets/looks.json`.** The engine (`include_str!`) and the web
   app (a JSON import) both read it. Changing a look means updating every tileset
   manifest, and the model kits (`build-model-kits.py`). `cargo test -p dm-engine`
@@ -367,7 +391,8 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
   - Every POST and PATCH also counts against `WRITES_PER_IP`, in `guard_writes`.
 - **Spend** is recorded for every attempt at a round (`store::record_spend`, using
   `Played::cost_usd`). `Tables::pause_reason` checks the game's and the owner's budgets
-  before each round. A new way of calling Claude must record its spend too, or the
+  before each round: a game's own (`games.cost_limit_usd`) or the server's per-game
+  one, and the owner's own daily one (`users.daily_cost_usd`) or everyone's. A new way of calling Claude must record its spend too, or the
   budgets won't see it.
 - **Pauses:** a paused round keeps its actions, and `Tables` remembers the reason
   (in memory) until a round plays. The game view sends it as `paused`, so a page
@@ -533,7 +558,9 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     tools are thin: a new admin power goes in `admin.rs` first, then gets a tool.
     Tools that change things are marked `destructiveHint`, so clients ask first.
     `game_log` leaves the system prompt and request bodies out unless `full`.
-  - **Settings** (`settings.rs`): the model, effort, spending limits and game
+  - **Settings** (`settings.rs`): the model, a `quiet_model` (used for rounds that
+    aren't the opening or a fight, in `play_round`; none by default), effort,
+    spending limits and game
     counts start from `Config`, and admins change them live (`/api/admin/settings`,
     the admin page's Limits, `set_limits`). Changes are kept in the `settings`
     table and override the environment until reset. Read them with
@@ -549,6 +576,21 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     `/api/admin/errors`; tests and anything else without it simply have none.
   - `POST /api/admin/users/{id}/sign-out` ends a player's sessions and leaves the
     account on.
+  - **Repairs** (`AdminGameControls.svelte`, and `dm-mcp`'s tools of the same
+    names): `play` (`Tables::play_now`, which says why it can't), a game's own
+    `budget`, `world` (`Tables::fix_world`: the DM's own checked `Change`s, under
+    the game's lock, sent to the party as `world_changed`), and `rewind`
+    (`Tables::rewind`: back to `game_rounds.state_before_json`, kept with each
+    round since it was added, dropping later rounds and waiting actions, sent as
+    `rewound`). A player's own daily `budget` is on their page.
+  - **Round numbers** (`round_stats`, written in `play_round` for every attempt):
+    model, cost, tokens, requests, time, refused tool calls and the checks'
+    issues. `/api/admin/games/{slug}/stats` lists a game's; `/api/admin/outliers`
+    the dearest, slowest, failed, refused and troubled rounds across games, with
+    totals and the cache's share (`AdminOutliers.svelte`).
+  - **Announcements** (`POST /api/admin/announce`) publish `announcement` to one
+    game or every active one; `LiveGame.announcement` shows it until put away.
+    `world_changed`, `rewound` and `announcement` are in `SPECTATOR_EVENTS`.
 - **Spectator links** (`/watch/{token}`) show a game to anyone, signed in or not.
   - The owner turns the link on (always as a new link, which stops the old one) or
     off through `POST /games/{slug}/watch`. Members see it as `watch_url`.

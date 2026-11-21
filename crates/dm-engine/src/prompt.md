@@ -140,6 +140,11 @@ over, add two to four suggestions: short, varied actions that fit what just
 happened, like "Search the altar" or "Ask Mira about the key". They're offered to
 players as shortcuts; don't mention them in the narration.
 
+When a fight starts, roll initiative and set the turn order with
+set_initiative, everyone in the fight, quickest first; the party sees it. Each
+round of the fight, play the party's actions and the enemies' in that order, and
+clear it with an empty order when the fight is over.
+
 Make fights and talk come alive on the map. For every attack and spell in the
 round, add an effect in the order they happened, melee for a blow struck in reach
 and the right kind for what flies, so the map shows each swing, arrow, and

@@ -182,6 +182,8 @@ pub async fn user(State(state): State<AppState>, _admin: Admin, Path(id): Path<i
     let admin = is_admin(state.config.admins_file.as_deref(), &user.email);
     let mut row = serde_json::to_value(&user).map_err(anyhow::Error::from)?;
     row["admin"] = json!(admin);
+    row["daily_cost_usd"] = json!(store::user_daily_budget(&state.db, id)?);
+    row["server_daily_cost_usd"] = json!(state.tables.settings.get().user_daily_cost_usd);
     Ok(Json(json!({
         "user": row,
         "sessions": store::sessions(&state.db, id)?,
@@ -264,7 +266,10 @@ pub async fn game(State(state): State<AppState>, _admin: Admin, Path(slug): Path
             "watch_link": store::watch_token(&state.db, game.id)?.is_some(),
             "watching": state.hub.watching(game.id),
             "playing": state.tables.is_playing(game.id), "paused": state.tables.paused(game.id), "plays_at": state.tables.plays_at(game.id, game.round),
+            "cost_limit_usd": game.cost_limit_usd,
+            "server_cost_limit_usd": state.tables.settings.get().game_cost_limit_usd,
         },
+        "stats": store::round_stats(&state.db, game.id)?,
         "counts": store::game_counts(&state.db, game.id)?,
         "cost_usd": costs.iter().map(|cost| cost.cost_usd).sum::<f64>(),
         "tries": costs.iter().map(|cost| cost.tries).sum::<i64>(),
@@ -492,4 +497,140 @@ pub async fn sign_out(State(state): State<AppState>, Admin(me, via): Admin, Path
     tracing::info!(admin = me.id, user = id, ended, "an admin signed a player out everywhere");
     audit(&state, &me, &via, "sign_out_everywhere", Some(&format!("user {id}")), json!({"email": user.email, "sessions": ended}));
     Ok(Json(json!({ "sessions_ended": ended })))
+}
+
+/// A dollar amount from a request: null or 0 for none.
+fn budget(value: Option<f64>, what: &str) -> ApiResult<Option<f64>> {
+    match value {
+        None => Ok(None),
+        Some(amount) if amount.is_finite() && amount >= 0.0 => Ok(Some(amount).filter(|amount| *amount > 0.0)),
+        Some(_) => Err(ApiError::BadRequest(format!("{what} should be a dollar amount of 0 or more, or null for the server's."))),
+    }
+}
+
+/// POST /admin/games/{slug}/play: plays the game's waiting round now (or retries
+/// one that failed or paused), or says why it can't.
+pub async fn play_round(State(state): State<AppState>, Admin(me, via): Admin, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    let reason = state.tables.play_now(&game)?;
+    if reason.is_none() {
+        audit(&state, &me, &via, "play_round", Some(&format!("game {slug}")), json!({"round": game.round}));
+    }
+    Ok(Json(json!({"started": reason.is_none(), "reason": reason})))
+}
+
+#[derive(Deserialize)]
+pub struct GameBudget {
+    cost_limit_usd: Option<f64>,
+}
+
+/// POST /admin/games/{slug}/budget: the game's own budget for the DM, over the
+/// server's per-game one; null goes back to the server's. A game paused for its
+/// budget plays on once there's room.
+pub async fn set_game_budget(State(state): State<AppState>, Admin(me, via): Admin, Path(slug): Path<String>, Json(request): Json<GameBudget>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    let limit = budget(request.cost_limit_usd, "cost_limit_usd")?;
+    store::set_game_budget(&state.db, game.id, limit)?;
+    audit(&state, &me, &via, "set_game_budget", Some(&format!("game {slug}")), json!({"cost_limit_usd": limit}));
+    Ok(Json(json!({"cost_limit_usd": limit, "spent_usd": store::game_spend(&state.db, game.id)?})))
+}
+
+#[derive(Deserialize)]
+pub struct WorldFix {
+    changes: Vec<Value>,
+}
+
+/// POST /admin/games/{slug}/world: changes the game's world through the same
+/// checked changes the DM makes (`update_state`'s ops), all or none, between
+/// rounds. The party's pages get the new world.
+pub async fn fix_world(State(state): State<AppState>, Admin(me, via): Admin, Path(slug): Path<String>, Json(request): Json<WorldFix>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    let changes: Vec<dm_engine::state::Change> =
+        serde_json::from_value(Value::Array(request.changes.clone())).map_err(|err| ApiError::BadRequest(format!("The changes couldn't be read: {err}")))?;
+    let world = state.tables.fix_world(game.id, &changes, me.id).await?.map_err(ApiError::BadRequest)?;
+    audit(&state, &me, &via, "fix_world", Some(&format!("game {slug}")), json!({"changes": request.changes}));
+    Ok(Json(json!({"world": world})))
+}
+
+#[derive(Deserialize)]
+pub struct Rewinding {
+    round: u32,
+}
+
+/// POST /admin/games/{slug}/rewind: undoes the game's rounds from `round` (as the
+/// log numbers them, from 0) on, back to the world before it. Waiting actions go
+/// too. Rounds played before the world was kept with each can't be undone.
+pub async fn rewind(State(state): State<AppState>, Admin(me, via): Admin, Path(slug): Path<String>, Json(request): Json<Rewinding>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    state.tables.rewind(game.id, request.round, me.id).await?.map_err(ApiError::BadRequest)?;
+    audit(&state, &me, &via, "rewind", Some(&format!("game {slug}")), json!({"from": game.round, "to": request.round}));
+    Ok(Json(json!({"round": request.round})))
+}
+
+/// GET /admin/games/{slug}/stats: every attempt at the game's rounds in numbers:
+/// cost, tokens, requests, time, refused tool calls and issues found.
+pub async fn game_stats(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    Ok(Json(json!({"stats": store::round_stats(&state.db, game.id)?})))
+}
+
+#[derive(Deserialize)]
+pub struct OutlierQuery {
+    days: Option<u32>,
+    limit: Option<u32>,
+}
+
+/// GET /admin/outliers: across every game in the last `days` (7 by default), the
+/// dearest and slowest rounds, those that failed, and those with refused tool
+/// calls or issues found, with the totals: the quickest way to a prompt problem.
+pub async fn outliers(State(state): State<AppState>, _admin: Admin, Query(query): Query<OutlierQuery>) -> ApiResult<Json<Value>> {
+    let days = i64::from(query.days.unwrap_or(7).clamp(1, 365));
+    let since = crate::db::now_ms() - days * 24 * 60 * 60 * 1000;
+    Ok(Json(store::outliers(&state.db, since, query.limit.unwrap_or(10).clamp(1, 100))?))
+}
+
+/// The longest announcement.
+const MAX_ANNOUNCEMENT_CHARS: usize = 300;
+
+#[derive(Deserialize)]
+pub struct Announcing {
+    text: String,
+    /// One game, or every one being played.
+    slug: Option<String>,
+}
+
+/// POST /admin/announce: a notice from the people who run the server, shown at once
+/// to everyone with the game open (spectators too): to one game, or to every game
+/// being played, for example before maintenance.
+pub async fn announce(State(state): State<AppState>, Admin(me, via): Admin, Json(request): Json<Announcing>) -> ApiResult<Json<Value>> {
+    let text = request.text.trim();
+    if text.is_empty() || text.chars().count() > MAX_ANNOUNCEMENT_CHARS {
+        return Err(ApiError::BadRequest(format!("An announcement is 1 to {MAX_ANNOUNCEMENT_CHARS} characters.")));
+    }
+    let games = match &request.slug {
+        Some(slug) => vec![game_row(&state, slug)?],
+        None => store::active(&state.db)?,
+    };
+    let at = crate::db::now_ms();
+    for game in &games {
+        state.hub.publish(game.id, "announcement", json!({"text": text, "at": at}))?;
+    }
+    audit(&state, &me, &via, "announce", request.slug.as_ref().map(|slug| format!("game {slug}")).as_deref(), json!({"text": text, "games": games.len()}));
+    Ok(Json(json!({"games": games.len()})))
+}
+
+#[derive(Deserialize)]
+pub struct PlayerBudget {
+    daily_cost_usd: Option<f64>,
+}
+
+/// POST /admin/users/{id}/budget: what the games one player owns may spend in a
+/// day, higher or lower than everyone's; null goes back to the server's.
+pub async fn set_player_budget(State(state): State<AppState>, Admin(me, via): Admin, Path(id): Path<i64>, Json(request): Json<PlayerBudget>) -> ApiResult<Json<Value>> {
+    let limit = budget(request.daily_cost_usd, "daily_cost_usd")?;
+    if !store::set_user_daily_budget(&state.db, id, limit)? {
+        return Err(ApiError::NotFound);
+    }
+    audit(&state, &me, &via, "set_player_budget", Some(&format!("user {id}")), json!({"daily_cost_usd": limit}));
+    Ok(Json(json!({"daily_cost_usd": limit})))
 }

@@ -20,6 +20,9 @@ const MAX_GAMES: u64 = 1000;
 pub struct Limits {
     /// The Claude model the DM plays with.
     pub model: String,
+    /// A cheaper one for quiet rounds (not the opening, not a fight), or none to
+    /// play every round with `model`.
+    pub quiet_model: Option<String>,
     /// Its effort, or the model's default.
     pub effort: Option<String>,
     /// Estimated spend, server-wide and for all time, at which every game pauses.
@@ -35,12 +38,13 @@ pub struct Limits {
 }
 
 /// The settings' names, as the API and the `settings` table know them.
-pub const KEYS: &[&str] = &["model", "effort", "cost_limit_usd", "game_cost_limit_usd", "user_daily_cost_usd", "max_active_games", "max_games_per_user"];
+pub const KEYS: &[&str] = &["model", "quiet_model", "effort", "cost_limit_usd", "game_cost_limit_usd", "user_daily_cost_usd", "max_active_games", "max_games_per_user"];
 
 impl Limits {
     fn from_config(config: &Config) -> Self {
         Self {
             model: config.model.clone(),
+            quiet_model: None,
             effort: config.effort.clone(),
             cost_limit_usd: config.cost_limit_usd,
             game_cost_limit_usd: config.game_cost_limit_usd,
@@ -56,6 +60,14 @@ impl Limits {
             "model" => {
                 let model = value.as_str().map(str::trim).filter(|model| model.starts_with("claude-") && !model.contains(char::is_whitespace));
                 self.model = model.ok_or("model should be a Claude model ID, like claude-opus-5-5.")?.to_string();
+            }
+            "quiet_model" => {
+                self.quiet_model = match value {
+                    Value::Null => None,
+                    Value::String(model) if model.trim().is_empty() => None,
+                    Value::String(model) if model.trim().starts_with("claude-") && !model.trim().contains(char::is_whitespace) => Some(model.trim().to_string()),
+                    _ => return Err("quiet_model should be a Claude model ID, like claude-sonnet-5-5, or null to play every round with model.".to_string()),
+                };
             }
             "effort" => {
                 self.effort = match value {

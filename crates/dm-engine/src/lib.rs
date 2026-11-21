@@ -6,6 +6,7 @@
 //! frontend draws `GameState`.
 
 pub mod fog;
+pub mod checks;
 pub mod game;
 pub mod looks;
 pub mod sets;

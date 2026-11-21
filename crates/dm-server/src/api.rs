@@ -627,7 +627,8 @@ pub(crate) async fn wait_for_events(state: &AppState, game_id: i64, after: i64) 
 
 /// What spectators are sent, out of everything that happens in a game. Anything
 /// new stays out until it's added here.
-const SPECTATOR_EVENTS: &[&str] = &["game_started", "member_joined", "member_left", "action", "round_started", "round_played", "round_failed", "paused", "game_over", "round_timer"];
+const SPECTATOR_EVENTS: &[&str] =
+    &["game_started", "member_joined", "member_left", "action", "round_started", "round_played", "round_failed", "paused", "game_over", "round_timer", "world_changed", "rewound", "announcement"];
 /// Spectators' event streams open on one game at once.
 const MAX_SPECTATORS: usize = 50;
 

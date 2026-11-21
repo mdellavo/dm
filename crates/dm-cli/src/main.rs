@@ -10,6 +10,7 @@
 //! prompt, request, response, and tool call) is appended next to it as JSON lines.
 
 mod display;
+mod eval;
 
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
@@ -34,12 +35,17 @@ const USAGE: &str = "\
 Usage:
   dm new <premise> --players Alice,Bob [options]
   dm resume <save.json> [options]
+  dm eval --cost-limit <usd> [--rounds N] [options]
 
 Options:
   --save <path>        where to save a new game (default: saves/<name>.json)
   --model <model>      Claude model (default: claude-opus-5-5, or $DM_MODEL)
   --effort <effort>    low, medium, high, xhigh or max (default: the model's, or $DM_EFFORT)
   --cost-limit <usd>   stop playing once this game's estimated spend reaches it
+  --rounds <n>         eval: rounds after each opening (default 2, at most 3)
+
+`dm eval` plays three short scripted games with the real DM (it costs money,
+about $0.30 a game at the default) and reports what the round checks find.
 
 Needs DM_ANTHROPIC_API_KEY (or ANTHROPIC_API_KEY). DM_ANTHROPIC_BASE_URL (or
 ANTHROPIC_BASE_URL) points it at another server.";
@@ -74,11 +80,12 @@ struct Options {
 enum Command {
     New { premise: String, players: Vec<String>, save: Option<PathBuf> },
     Resume { save: PathBuf },
+    Eval { rounds: usize },
 }
 
 fn parse_args(args: &[String]) -> Result<Options> {
     let mut positional = Vec::new();
-    let (mut players, mut save, mut cost_limit) = (None, None, None);
+    let (mut players, mut save, mut cost_limit, mut rounds) = (None, None, None, 2);
     let mut model = std::env::var("DM_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string());
     let mut effort = dm_claude::effort(std::env::var("DM_EFFORT").ok().as_deref()).context("DM_EFFORT")?;
     let mut args = args.iter();
@@ -89,6 +96,7 @@ fn parse_args(args: &[String]) -> Result<Options> {
             "--save" => save = Some(PathBuf::from(value("--save")?)),
             "--model" => model = value("--model")?.clone(),
             "--effort" => effort = dm_claude::effort(Some(value("--effort")?)).context("--effort")?,
+            "--rounds" => rounds = value("--rounds")?.parse().context("--rounds is a whole number")?,
             "--cost-limit" => cost_limit = Some(value("--cost-limit")?.parse().context("--cost-limit is a number of dollars")?),
             "-h" | "--help" => bail!("{USAGE}"),
             flag if flag.starts_with("--") => bail!("unknown option {flag}\n\n{USAGE}"),
@@ -108,6 +116,12 @@ fn parse_args(args: &[String]) -> Result<Options> {
             Command::New { premise, players, save }
         }
         Some((command, [save])) if command == "resume" => Command::Resume { save: PathBuf::from(save) },
+        Some((command, [])) if command == "eval" => {
+            if cost_limit.is_none() {
+                bail!("dm eval plays real rounds, so it needs a --cost-limit, like --cost-limit 1\n\n{USAGE}");
+            }
+            Command::Eval { rounds }
+        }
         _ => bail!("{USAGE}"),
     };
     Ok(Options { command, model, effort, cost_limit })
@@ -128,6 +142,13 @@ async fn main() {
 
 async fn run(args: &[String]) -> Result<()> {
     let options = parse_args(args)?;
+    if let Command::Eval { rounds } = options.command {
+        let anthropic = client()?;
+        let usage = UsageTracker::new(options.cost_limit);
+        let rate_limit = Throttle::new(Duration::from_secs(60));
+        let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &rate_limit, model: &options.model, effort: options.effort.as_deref() };
+        return eval::run(&dm, rounds).await;
+    }
     let (mut session, save) = match options.command {
         Command::New { premise, players, save } => {
             let party: Vec<(String, String)> = players.iter().enumerate().map(|(index, name)| (format!("player-{}", index + 1), name.clone())).collect();
@@ -137,18 +158,14 @@ async fn run(args: &[String]) -> Result<()> {
             let session = Session { game, players, rounds: Vec::new(), pending: Vec::new(), over: false, usage: UsageSnapshot::default() };
             (session, save)
         }
+        Command::Eval { .. } => unreachable!("played above"),
         Command::Resume { save } => {
             let text = fs::read_to_string(&save).with_context(|| format!("couldn't read {}", save.display()))?;
             (serde_json::from_str(&text).with_context(|| format!("{} isn't a saved game", save.display()))?, save)
         }
     };
 
-    let key = dm_claude::api_key().context("set DM_ANTHROPIC_API_KEY to play")?;
-    let mut config = Config::new(key)?;
-    if let Some(base_url) = dm_claude::base_url() {
-        config = config.with_base_url(base_url.parse().context("the base URL isn't a URL")?);
-    }
-    let anthropic = Client::new(config);
+    let anthropic = client()?;
     let usage = UsageTracker::resume(session.usage.clone(), options.cost_limit);
     let rate_limit = Throttle::new(Duration::from_secs(60));
     let dm = Dm { anthropic: &anthropic, usage: &usage, rate_limit: &rate_limit, model: &options.model, effort: options.effort.as_deref() };
@@ -293,6 +310,16 @@ async fn play(dm: &Dm<'_>, session: &mut Session, log: &Log, save: &Path) -> Res
     Ok(())
 }
 
+/// A Claude client from the environment's key and base URL.
+fn client() -> Result<Client> {
+    let key = dm_claude::api_key().context("set DM_ANTHROPIC_API_KEY to play")?;
+    let mut config = Config::new(key)?;
+    if let Some(base_url) = dm_claude::base_url() {
+        config = config.with_base_url(base_url.parse().context("the base URL isn't a URL")?);
+    }
+    Ok(Client::new(config))
+}
+
 fn save_session(session: &Session, save: &Path) -> Result<()> {
     if let Some(dir) = save.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
@@ -368,6 +395,14 @@ mod tests {
         assert!(parse_args(&args("new --players A")).is_err(), "needs a premise");
         assert!(parse_args(&args("new cave --players A,B,C,D,E,F,G")).is_err(), "too many");
         assert!(parse_args(&args("resume")).is_err());
+    }
+
+    #[test]
+    fn eval_needs_a_cost_limit() {
+        let args = |line: &str| line.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        assert!(parse_args(&args("eval")).is_err(), "it costs money");
+        let options = parse_args(&args("eval --cost-limit 1 --rounds 1")).unwrap();
+        assert!(matches!(options.command, Command::Eval { rounds: 1 }));
     }
 
     #[test]
