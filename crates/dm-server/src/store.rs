@@ -1397,26 +1397,125 @@ pub fn revoke_api_token(db: &Database, user_id: i64, id: i64) -> Result<bool> {
     })
 }
 
+/// Who an API token belongs to, and which token it is.
+#[derive(Debug, Clone)]
+pub struct TokenOwner {
+    pub user_id: i64,
+    pub email: String,
+    pub display_name: Option<String>,
+    pub token_id: i64,
+    pub token_name: String,
+}
+
 /// The account an API token belongs to, if it works and the account is on. Its use
 /// is noted at most once a minute.
-pub fn user_for_api_token(db: &Database, token: &str) -> Result<Option<(i64, String, Option<String>)>> {
+pub fn user_for_api_token(db: &Database, token: &str) -> Result<Option<TokenOwner>> {
     let hash = secret::hash(token);
     let now = now_ms();
     db.with(|connection| {
         let found = connection
             .query_row(
-                "SELECT users.id, users.email, users.display_name, api_tokens.last_used_at FROM api_tokens
+                "SELECT users.id, users.email, users.display_name, api_tokens.id, api_tokens.name, api_tokens.last_used_at FROM api_tokens
                  JOIN users ON users.id = api_tokens.user_id
                  WHERE api_tokens.token_hash = ?1 AND api_tokens.revoked_at IS NULL AND users.disabled_at IS NULL",
                 params![hash],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, Option<i64>>(3)?)),
+                |row| {
+                    let owner = TokenOwner { user_id: row.get(0)?, email: row.get(1)?, display_name: row.get(2)?, token_id: row.get(3)?, token_name: row.get(4)? };
+                    Ok((owner, row.get::<_, Option<i64>>(5)?))
+                },
             )
             .optional()?;
-        if let Some((_, _, _, last)) = &found
+        if let Some((_, last)) = &found
             && last.is_none_or(|last| now - last > 60_000)
         {
             connection.execute("UPDATE api_tokens SET last_used_at = ?1 WHERE token_hash = ?2", params![now, hash])?;
         }
-        Ok(found.map(|(id, email, name, _)| (id, email, name)))
+        Ok(found.map(|(owner, _)| owner))
+    })
+}
+
+/// Ends every session a user has, signing them out everywhere. Returns how many.
+pub fn end_sessions(db: &Database, user_id: i64) -> Result<usize> {
+    db.with(|connection| connection.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id]))
+}
+
+/// The settings admins have changed, by key, each a JSON value.
+pub fn settings(db: &Database) -> Result<Vec<(String, Value)>> {
+    db.with(|connection| {
+        connection
+            .prepare("SELECT key, value FROM settings ORDER BY key")?
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+            .map(|row| row.map(|(key, value)| (key, serde_json::from_str(&value).unwrap_or(Value::Null))))
+            .collect()
+    })
+}
+
+/// Saves settings an admin changed, and forgets ones set back to the environment's.
+pub fn save_settings(db: &Database, admin_id: i64, set: &[(String, Value)], reset: &[String]) -> Result<()> {
+    db.transaction(|transaction| {
+        let now = now_ms();
+        for (key, value) in set {
+            transaction.execute(
+                "INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                params![key, value.to_string(), now, admin_id],
+            )?;
+        }
+        for key in reset {
+            transaction.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        }
+        Ok(())
+    })
+}
+
+/// Notes something an admin did: `via` says how (the admin page, or which token),
+/// `target` what it was done to.
+pub fn audit(db: &Database, admin_id: i64, via: &str, action: &str, target: Option<&str>, detail: &Value) -> Result<()> {
+    db.with(|connection| {
+        connection.execute(
+            "INSERT INTO admin_audit (at, admin_id, via, action, target, detail_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![now_ms(), admin_id, via, action, target, detail.to_string()],
+        )
+    })?;
+    Ok(())
+}
+
+/// One thing an admin did, as the audit log shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditEntry {
+    pub id: i64,
+    pub at: i64,
+    pub admin_id: i64,
+    pub admin: String,
+    pub via: String,
+    pub action: String,
+    pub target: Option<String>,
+    pub detail: Value,
+}
+
+/// What admins did, newest first: at most `limit`, before entry `before` if given.
+pub fn audit_log(db: &Database, limit: u32, before: Option<i64>) -> Result<Vec<AuditEntry>> {
+    db.with(|connection| {
+        connection
+            .prepare(
+                "SELECT admin_audit.id, admin_audit.at, admin_audit.admin_id, users.email, admin_audit.via, admin_audit.action,
+                        admin_audit.target, admin_audit.detail_json
+                 FROM admin_audit JOIN users ON users.id = admin_audit.admin_id
+                 WHERE ?2 IS NULL OR admin_audit.id < ?2
+                 ORDER BY admin_audit.id DESC LIMIT ?1",
+            )?
+            .query_map(params![limit, before], |row| {
+                Ok(AuditEntry {
+                    id: row.get(0)?,
+                    at: row.get(1)?,
+                    admin_id: row.get(2)?,
+                    admin: row.get(3)?,
+                    via: row.get(4)?,
+                    action: row.get(5)?,
+                    target: row.get(6)?,
+                    detail: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or(Value::Null),
+                })
+            })?
+            .collect()
     })
 }

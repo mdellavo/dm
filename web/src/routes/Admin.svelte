@@ -9,6 +9,9 @@
   import type { AdminPanel, AdminDay } from "../lib/types";
   import AdminUsers from "../components/AdminUsers.svelte";
   import AdminTokens from "../components/AdminTokens.svelte";
+  import AdminServer from "../components/AdminServer.svelte";
+  import AdminLimits from "../components/AdminLimits.svelte";
+  import AdminAudit from "../components/AdminAudit.svelte";
 
   let panel = $state<AdminPanel | null>(null);
   let error = $state<string | null>(null);
@@ -71,6 +74,8 @@
         <span class="note">{totals.rounds ? `${money(totals.cost_usd / totals.rounds)} a round` : "no rounds yet"}</span>
       </div>
     </section>
+
+    <AdminServer />
 
     <section class="card stack">
       <div class="chart-head">
@@ -158,14 +163,10 @@
       {/if}
     </section>
 
-    <p class="faint small">
-      The DM plays with {panel.settings.model}, at {panel.settings.effort ?? "the model's default"} effort.
-      Limits: {panel.settings.game_cost_limit_usd ? money(panel.settings.game_cost_limit_usd) : "none"} a game,
-      {panel.settings.user_daily_cost_usd ? money(panel.settings.user_daily_cost_usd) : "none"} a player a day,
-      {panel.settings.cost_limit_usd ? money(panel.settings.cost_limit_usd) : "none"} for the server.
-      Costs are estimates, counted for every attempt at a round.
-    </p>
+    <AdminLimits />
+    <p class="faint small">Costs are estimates, counted for every attempt at a round.</p>
 
+    <AdminAudit />
     <AdminTokens />
   {/if}
 </div>

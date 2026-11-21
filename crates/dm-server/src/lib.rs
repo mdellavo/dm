@@ -15,7 +15,9 @@ pub mod mail;
 pub mod play;
 pub mod prompts;
 pub mod push;
+pub mod recent_log;
 pub mod secret;
+pub mod settings;
 pub mod store;
 pub mod web;
 
@@ -39,7 +41,8 @@ use crate::error::ApiError;
 use crate::hub::Hub;
 use crate::limits::RateLimiter;
 use crate::mail::Mailer;
-use crate::play::{Budgets, Tables};
+use crate::play::Tables;
+use crate::settings::Settings;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -52,6 +55,8 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     /// Web Push, if the server has a key.
     pub push: Option<Arc<push::Push>>,
+    /// When the server started, in ms since the epoch.
+    pub started_at: i64,
 }
 
 impl AppState {
@@ -59,8 +64,9 @@ impl AppState {
     pub fn new(config: Config, db: Database, mailer: Arc<dyn Mailer>, anthropic: Option<Client>) -> anyhow::Result<Self> {
         let db = Arc::new(db);
         let hub = Arc::new(Hub::new(Arc::clone(&db)));
-        let usage = UsageTracker::resume(store::load_usage(&db)?.unwrap_or_default(), config.cost_limit_usd);
-        let budgets = Budgets { game_usd: config.game_cost_limit_usd, owner_daily_usd: config.user_daily_cost_usd };
+        // The server-wide limit is checked against `settings`, which admins can change.
+        let usage = UsageTracker::resume(store::load_usage(&db)?.unwrap_or_default(), None);
+        let settings = Arc::new(Settings::load(&config, Arc::clone(&db))?);
         let push = match &config.vapid_private_key {
             Some(key) => {
                 let push = push::Push::new(key, config.push_subject())?;
@@ -69,8 +75,8 @@ impl AppState {
             None => None,
         };
         let prompts = Arc::new(web::prompts(config.prompts_dir.as_deref())?);
-        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, config.model.clone(), config.effort.clone(), config.round_timeout, budgets, push.clone(), Arc::clone(&prompts));
-        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default(), push })
+        let tables = Tables::new(Arc::clone(&db), Arc::clone(&hub), anthropic, usage, Arc::clone(&settings), config.round_timeout, push.clone(), Arc::clone(&prompts));
+        Ok(Self { config: Arc::new(config), db, mailer, hub, tables, prompts, limiter: Arc::default(), push, started_at: db::now_ms() })
     }
 }
 
@@ -85,6 +91,11 @@ pub fn router(state: AppState) -> Router {
         .route("/me", get(auth::me).patch(auth::update_me))
         .route("/admin", get(admin::overview))
         .route("/admin/games", get(admin::games))
+        .route("/admin/settings", get(admin::settings).post(admin::change_settings))
+        .route("/admin/status", get(admin::status))
+        .route("/admin/errors", get(admin::errors))
+        .route("/admin/audit", get(admin::audit_log))
+        .route("/admin/users/{id}/sign-out", post(admin::sign_out))
         .route("/admin/tokens", get(admin::tokens).post(admin::create_token))
         .route("/admin/tokens/{id}/revoke", post(admin::revoke_token))
         .route("/admin/users", get(admin::users))

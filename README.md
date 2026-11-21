@@ -25,6 +25,7 @@ Svelte frontend.
 - [API](#api)
 - [Events](#events)
 - [Deploying](#deploying)
+- [Running it from Claude](#running-it-from-claude)
 - [Playing in the terminal](#playing-in-the-terminal)
 - [Development](#development)
 - [Costs and limits](#costs-and-limits)
@@ -446,6 +447,11 @@ The server reads its settings from the environment.
 | `DM_ROUND_TIMEOUT_SECS` | `60` | How long a round waits after the first action (at most 30 seconds in a fight). Players see it count down. |
 | `DM_MAX_ACTIVE_GAMES` | `20` | Games not yet over, across the whole server. |
 | `DM_MAX_GAMES_PER_USER` | `3` | Games not yet over, per owner. |
+
+The model, effort, the three spending limits and the two game counts are where the
+server starts. Admins can change them while it runs, on the admin page (**Limits**)
+or through `dm-mcp`'s `set_limits`; a change is kept in the database and overrides
+the environment, across restarts, until it's reset.
 | `DM_WEB_DIR` | built in, or `web/dist` | The built frontend. Any path outside `/api` serves it, falling back to `index.html`. A binary built with `--features embed` carries its own copy and needs none. |
 | `DM_PROMPTS_DIR` | built in, or `prompts` | The prompt library, likewise. |
 | `DM_TRUST_PROXY` | off | Set to `true` behind a proxy on the same machine (Caddy, deployed). The client's address for per-IP limits is then the last one in `X-Forwarded-For`. |
@@ -601,10 +607,52 @@ responses, and end games, remove or unban players, and turn accounts off or on.
    `dm-admin` server. Approve it when Claude Code asks, and run
    `cargo build --release -p dm-mcp` once first so it starts quickly.
 
-Its tools are `usage`, `list_games`, `get_game`, `game_log`, `list_players`,
-`get_player`, `health`, and the ones that change things: `end_game`,
-`remove_player`, `unban_player` and `set_account_disabled`. For another MCP client,
-run the binary with the same two environment variables.
+Its tools:
+
+- **Reading:** `usage`, `server_status` (release, uptime, spend against the limit,
+  rounds playing, paused games and why, who's online, rate limits hit),
+  `recent_errors` (the latest warnings and errors, kept in memory), `get_limits`,
+  `list_games`, `get_game`, `game_log`, `list_players`, `get_player`, `audit_log`
+  and `health`.
+- **Changing things** (Claude Code asks first): `set_limits` (spending limits, model,
+  effort and game counts, at once and without a restart), `end_game`,
+  `remove_player`, `unban_player`, `set_account_disabled` and
+  `sign_out_everywhere`.
+
+Everything that changes something is kept in the audit log, with how it was done:
+from the admin page, or with which token. For another MCP client, run the binary
+with the same two environment variables.
+
+### To do
+
+More admin powers for `dm-mcp`. Each goes in `admin.rs` first, then gets a tool, and
+the admin page can show it too. Roughly in the order worth building.
+
+**Unsticking and repairing games**
+
+- `play_round`: play a game's waiting round now, or retry one that failed or paused.
+- `set_game_budget`: raise one game's spending limit, so a long campaign doesn't
+  pause.
+- `fix_world`: apply changes to a game's world (move a character out of a wall,
+  heal someone, take out a stuck monster) through the same checked `Change`s the DM
+  uses, logged as an admin's.
+- `rewind`: put a game back to how it was before a round, when the DM goes wrong.
+- Smaller ones: edit the DM's notes, reopen a game ended by mistake, hand a game to
+  another owner, turn off its spectator link.
+
+**Cost and quality**
+
+- Per-round numbers: cost, tokens, cache hits, how long it took, and retries.
+- Outliers across all games: the dearest rounds, and tool calls that failed or were
+  refused. The quickest way to find a prompt problem.
+- The library's use: which stories are played, how far games get, and where
+  they're left.
+
+**People**
+
+- A player's own daily budget, higher or lower than everyone's.
+- Announcements: a notice to one game or every running one, for example before
+  maintenance.
 
 ## Playing in the terminal
 

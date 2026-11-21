@@ -26,8 +26,8 @@ const MAX_TEXT_CHARS: usize = 120_000;
 const INSTRUCTIONS: &str = "Tools for running a dm instance (a web app where Claude is the Dungeon Master for \
 parties of players): usage and spend, games and each round's log of prompts and Claude's responses, players, \
 and moderation. Times are Unix milliseconds and money is US dollars. Ending a game, removing a player (which \
-also bans them from that game) and turning an account off affect real people: say what you're about to do \
-and why before doing it.";
+also bans them from that game), turning an account off, signing a player out and changing the limits affect \
+real people: say what you're about to do and why before doing it. Changes are kept in the audit log.";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -180,6 +180,58 @@ fn tools() -> Vec<Value> {
             true,
         ),
         tool("health", "Whether the server is up, and how quickly it answers.", json!({}), &[], false),
+        tool(
+            "server_status",
+            "How the server is doing now: its release and uptime, the database's size, Claude spend against the server's limit, rate limiting, rounds being played, games paused and why, rounds waiting on a timer, who's online in which games, rate limits players have hit, and how many warnings and errors in the last hour.",
+            json!({}),
+            &[],
+            false,
+        ),
+        tool(
+            "recent_errors",
+            "The server's latest warnings and errors, newest first, kept in memory since it last started: failed rounds, Claude API errors, email failures and the like.",
+            json!({
+                "errors_only": { "type": "boolean", "description": "Leave out warnings." },
+                "minutes": { "type": "integer", "description": "Only those from the last this many minutes." },
+                "limit": { "type": "integer", "description": "At most this many (default 100, up to 500)." },
+            }),
+            &[],
+            false,
+        ),
+        tool(
+            "get_limits",
+            "The settings admins can change while the server runs (model, effort, cost_limit_usd for the whole server, game_cost_limit_usd, user_daily_cost_usd, max_active_games, max_games_per_user): their values now, the environment's, and which have been changed from it.",
+            json!({}),
+            &[],
+            false,
+        ),
+        tool(
+            "set_limits",
+            "Changes settings at once, without a restart, and keeps them across restarts: model, effort (low, medium, high, xhigh, max, or null for the default), cost_limit_usd (the whole server's spend, for all time, at which every game pauses), game_cost_limit_usd (one game's), user_daily_cost_usd (what one person's games may spend in a day), max_active_games, max_games_per_user. Dollar limits take null or 0 for none. `reset` sets settings back to the environment's. Checked whole: if any value is wrong, nothing changes.",
+            json!({
+                "set": { "type": "object", "description": "Settings to change, by name, like {\"cost_limit_usd\": 50}." },
+                "reset": { "type": "array", "items": { "type": "string" }, "description": "Settings to set back to the environment's." },
+            }),
+            &[],
+            true,
+        ),
+        tool(
+            "audit_log",
+            "What admins have done, newest first: who, how (the admin page, or which API token), what, to what, and the details (for settings, the values before and after).",
+            json!({
+                "limit": { "type": "integer", "description": "At most this many (default 50, up to 500)." },
+                "before": { "type": "integer", "description": "Only entries older than this entry ID, for the next page." },
+            }),
+            &[],
+            false,
+        ),
+        tool(
+            "sign_out_everywhere",
+            "Ends every session a player has, signing them out on all their devices. Their account stays on, and they can sign in again.",
+            json!({ "user_id": user_id }),
+            &["user_id"],
+            true,
+        ),
     ]
 }
 
@@ -260,6 +312,34 @@ async fn call(api: &Api, name: &str, arguments: &Value) -> Result<String> {
                 Err(err) => json!({ "url": api.base, "up": false, "error": err.to_string(), "ms": ms(started) }),
             }
         }
+        "server_status" => api.get("/api/admin/status").await?,
+        "recent_errors" => {
+            let mut path = format!("/api/admin/errors?limit={}", arguments["limit"].as_i64().unwrap_or(100).clamp(1, 500));
+            if arguments["errors_only"].as_bool().unwrap_or(false) {
+                path.push_str("&errors_only=true");
+            }
+            if let Some(minutes) = arguments["minutes"].as_i64() {
+                path.push_str(&format!("&minutes={}", minutes.max(0)));
+            }
+            api.get(&path).await?
+        }
+        "get_limits" => api.get("/api/admin/settings").await?,
+        "set_limits" => {
+            let set = arguments.get("set").cloned().unwrap_or_else(|| json!({}));
+            let reset = arguments.get("reset").cloned().unwrap_or_else(|| json!([]));
+            if !set.is_object() || !reset.is_array() {
+                bail!("`set` should be an object of settings and their values, and `reset` a list of setting names.");
+            }
+            api.post("/api/admin/settings", json!({ "set": set, "reset": reset })).await?
+        }
+        "audit_log" => {
+            let mut path = format!("/api/admin/audit?limit={}", arguments["limit"].as_i64().unwrap_or(50).clamp(1, 500));
+            if let Some(before) = arguments["before"].as_i64() {
+                path.push_str(&format!("&before={before}"));
+            }
+            api.get(&path).await?
+        }
+        "sign_out_everywhere" => api.post(&format!("/api/admin/users/{}/sign-out", number("user_id")?), json!({})).await?,
         other => bail!("There's no tool called {other}."),
     };
     Ok(serde_json::to_string_pretty(&answer)?)

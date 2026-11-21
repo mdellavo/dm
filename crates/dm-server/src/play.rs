@@ -15,6 +15,8 @@ use dm_claude::Client;
 use dm_claude::round::{Dm, Outcome, Progress};
 use dm_claude::throttle::Throttle;
 use dm_claude::usage::UsageTracker;
+
+use crate::settings::Settings;
 use dm_engine::game::Action;
 use serde_json::json;
 use tracing::{info, warn};
@@ -34,11 +36,14 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often a round's narration goes out as it's written.
 const DRAFT_EVERY: Duration = Duration::from_millis(150);
 
-/// How much Claude a game, and the games one person owns, may use. `None` is no limit.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Budgets {
-    pub game_usd: Option<f64>,
-    pub owner_daily_usd: Option<f64>,
+/// What the tables are doing, for the admin API.
+pub struct TableStatus {
+    /// Games with a round being played.
+    pub playing: Vec<i64>,
+    /// Games paused, and why.
+    pub paused: Vec<(i64, String)>,
+    /// Games waiting on a timer: the round, and when it plays (ms since the epoch).
+    pub timers: Vec<(i64, u32, i64)>,
 }
 
 pub struct Tables {
@@ -47,8 +52,8 @@ pub struct Tables {
     pub anthropic: Option<Client>,
     pub usage: UsageTracker,
     pub rate_limit: Throttle,
-    pub model: String,
-    pub effort: Option<String>,
+    /// The model, its effort and the spending limits, which admins can change.
+    pub settings: Arc<Settings>,
     pub round_timeout: Duration,
     /// The round a game's timer was set for, so a late timer can't play the next one,
     /// and when it plays it (ms since the epoch), for the page's countdown.
@@ -58,7 +63,6 @@ pub struct Tables {
     playing: Mutex<HashSet<i64>>,
     /// Games whose last try at a round was paused, and why, until one plays.
     paused: Mutex<HashMap<i64, String>>,
-    budgets: Budgets,
     /// Set when the server is shutting down: no new rounds start.
     closing: AtomicBool,
     /// Plays under way, from taking a round's actions to recording it, for shutdown
@@ -77,10 +81,8 @@ impl Tables {
         hub: Arc<Hub>,
         anthropic: Option<Client>,
         usage: UsageTracker,
-        model: String,
-        effort: Option<String>,
+        settings: Arc<Settings>,
         round_timeout: Duration,
-        budgets: Budgets,
         push: Option<Arc<Push>>,
         prompts: Arc<Vec<crate::prompts::Prompt>>,
     ) -> Arc<Self> {
@@ -90,14 +92,12 @@ impl Tables {
             anthropic,
             usage,
             rate_limit: Throttle::new(Duration::from_secs(60)),
-            model,
-            effort,
+            settings,
             round_timeout,
             timers: Mutex::default(),
             locks: Mutex::default(),
             playing: Mutex::default(),
             paused: Mutex::default(),
-            budgets,
             closing: AtomicBool::new(false),
             in_flight: AtomicUsize::new(0),
             push,
@@ -136,15 +136,16 @@ impl Tables {
         if self.anthropic.is_none() {
             return Ok(Some("The server has no Claude API key, so rounds can't be played.".to_string()));
         }
-        if self.usage.over_cost_limit() {
+        let limits = self.settings.get();
+        if limits.cost_limit_usd.is_some_and(|limit| self.usage.cost_usd() >= limit) {
             return Ok(Some("The DM has hit the server's spending limit, so the game is paused until it's raised.".to_string()));
         }
-        if let Some(limit) = self.budgets.game_usd
+        if let Some(limit) = limits.game_cost_limit_usd
             && store::game_spend(&self.db, game.id)? >= limit
         {
             return Ok(Some(format!("This game has used its ${limit:.2} budget for the DM, so it's paused.")));
         }
-        if let Some(limit) = self.budgets.owner_daily_usd
+        if let Some(limit) = limits.user_daily_cost_usd
             && store::owner_spend_since(&self.db, game.owner_id, crate::db::now_ms() - DAY_MS)? >= limit
         {
             return Ok(Some(format!(
@@ -242,6 +243,17 @@ impl Tables {
 
     /// Whether a round of the game is being played right now, for a page that opens
     /// partway through one.
+    /// What's going on, for the admin API.
+    pub fn status(&self) -> TableStatus {
+        let mut playing: Vec<i64> = self.playing.lock().expect("playing mutex poisoned").iter().copied().collect();
+        let mut paused: Vec<(i64, String)> = self.paused.lock().expect("paused mutex poisoned").iter().map(|(id, why)| (*id, why.clone())).collect();
+        let mut timers: Vec<(i64, u32, i64)> = self.timers.lock().expect("timers mutex poisoned").iter().map(|(id, (round, at))| (*id, *round, *at)).collect();
+        playing.sort_unstable();
+        paused.sort();
+        timers.sort_by_key(|timer| timer.2);
+        TableStatus { playing, paused, timers }
+    }
+
     pub fn is_playing(&self, game_id: i64) -> bool {
         self.playing.lock().expect("playing mutex poisoned").contains(&game_id)
     }
@@ -347,7 +359,8 @@ impl Tables {
         let members = store::members(&self.db, game.id)?;
         let players: Vec<_> = members.iter().map(Member::player).collect();
         let rounds = store::engine_rounds(&store::rounds(&self.db, game.id)?);
-        let dm = Dm { anthropic, usage: &self.usage, rate_limit: &self.rate_limit, model: &self.model, effort: self.effort.as_deref() };
+        let limits = self.settings.get();
+        let dm = Dm { anthropic, usage: &self.usage, rate_limit: &self.rate_limit, model: &limits.model, effort: limits.effort.as_deref() };
         // The round is shown as it's written: each roll as it's made, and the
         // narration a few times a second.
         let last_told = Mutex::new((None::<Instant>, 0usize));
@@ -363,7 +376,7 @@ impl Tables {
         let guide = game.prompt_id.as_deref().and_then(|id| self.prompts.iter().find(|prompt| prompt.id == id)).map(crate::prompts::guide).unwrap_or_default();
         let played = dm.play_live(&game.engine(tone, guide), &players, &rounds, &actions, &on_progress).await;
         self.hub.clear_draft(game.id);
-        for (kind, data) in played.log_entries(&self.model, self.effort.as_deref()) {
+        for (kind, data) in played.log_entries(&limits.model, limits.effort.as_deref()) {
             self.log(&game, kind, data);
         }
         if let Err(err) = store::save_usage(&self.db, &self.usage.snapshot()) {

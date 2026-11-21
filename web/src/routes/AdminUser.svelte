@@ -30,6 +30,13 @@
     await load();
   }
 
+  let signedOut = $state<number | null>(null);
+
+  async function signOut() {
+    signedOut = (await post<{ sessions_ended: number }>(`/admin/users/${id}/sign-out`)).sessions_ended;
+    await load();
+  }
+
   async function setDisabled(disabled: boolean) {
     await post(`/admin/users/${id}/disabled`, { disabled });
     await load();
@@ -62,6 +69,9 @@
         <p class="faint">{user.email} · #{user.id}</p>
       </div>
       <div class="actions">
+        {#if !user.disabled_at && detail.sessions.length}
+          <ConfirmButton label="Sign out everywhere" question="End all their sessions? They can sign in again." yes="Sign out" danger={false} onconfirm={signOut} />
+        {/if}
         {#if user.disabled_at}
           <ConfirmButton label="Turn back on" question="Let them sign in again?" yes="Turn on" danger={false} onconfirm={() => setDisabled(false)} />
         {:else if user.id !== session.user?.id}
@@ -69,6 +79,9 @@
         {/if}
       </div>
     </header>
+    {#if signedOut !== null}
+      <p class="faint">Signed out of {signedOut} {signedOut === 1 ? "session" : "sessions"}.</p>
+    {/if}
     {#if user.disabled_at}
       <p class="notice">Turned off {relativeTime(user.disabled_at)} ({when(user.disabled_at)}). They can't sign in, and were signed out everywhere.</p>
     {/if}

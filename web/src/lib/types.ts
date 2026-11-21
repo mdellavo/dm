@@ -36,6 +36,8 @@ export interface AdminPanel {
     cost_limit_usd: number | null;
     game_cost_limit_usd: number | null;
     user_daily_cost_usd: number | null;
+    max_active_games: number;
+    max_games_per_user: number;
   };
 }
 

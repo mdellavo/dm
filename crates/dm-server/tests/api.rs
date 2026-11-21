@@ -1304,3 +1304,70 @@ async fn admins_api_tokens_work_only_for_the_admin_api_and_only_while_theirs() {
     assert_eq!(with_token(reqwest::Method::GET, "/api/admin", &token).send().await.unwrap().status(), StatusCode::NOT_FOUND);
     assert_eq!(alice.get("/api/admin/tokens").await.1["tokens"], json!([]));
 }
+
+#[tokio::test]
+async fn admins_change_settings_live_see_status_and_errors_sign_players_out_and_every_change_is_audited() {
+    let admins = std::env::temp_dir().join(format!("dm-admins-settings-{}", std::process::id()));
+    std::fs::write(&admins, "alice@example.com\n").unwrap();
+    let file = admins.clone();
+    let server = serve_with(move |config| config.admins_file = Some(file)).await;
+    let (alice, slug, _) = started_game(&server).await;
+    let bob = sign_in(&server, "bob@example.com", Some("Bob"), false).await;
+    let (_, token) = alice.post("/api/admin/tokens", json!({"name": "Claude"})).await;
+    let token = token["token"].as_str().unwrap().to_string();
+    let http = reqwest::Client::new();
+
+    // Only admins.
+    assert_eq!(bob.get("/api/admin/settings").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.post("/api/admin/settings", json!({"set": {"max_active_games": 1}})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.get("/api/admin/status").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.get("/api/admin/errors").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.get("/api/admin/audit").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(bob.post("/api/admin/users/1/sign-out", json!({})).await.0, StatusCode::NOT_FOUND);
+
+    // A change takes effect at once: Bob can't start a game once only one may run.
+    let (status, settings) = alice.get("/api/admin/settings").await;
+    assert_eq!((status, settings["current"]["max_active_games"].as_u64()), (StatusCode::OK, Some(10)));
+    let (status, changed) = alice.post("/api/admin/settings", json!({"set": {"max_active_games": 1, "cost_limit_usd": 50}})).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["current"]["cost_limit_usd"], 50.0);
+    assert_eq!(changed["overridden"], json!(["cost_limit_usd", "max_active_games"]));
+    assert_eq!(bob.post("/api/games", json!({"premise": "a cave"})).await.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(alice.get("/api/admin").await.1["settings"]["max_active_games"], 1);
+    // Wrong values change nothing; reset goes back to the environment's.
+    assert_eq!(alice.post("/api/admin/settings", json!({"set": {"max_active_games": 5, "effort": "extreme"}})).await.0, StatusCode::BAD_REQUEST);
+    let reset = http.post(format!("{}/api/admin/settings", server.base)).bearer_auth(&token).json(&json!({"reset": ["max_active_games"]})).send().await.unwrap();
+    assert_eq!(reset.status(), StatusCode::OK);
+    assert_eq!(bob.post("/api/games", json!({"premise": "a cave"})).await.0, StatusCode::CREATED);
+
+    // Status says what's going on.
+    let (status, report) = alice.get("/api/admin/status").await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert_eq!(report["claude"]["cost_limit_usd"], 50.0);
+    assert_eq!(report["claude"]["over_cost_limit"], false);
+    assert!(report["uptime_secs"].is_i64() && report["last_hour"]["errors"].is_u64(), "{report}");
+    assert_eq!(alice.get("/api/admin/errors?errors_only=true&minutes=60").await.0, StatusCode::OK);
+
+    // Signing Bob out everywhere ends his session but leaves his account on.
+    let (status, ended) = alice.post("/api/admin/users/2/sign-out", json!({})).await;
+    assert_eq!((status, ended["sessions_ended"].as_u64()), (StatusCode::OK, Some(1)), "{ended}");
+    assert_eq!(bob.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
+    let bob_again = sign_in(&server, "bob@example.com", None, false).await;
+    assert_eq!(bob_again.get("/api/me").await.0, StatusCode::OK);
+    assert_eq!(alice.post("/api/admin/users/999/sign-out", json!({})).await.0, StatusCode::NOT_FOUND);
+
+    // Every change is in the audit log, with how it was made.
+    alice.post(&format!("/api/admin/games/{slug}/end"), json!({})).await;
+    let (_, audit) = alice.get("/api/admin/audit").await;
+    let entries = audit["entries"].as_array().unwrap();
+    let actions: Vec<&str> = entries.iter().map(|entry| entry["action"].as_str().unwrap()).collect();
+    assert_eq!(actions, ["end_game", "sign_out_everywhere", "change_settings", "change_settings", "create_token"], "{audit}");
+    assert_eq!(entries[0]["target"], format!("game {slug}"));
+    assert_eq!(entries[0]["admin"], "alice@example.com");
+    assert!(entries[2]["via"].as_str().unwrap().starts_with("token "), "{}", entries[2]);
+    assert_eq!(entries[2]["detail"]["reset"], json!(["max_active_games"]));
+    assert_eq!(entries[3]["via"], "page");
+    assert_eq!(entries[3]["detail"]["after"]["max_active_games"], 1);
+    let (_, older) = alice.get(&format!("/api/admin/audit?limit=2&before={}", entries[1]["id"])).await;
+    assert_eq!(older["entries"].as_array().unwrap().len(), 2);
+}

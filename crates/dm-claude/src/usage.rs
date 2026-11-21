@@ -146,6 +146,11 @@ impl UsageTracker {
         *failures
     }
 
+    /// The estimated spend so far, in dollars.
+    pub fn cost_usd(&self) -> f64 {
+        self.inner.lock().expect("usage mutex poisoned").overall.estimated_cost_usd
+    }
+
     /// Whether spend has reached the cost limit. Always false without one.
     pub fn over_cost_limit(&self) -> bool {
         self.cost_limit_usd.is_some_and(|limit| self.inner.lock().expect("usage mutex poisoned").overall.estimated_cost_usd >= limit)

@@ -215,6 +215,26 @@ const MIGRATIONS: &[&str] = &["
         last_used_at INTEGER,
         revoked_at INTEGER
     );
+", "
+    -- Settings an admin changed while the server ran (spending limits, the model),
+    -- each a JSON value, overriding the environment's.
+    CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        updated_by INTEGER REFERENCES users (id)
+    );
+    -- What admins did, from the admin page or with an API token.
+    CREATE TABLE admin_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        admin_id INTEGER NOT NULL REFERENCES users (id),
+        via TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT,
+        detail_json TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX admin_audit_at ON admin_audit (at);
 "];
 
 #[derive(Debug)]

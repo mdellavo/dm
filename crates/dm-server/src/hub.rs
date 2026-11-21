@@ -244,6 +244,14 @@ impl Hub {
         online
     }
 
+    /// Every game someone has open: its ID, who's in it, and how many spectators.
+    pub fn everyone_here(&self) -> Vec<(i64, Vec<i64>, usize)> {
+        let games: Vec<i64> = self.here.lock().expect("presence mutex poisoned").keys().copied().collect();
+        let mut here: Vec<_> = games.into_iter().map(|id| (id, self.online(id), self.watching(id))).filter(|(_, online, watching)| !online.is_empty() || *watching > 0).collect();
+        here.sort_by_key(|(id, _, _)| *id);
+        here
+    }
+
     fn presence_changed(&self, game_id: i64) {
         let _ = self.sender(game_id).send(Signal::Presence { online: self.online(game_id), watching: self.watching(game_id) });
     }

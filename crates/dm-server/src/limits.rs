@@ -51,6 +51,8 @@ type Window = (Instant, u32);
 #[derive(Default)]
 pub struct RateLimiter {
     windows: Mutex<HashMap<Key, Window>>,
+    /// How many times each limit has refused someone since the server started.
+    refused: Mutex<HashMap<&'static str, u64>>,
 }
 
 /// Past this many windows, expired ones are swept out.
@@ -71,10 +73,22 @@ impl RateLimiter {
             *window = (now, 0);
         }
         if window.1 >= limit.count {
+            drop(windows);
+            *self.refused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(limit.name).or_default() += 1;
             return Err(ApiError::TooMany(limit.message.to_string()));
         }
         window.1 += 1;
         Ok(())
+    }
+}
+
+impl RateLimiter {
+    /// How many times each limit has refused someone since the server started, most
+    /// first.
+    pub fn refusals(&self) -> Vec<(&'static str, u64)> {
+        let mut refused: Vec<_> = self.refused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().map(|(name, count)| (*name, *count)).collect();
+        refused.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        refused
     }
 }
 

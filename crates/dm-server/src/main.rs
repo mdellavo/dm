@@ -18,9 +18,17 @@ async fn main() -> Result<()> {
         println!("DM_VAPID_PRIVATE_KEY={private}\n\nKeep that one secret. The public key, which browsers are given, is:\n{public}");
         return Ok(());
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,tower_http=warn".into()))
-        .init();
+    // Logs go to standard output, and warnings and errors are also kept in memory
+    // for the admin API (`recent_log`).
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::util::SubscriberInitExt;
+        tracing_subscriber::registry()
+            .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,tower_http=warn".into()))
+            .with(tracing_subscriber::fmt::layer())
+            .with(dm_server::recent_log::RecentLog)
+            .init();
+    }
     let config = Config::from_env()?;
     let anthropic = match dm_claude::api_key() {
         Some(key) => {

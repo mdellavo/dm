@@ -47,21 +47,23 @@ fn listed(text: &str, email: &str) -> bool {
 }
 
 /// A signed-in admin, by their session or an API token (`Authorization: Bearer`,
-/// for tools like dm-mcp). Anyone else gets a 404, as if there were no panel.
-pub struct Admin(pub User);
+/// for tools like dm-mcp). Anyone else gets a 404, as if there were no panel. The
+/// second part says how they came, for the audit log: "page", or which token.
+pub struct Admin(pub User, pub String);
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let user = match bearer(&parts.headers) {
+        let (user, via) = match bearer(&parts.headers) {
             Some(token) => {
-                let (id, email, display_name) = store::user_for_api_token(&state.db, token)?.ok_or(ApiError::NotFound)?;
-                User { id, email, display_name }
+                let owner = store::user_for_api_token(&state.db, token)?.ok_or(ApiError::NotFound)?;
+                let via = format!("token {} ({})", owner.token_id, owner.token_name);
+                (User { id: owner.user_id, email: owner.email, display_name: owner.display_name }, via)
             }
-            None => User::from_request_parts(parts, state).await?,
+            None => (User::from_request_parts(parts, state).await?, "page".to_string()),
         };
-        if is_admin(state.config.admins_file.as_deref(), &user.email) { Ok(Self(user)) } else { Err(ApiError::NotFound) }
+        if is_admin(state.config.admins_file.as_deref(), &user.email) { Ok(Self(user, via)) } else { Err(ApiError::NotFound) }
     }
 }
 
@@ -76,8 +78,16 @@ impl FromRequestParts<AppState> for AdminSession {
         if bearer(&parts.headers).is_some() {
             return Err(ApiError::NotFound);
         }
-        let Admin(user) = Admin::from_request_parts(parts, state).await?;
+        let Admin(user, _) = Admin::from_request_parts(parts, state).await?;
         Ok(Self(user))
+    }
+}
+
+/// Notes in the audit log something an admin did. A failure to note it is logged,
+/// but doesn't undo what was done.
+fn audit(state: &AppState, me: &User, via: &str, action: &str, target: Option<&str>, detail: Value) {
+    if let Err(err) = store::audit(&state.db, me.id, via, action, target, &detail) {
+        tracing::error!(err = format!("{err:#}"), action, "couldn't write to the audit log");
     }
 }
 
@@ -126,6 +136,7 @@ pub async fn create_token(State(state): State<AppState>, AdminSession(me): Admin
     }
     let (row, token) = store::create_api_token(&state.db, me.id, name)?;
     tracing::info!(admin = me.id, token = row.id, "made an API token");
+    audit(&state, &me, "page", "create_token", Some(&format!("token {}", row.id)), json!({"name": name}));
     Ok(Json(json!({ "token": token, "row": row })))
 }
 
@@ -135,23 +146,17 @@ pub async fn revoke_token(State(state): State<AppState>, AdminSession(me): Admin
         return Err(ApiError::NotFound);
     }
     tracing::info!(admin = me.id, token = id, "revoked an API token");
+    audit(&state, &me, "page", "revoke_token", Some(&format!("token {id}")), json!({}));
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Everything the panel shows.
 pub async fn overview(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<Value>> {
-    let config = &state.config;
     Ok(Json(json!({
         "totals": store::totals(&state.db)?,
         "days": store::days(&state.db, DAYS)?,
         "recent_games": store::recent_games(&state.db, RECENT_GAMES)?,
-        "settings": {
-            "model": config.model,
-            "effort": config.effort,
-            "cost_limit_usd": config.cost_limit_usd,
-            "game_cost_limit_usd": config.game_cost_limit_usd,
-            "user_daily_cost_usd": config.user_daily_cost_usd,
-        },
+        "settings": state.tables.settings.get(),
     })))
 }
 
@@ -193,13 +198,15 @@ pub struct Disabling {
 
 /// POST /admin/users/{id}/disabled: turns an account off (signing it out everywhere)
 /// or back on. Admins can't turn themselves off.
-pub async fn set_disabled(State(state): State<AppState>, Admin(me): Admin, Path(id): Path<i64>, Json(request): Json<Disabling>) -> ApiResult<Json<Value>> {
+pub async fn set_disabled(State(state): State<AppState>, Admin(me, via): Admin, Path(id): Path<i64>, Json(request): Json<Disabling>) -> ApiResult<Json<Value>> {
     if id == me.id && request.disabled {
         return Err(ApiError::BadRequest("You can't turn off your own account.".to_string()));
     }
     let user = store::user(&state.db, crate::db::now_ms(), id)?.ok_or(ApiError::NotFound)?;
     store::set_disabled(&state.db, id, request.disabled)?;
     tracing::info!(admin = me.id, user = id, email = %user.email, disabled = request.disabled, "an admin changed an account");
+    let action = if request.disabled { "disable_account" } else { "enable_account" };
+    audit(&state, &me, &via, action, Some(&format!("user {id}")), json!({"email": user.email}));
     Ok(Json(json!({"disabled": request.disabled})))
 }
 
@@ -274,11 +281,12 @@ pub async fn game(State(state): State<AppState>, _admin: Admin, Path(slug): Path
 }
 
 /// POST /admin/games/{slug}/end: ends a game for everyone.
-pub async fn end_game(State(state): State<AppState>, Admin(me): Admin, Path(slug): Path<String>) -> ApiResult<StatusCode> {
+pub async fn end_game(State(state): State<AppState>, Admin(me, via): Admin, Path(slug): Path<String>) -> ApiResult<StatusCode> {
     let game = game_row(&state, &slug)?;
     if store::end(&state.db, game.id)? {
         state.tables.log(&game, "end", json!({"reason": "ended by an admin", "admin": me.id, "rounds": game.round}));
         state.hub.publish(game.id, "game_over", json!({"reason": "The people who run the game ended it."}))?;
+        audit(&state, &me, &via, "end_game", Some(&format!("game {slug}")), json!({"round": game.round}));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -287,7 +295,7 @@ pub async fn end_game(State(state): State<AppState>, Admin(me): Admin, Path(slug
 /// with their character, and bans them from it, so they can't join again by an
 /// invite or a request until an admin lets them back in. Whoever made it can't be
 /// taken out; ending the game does that.
-pub async fn remove_member(State(state): State<AppState>, Admin(me): Admin, Path((slug, user_id)): Path<(String, i64)>) -> ApiResult<StatusCode> {
+pub async fn remove_member(State(state): State<AppState>, Admin(me, via): Admin, Path((slug, user_id)): Path<(String, i64)>) -> ApiResult<StatusCode> {
     let game = game_row(&state, &slug)?;
     let member = store::members(&state.db, game.id)?.into_iter().find(|member| member.user_id == user_id).ok_or(ApiError::NotFound)?;
     if member.role == store::OWNER {
@@ -298,17 +306,19 @@ pub async fn remove_member(State(state): State<AppState>, Admin(me): Admin, Path
         state.tables.log(&game, "member_removed", json!({"user": user_id, "name": member.name, "admin": me.id, "banned": true}));
         state.hub.publish(game.id, "member_left", json!({"user_id": user_id, "name": member.name}))?;
     }
+    audit(&state, &me, &via, "remove_player", Some(&format!("game {slug}")), json!({"user": user_id, "name": member.name, "banned": true}));
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// POST /admin/games/{slug}/bans/{user_id}/remove: lets a banned player join the
 /// game again (by an invite or a request, like anyone else).
-pub async fn unban(State(state): State<AppState>, Admin(me): Admin, Path((slug, user_id)): Path<(String, i64)>) -> ApiResult<StatusCode> {
+pub async fn unban(State(state): State<AppState>, Admin(me, via): Admin, Path((slug, user_id)): Path<(String, i64)>) -> ApiResult<StatusCode> {
     let game = game_row(&state, &slug)?;
     if !store::unban(&state.db, game.id, user_id)? {
         return Err(ApiError::NotFound);
     }
     state.tables.log(&game, "unbanned", json!({"user": user_id, "admin": me.id}));
+    audit(&state, &me, &via, "unban_player", Some(&format!("game {slug}")), json!({"user": user_id}));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -377,4 +387,109 @@ mod tests {
         assert!(!listed(text, ""), "a blank line isn't an empty address");
         assert!(!listed("# ada@example.com", "ada@example.com"), "comments don't count");
     }
+}
+
+#[derive(Deserialize)]
+pub struct SettingsChange {
+    /// Settings to change, by name, to their new values.
+    #[serde(default)]
+    set: serde_json::Map<String, Value>,
+    /// Settings to set back to the environment's.
+    #[serde(default)]
+    reset: Vec<String>,
+}
+
+/// GET /admin/settings: the settings now (spending limits, the model and effort,
+/// how many games may run), the environment's, and which an admin has changed.
+pub async fn settings(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<Value>> {
+    Ok(Json(state.tables.settings.describe()?))
+}
+
+/// POST /admin/settings: changes settings, at once and for good (until reset).
+/// Checked whole: if any is wrong, none changes.
+pub async fn change_settings(State(state): State<AppState>, Admin(me, via): Admin, Json(change): Json<SettingsChange>) -> ApiResult<Json<Value>> {
+    if change.set.is_empty() && change.reset.is_empty() {
+        return Err(ApiError::BadRequest("Say which settings to set or reset.".to_string()));
+    }
+    let (before, after) = state.tables.settings.change(me.id, &change.set, &change.reset).map_err(ApiError::BadRequest)?;
+    tracing::info!(admin = me.id, ?before, ?after, "an admin changed the settings");
+    audit(&state, &me, &via, "change_settings", None, json!({"set": change.set, "reset": change.reset, "before": before, "after": after}));
+    // Raising a limit can unpause games; they're retried within a minute anyway.
+    Ok(Json(state.tables.settings.describe()?))
+}
+
+/// GET /admin/status: how the server is doing: its release and uptime, spend
+/// against the limit, rounds being played, games paused and why, rounds waiting on
+/// a timer, who's online, rate limits hit, and warnings and errors lately.
+pub async fn status(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<Value>> {
+    let now = crate::db::now_ms();
+    let slug = |id: i64| store::by_id(&state.db, id).ok().flatten().map(|game| game.slug).unwrap_or_else(|| format!("game {id}"));
+    let crate::play::TableStatus { playing, paused, timers } = state.tables.status();
+    let here = state.hub.everyone_here();
+    let limits = state.tables.settings.get();
+    let spent = state.tables.usage.cost_usd();
+    let (warnings, errors) = crate::recent_log::counts(now - 60 * 60 * 1000);
+    let release = std::env::current_exe().ok().and_then(|exe| exe.parent().and_then(|dir| dir.file_name()).map(|name| name.to_string_lossy().to_string()));
+    let database_bytes = std::fs::metadata(&state.config.database).map(|meta| meta.len()).ok();
+    Ok(Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "release": release,
+        "started_at": state.started_at,
+        "uptime_secs": (now - state.started_at) / 1000,
+        "database_bytes": database_bytes,
+        "claude": {
+            "api_key": state.tables.anthropic.is_some(),
+            "model": limits.model,
+            "effort": limits.effort,
+            "spent_usd": spent,
+            "cost_limit_usd": limits.cost_limit_usd,
+            "over_cost_limit": limits.cost_limit_usd.is_some_and(|limit| spent >= limit),
+            "rate_limited_for_secs": state.tables.rate_limit.remaining().map(|left| left.as_secs()),
+        },
+        "rounds_playing": playing.into_iter().map(slug).collect::<Vec<_>>(),
+        "paused": paused.into_iter().map(|(id, why)| json!({"game": slug(id), "why": why})).collect::<Vec<_>>(),
+        "timers": timers.into_iter().map(|(id, round, at)| json!({"game": slug(id), "round": round, "plays_in_secs": ((at - now) / 1000).max(0)})).collect::<Vec<_>>(),
+        "online": here.into_iter().map(|(id, players, watching)| json!({"game": slug(id), "players": players, "spectators": watching})).collect::<Vec<_>>(),
+        "rate_limits_hit": state.limiter.refusals().into_iter().map(|(name, count)| json!({"limit": name, "times": count})).collect::<Vec<_>>(),
+        "last_hour": {"warnings": warnings, "errors": errors},
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct ErrorsQuery {
+    /// Only errors, not warnings.
+    #[serde(default)]
+    errors_only: bool,
+    /// Only those from the last this many minutes.
+    minutes: Option<i64>,
+    limit: Option<usize>,
+}
+
+/// GET /admin/errors: the latest warnings and errors the server logged, newest
+/// first, from memory (so only since it last started).
+pub async fn errors(_admin: Admin, Query(query): Query<ErrorsQuery>) -> ApiResult<Json<Value>> {
+    let since = query.minutes.map(|minutes| crate::db::now_ms() - minutes.max(0) * 60_000);
+    Ok(Json(json!({ "lines": crate::recent_log::lines(query.errors_only, since, query.limit.unwrap_or(100).clamp(1, 500)) })))
+}
+
+#[derive(Deserialize)]
+pub struct AuditQuery {
+    limit: Option<u32>,
+    /// Only entries before this one, for the next page.
+    before: Option<i64>,
+}
+
+/// GET /admin/audit: what admins have done, newest first.
+pub async fn audit_log(State(state): State<AppState>, _admin: Admin, Query(query): Query<AuditQuery>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({ "entries": store::audit_log(&state.db, query.limit.unwrap_or(50).clamp(1, 500), query.before)? })))
+}
+
+/// POST /admin/users/{id}/sign-out: ends every session a player has, so they're
+/// signed out everywhere, without turning their account off.
+pub async fn sign_out(State(state): State<AppState>, Admin(me, via): Admin, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let user = store::user(&state.db, crate::db::now_ms(), id)?.ok_or(ApiError::NotFound)?;
+    let ended = store::end_sessions(&state.db, id)?;
+    tracing::info!(admin = me.id, user = id, ended, "an admin signed a player out everywhere");
+    audit(&state, &me, &via, "sign_out_everywhere", Some(&format!("user {id}")), json!({"email": user.email, "sessions": ended}));
+    Ok(Json(json!({ "sessions_ended": ended })))
 }

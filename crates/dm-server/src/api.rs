@@ -85,10 +85,11 @@ pub async fn create_game(State(state): State<AppState>, user: User, Json(new): J
     }
     state.limiter.check(limits::GAMES_PER_USER, &user.id.to_string())?;
     let (running, owned) = store::running_counts(&state.db, user.id)?;
-    if owned >= state.config.max_games_per_user {
+    let settings = state.tables.settings.get();
+    if owned >= settings.max_games_per_user {
         return Err(ApiError::TooMany(format!("You have {owned} games going. End one before starting another.")));
     }
-    if running >= state.config.max_active_games {
+    if running >= settings.max_active_games {
         return Err(ApiError::TooMany("There are as many games going as the server can run. Try again later.".to_string()));
     }
     // How the map is drawn follows from the story: its prompt's, or the premise's era.

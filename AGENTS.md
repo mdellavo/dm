@@ -479,6 +479,22 @@ script (`terraform/user_data.sh.tftpl`) and `deploy.sh`.
     tools are thin: a new admin power goes in `admin.rs` first, then gets a tool.
     Tools that change things are marked `destructiveHint`, so clients ask first.
     `game_log` leaves the system prompt and request bodies out unless `full`.
+  - **Settings** (`settings.rs`): the model, effort, spending limits and game
+    counts start from `Config`, and admins change them live (`/api/admin/settings`,
+    the admin page's Limits, `set_limits`). Changes are kept in the `settings`
+    table and override the environment until reset. Read them with
+    `tables.settings.get()`, never `config.model` or the like, or a change won't
+    take. The server-wide limit is checked in `Tables::pause_reason` against
+    `usage.cost_usd()`; the `UsageTracker` itself has no limit in the server.
+  - **The audit log** (`admin_audit`): every admin handler that changes something
+    calls `audit` with the `Admin` extractor's second part, "page" or the token
+    (`token 3 (Claude)`). A new admin power must too.
+  - **Status and errors:** `/api/admin/status` reads what's in memory (`Tables::status`,
+    `Hub::everyone_here`, `RateLimiter::refusals`). `recent_log.rs` is a `tracing`
+    layer, installed in `main.rs`, keeping the last 500 warnings and errors for
+    `/api/admin/errors`; tests and anything else without it simply have none.
+  - `POST /api/admin/users/{id}/sign-out` ends a player's sessions and leaves the
+    account on.
 - **Spectator links** (`/watch/{token}`) show a game to anyone, signed in or not.
   - The owner turns the link on (always as a new link, which stops the old one) or
     off through `POST /games/{slug}/watch`. Members see it as `watch_url`.
