@@ -258,8 +258,11 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     `tile_style` in `dm-cli/src/display.rs`
   - `INDOORS` in `lighting.ts` if it's under a roof, and `blocks_sight` and
     `BLOCKS` if it blocks sight and light
-- **Maps** are up to 32×24 (`MAX_WIDTH`, `MAX_HEIGHT`): fog keeps each row in a
-  `u32`, so 32 is as wide as they go.
+- **Maps** are up to 50×50 (`MAX_WIDTH`, `MAX_HEIGHT`). Fog keeps each row in a
+  `u64`, sent to players as a JSON number, which JavaScript holds exactly only up
+  to 2^53, so maps can never be wider than 53 (a compile-time check says so). The
+  web app reads the bits with arithmetic (`bit` in `lib/fog.ts`), never with `>>`
+  or `&`, which work on 32 bits.
 - **Props** (`GameState.props`) are scenery: a look on a square, with no name or
   story, up to `MAX_PROPS` (120). `place`, `clear_props` and `stamp` (a set piece
   from `dm-engine/src/sets.rs`) change them; a new map clears them. Claude gets

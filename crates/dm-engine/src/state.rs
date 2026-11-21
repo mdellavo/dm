@@ -9,8 +9,12 @@ use serde::{Deserialize, Serialize};
 use crate::sheet::{AbilityChanges, Sheet, SheetChanges};
 
 pub const MIN_SIZE: usize = 4;
-pub const MAX_WIDTH: usize = 32;
-pub const MAX_HEIGHT: usize = 24;
+/// The widest map. Fog keeps each row's squares as the bits of a `u64`, which
+/// reaches players as a JSON number: JavaScript holds those exactly only up to 2^53,
+/// so a map is never wider than 53.
+pub const MAX_WIDTH: usize = 50;
+pub const MAX_HEIGHT: usize = 50;
+const _: () = assert!(MAX_WIDTH <= 53, "fog rows must stay exact as JavaScript numbers");
 const MAX_ENTITIES: usize = 30;
 /// Scenery placed with `place` or `stamp`: drawn, but not tracked.
 pub const MAX_PROPS: usize = 120;
@@ -125,10 +129,10 @@ pub struct GameState {
     /// Squares the party has seen on this map, a bit per square in each row's
     /// number. Empty in worlds saved before fog of war (see `fog`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub explored: Vec<u32>,
+    pub explored: Vec<u64>,
     /// Squares in the party's sight now, the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub visible: Vec<u32>,
+    pub visible: Vec<u64>,
     /// The weather outdoors, from `WEATHERS`, or none for clear skies. The web app
     /// draws it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -707,7 +711,7 @@ mod tests {
         let view = state.party_view();
         assert_eq!(view.props, [Prop { look: "crate".into(), x: 1, y: 1 }], "the far corner is out of sight");
         state.apply(&changes(r#"[{"op": "reveal"}]"#)).unwrap();
-        assert!(state.explored_square(MAX_WIDTH - 1, MAX_HEIGHT - 1), "a 32-wide map's last column");
+        assert!(state.explored_square(MAX_WIDTH - 1, MAX_HEIGHT - 1), "the widest map's last column");
     }
 
     #[test]
@@ -896,7 +900,7 @@ mod tests {
         for (json, error) in [
             (r#"[{"op": "move", "id": "alice", "x": 40, "y": 0}]"#, "off the 16x10 map"),
             (r#"[{"op": "move", "id": "bob", "x": 1, "y": 1}]"#, "nothing on the map is called bob"),
-            (r#"[{"op": "set_map", "rows": ["....", "..."]}]"#, "must be 4 to 32 wide"),
+            (r#"[{"op": "set_map", "rows": ["....", "..."]}]"#, "must be 4 to 50 wide"),
             (r#"[{"op": "set_map", "rows": ["....", "...", "....", "...."]}]"#, "row 1 isn't 4 characters"),
             (r#"[{"op": "set_map", "rows": ["....", "....", "....", "...."]}]"#, "alice is at (2, 8), off the new map"),
             (r#"[{"op": "remove", "id": "alice"}]"#, "can't be removed"),

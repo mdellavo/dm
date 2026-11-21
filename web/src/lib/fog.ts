@@ -5,7 +5,9 @@
 
 import type { GameState } from "./types";
 
-const bit = (row: number | undefined, x: number) => ((row ?? 0) >>> x) & 1;
+/// A square's bit in a fog row. Rows are up to 50 bits, past what JavaScript's bit
+/// operators (32 bits) reach, so they're read with arithmetic, which is exact to 2^53.
+export const bit = (row: number | undefined, x: number) => Math.floor((row ?? 0) / 2 ** x) % 2;
 
 /// Whether a square is remembered but not in sight now.
 export function remembered(state: GameState, x: number, y: number): boolean {
@@ -23,7 +25,7 @@ export function visible(state: GameState, x: number, y: number): boolean {
 export function exploredCount(state: GameState): number {
   return (state.explored ?? []).reduce((sum, row) => {
     let count = 0;
-    for (let bits = row >>> 0; bits; bits &= bits - 1) count++;
+    for (let bits = row; bits > 0; bits = Math.floor(bits / 2)) count += bits % 2;
     return sum + count;
   }, 0);
 }

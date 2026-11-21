@@ -8,6 +8,7 @@
 // remembered, or never seen, which the shader draws as a cold, dim memory.
 
 import type { Entity, GameState } from "../types";
+import { bit } from "../fog";
 
 /// Texels a square, each way. Two gives soft edges without much work.
 export const TEXELS = 2;
@@ -116,7 +117,6 @@ export function lights(state: GameState): Light[] {
   return found;
 }
 
-const bit = (row: number | undefined, x: number) => ((row ?? 0) >>> x) & 1;
 
 /// What the party knows of a square: 1 in sight, 0.5 remembered, 0 never seen.
 /// Without fog, everything is in sight.

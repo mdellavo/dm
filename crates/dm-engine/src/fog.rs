@@ -2,7 +2,8 @@
 //! stand, and remembers the ground they've seen. The DM sees the whole world; the
 //! players are sent `GameState::party_view`.
 //!
-//! Each row's squares are bits of a `u32` (maps are at most 32 wide): `visible` is
+//! Each row's squares are bits of a `u64` (maps are at most `MAX_WIDTH` wide, which
+//! keeps them exact as JavaScript numbers): `visible` is
 //! what's in sight now, and `explored` everything seen since the party came to this
 //! map. A world with no `explored` rows predates fog, and shows everything.
 
@@ -55,7 +56,7 @@ impl GameState {
     pub fn look(&mut self) {
         self.start_fog();
         let eyes: Vec<(usize, usize)> = self.entities.iter().filter(|entity| entity.kind == Kind::Player).map(|entity| (entity.x, entity.y)).collect();
-        let mut visible = vec![0u32; self.height];
+        let mut visible = vec![0u64; self.height];
         for (ex, ey) in eyes {
             for (y, row) in visible.iter_mut().enumerate() {
                 for x in 0..self.width {
@@ -111,7 +112,7 @@ impl GameState {
         if self.explored.len() == self.height && self.visible.len() == self.height {
             return;
         }
-        let whole = if self.explored.is_empty() { u32::MAX >> (32 - self.width.clamp(1, 32)) } else { 0 };
+        let whole = if self.explored.is_empty() { u64::MAX >> (64 - self.width.clamp(1, 64)) } else { 0 };
         self.explored = vec![whole; self.height];
         self.visible = vec![0; self.height];
     }
@@ -161,6 +162,26 @@ mod tests {
 
     fn changes(json: &str) -> Vec<Change> {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn sees_past_the_32nd_column_on_a_big_map() {
+        use crate::state::{MAX_HEIGHT, MAX_WIDTH};
+        let mut state = GameState::new(&[("u1".to_string(), "Alice".to_string(), "alice".to_string())]);
+        let rows = vec![".".repeat(MAX_WIDTH); MAX_HEIGHT];
+        let far = MAX_WIDTH - 2;
+        state
+            .apply(&[Change::SetMap { rows }, Change::Move { id: "alice".into(), x: far, y: MAX_HEIGHT - 2 }])
+            .unwrap();
+        assert!(state.in_sight(MAX_WIDTH - 1, MAX_HEIGHT - 1) && state.in_sight(far - 6, MAX_HEIGHT - 2));
+        assert!(!state.in_sight(far - 8, MAX_HEIGHT - 2) && !state.explored_square(0, 0));
+        // The rows reach players as JSON numbers, which must stay exact in JavaScript.
+        let json = serde_json::to_value(state.party_view()).unwrap();
+        for row in json["explored"].as_array().unwrap() {
+            assert!(row.as_u64().unwrap() < 1 << 53, "{row}");
+        }
+        let widest = json["explored"][MAX_HEIGHT - 1].as_u64().unwrap();
+        assert_eq!(widest >> (MAX_WIDTH - 1) & 1, 1, "the last column is explored");
     }
 
     /// Alice in the left room; a wall with a door between it and the right room,

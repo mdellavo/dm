@@ -71,7 +71,9 @@ what's on it, so the ground does much of the work:
   across. High ground ('h') makes hills, ledges, stages, and daises.
 - Shape the space: rooms with doors, more than one way through, corners to hide in,
   and choke points for a fight. Outdoors, let trees, rock, and water make edges and
-  paths rather than a flat open field. Use most of the map, up to 32 by 24.
+  paths rather than a flat open field. Maps go up to 50 by 50: a room or a ship
+  needs less, while a town, a forest or a battlefield can use the room. Every
+  square is in each round's prompt, so don't make a map bigger than the scene.
 - Hide something worth finding off the obvious path: a cache, a side room, a
   shortcut, a clue.
 - Dress the scene with props: tables and chairs in a tavern, stalls in a market,
