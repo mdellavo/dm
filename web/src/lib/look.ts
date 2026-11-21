@@ -98,30 +98,73 @@ export function memberColour(state: GameState | null | undefined, members: Membe
 /// Words that start or end many names, so a name isn't recognised by them alone.
 const TITLES = new Set(["the", "a", "an", "of", "sir", "dame", "lady", "lord", "captain", "colonel", "general", "sergeant", "doctor", "dr", "mr", "mrs", "ms", "miss", "king", "queen", "prince", "princess", "brother", "sister", "father", "mother", "old", "young", "little", "big", "great", "agent", "officer", "detective", "professor"]);
 
-/// Narration (as HTML) with the players' characters' names in their colours: the
-/// whole name, or a word of it that's theirs alone, like "Forbin" for "Colonel
-/// Forbin". Only text is touched, never tags.
-export function colourNames(html: string, state: GameState | null | undefined): string {
+/// Narration (as HTML) with the names of what's in the world marked: players'
+/// characters in their own colours, and monsters, people, items and places by
+/// kind (`name monster` and so on, which the story colours), each carrying its
+/// description, if it has one, for a tip. A name matches whole, or by a word of it
+/// that's its alone, like "Forbin" for "Colonel Forbin". Only text is touched,
+/// never tags.
+export function markNames(html: string, state: GameState | null | undefined): string {
   if (!state) return html;
-  const players = state.entities.filter((entity) => entity.kind === "player");
-  const found = new Map<string, string>();
-  const words = new Map<string, string[]>();
-  for (const entity of players) {
-    const name = entity.name.trim();
-    if (name.length < 2) continue;
-    const tint = playerColour(state, entity.id);
-    found.set(escape(name).toLowerCase(), tint);
+  interface Named { kind: Kind; colour: string | null; tip: string | null }
+  const found = new Map<string, Named>();
+  const words = new Map<string, Named[]>();
+  const learn = (name: string, named: Named) => {
+    name = name.trim();
+    if (name.length < 3) return;
+    const key = escape(name).toLowerCase();
+    // A player's colour wins over anything else of the same name.
+    if (!found.has(key) || named.kind === "player") found.set(key, named);
     for (const word of name.split(/\s+/)) {
-      if (word.length < 3 || TITLES.has(word.toLowerCase())) continue;
-      words.set(word.toLowerCase(), [...(words.get(word.toLowerCase()) ?? []), tint]);
+      if (word.length < 4 || TITLES.has(word.toLowerCase())) continue;
+      const lower = escape(word).toLowerCase();
+      words.set(lower, [...(words.get(lower) ?? []), named]);
     }
+  };
+  for (const entity of state.entities) {
+    learn(entity.name, { kind: entity.kind, colour: entity.kind === "player" ? playerColour(state, entity.id) : null, tip: entity.description ?? null });
   }
-  for (const [word, tints] of words) if (tints.length === 1 && !found.has(word)) found.set(escape(word), tints[0]!);
+  for (const entity of state.entities) {
+    for (const item of entity.items ?? []) learn(item, { kind: "item", colour: null, tip: itemDescription(state, item) ?? null });
+  }
+  for (const [word, named] of words) if (named.length === 1 && !found.has(word)) found.set(word, named[0]!);
   if (!found.size) return html;
   const names = [...found.keys()].sort((a, b) => b.length - a.length).map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${names.join("|")})(?![\\p{L}\\p{N}])`, "giu");
   return html
     .split(/(<[^>]*>)/)
-    .map((part) => (part.startsWith("<") ? part : part.replace(pattern, (name) => `<span class="pc" style="color:${found.get(name.toLowerCase())}">${name}</span>`)))
+    .map((part) =>
+      part.startsWith("<")
+        ? part
+        : part.replace(pattern, (name) => {
+            const named = found.get(name.toLowerCase())!;
+            const style = named.colour ? ` style="color:${named.colour}"` : "";
+            const tip = named.tip ? ` data-tip="${escape(named.tip)}" tabindex="0"` : "";
+            return `<span class="name ${named.kind}"${style}${tip}>${name}</span>`;
+          }),
+    )
     .join("");
 }
+
+/// A small sign for a condition, or "•" for one without: on the map over heads,
+/// and on the party's cards and sheets.
+export function conditionMark(condition: string): string {
+  const words = condition.toLowerCase();
+  return CONDITION_MARKS.find(([pattern]) => pattern.test(words))?.[1] ?? "•";
+}
+
+const CONDITION_MARKS: [RegExp, string][] = [
+  [/poison|sick|diseas/, "☠"],
+  [/prone|knocked down/, "⤓"],
+  [/fright|fear|terrif/, "!"],
+  [/hidden|invisib|stealth/, "◌"],
+  [/stun|daze|paraly/, "✶"],
+  [/asleep|sleep|unconscious/, "z"],
+  [/charm/, "♥"],
+  [/burn|fire/, "🔥"],
+  [/frozen|chill|slow/, "❄"],
+  [/restrain|grappl|bound|entangl/, "⛓"],
+  [/bless|inspir|haste|shield|protect/, "✦"],
+  [/bleed/, "🩸"],
+  [/blind/, "◐"],
+];

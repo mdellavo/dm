@@ -273,7 +273,20 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **Player colours** (`PLAYER_COLOURS`, `playerColour` in `lib/look.ts`) mark a
   player everywhere: their ring and rim light on the map, their card, their name
   in chat and the story's actions (`memberColour`), and their character's name
-  in the narration (`colourNames`, which colours text only, never inside tags).
+  in the narration.
+- **Names in the narration** (`markNames` in `lib/look.ts`): players' characters
+  in their colours, and monsters, people, items (on the map or carried) and
+  places by kind (`.name.monster` and so on, coloured in `Story.svelte`). A name
+  matches whole or by a word that's its alone, text only, never inside tags.
+  Those with a description carry it (`data-tip`), and the story shows it in a
+  bubble on hover, focus or tap.
+- **The story's look** follows the tileset and tone (`Story.svelte`): fantasy is
+  warm with an illuminated first letter each round (none when a round opens on a
+  name), sci-fi a terminal, the present day plain print; horror and eerie stories
+  are typewritten with red, comedy and whimsy brighter.
+- **Item icons** (`ItemIcon.svelte`): a carried item's 3D model, rendered by the
+  map like the portraits (`portraits["item:<look>"]`), else its sprite.
+  Conditions show the map's mark beside them (`conditionMark`).
 - **Look names live in `assets/looks.json`.** The engine (`include_str!`) and the web
   app (a JSON import) both read it. Changing a look means updating every tileset
   manifest, and the model kits (`build-model-kits.py`). `cargo test -p dm-engine`

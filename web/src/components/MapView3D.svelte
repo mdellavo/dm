@@ -9,7 +9,7 @@
   // It's loaded on its own, so three.js isn't in the main bundle.
   import { portraits } from "../lib/portraits.svelte";
   import { onDestroy, onMount, untrack } from "svelte";
-  import { colour, markers, tile } from "../lib/look";
+  import { colour, conditionMark, markers, tile } from "../lib/look";
   import { happenings, type Happening } from "../lib/map/happenings";
   import { shotTimes } from "../lib/map/projectiles";
   import { Map3D, type Project } from "../lib/map/renderer3d";
@@ -226,26 +226,6 @@
       .filter((head) => head.health !== null || head.marks.length),
   );
 
-  /// A small sign for a condition, or nothing for one without.
-  function conditionMark(condition: string): string {
-    const words = condition.toLowerCase();
-    const MARKS: [RegExp, string][] = [
-      [/poison|sick|diseas/, "☠"],
-      [/prone|knocked down/, "⤓"],
-      [/fright|fear|terrif/, "!"],
-      [/hidden|invisib|stealth/, "◌"],
-      [/stun|daze|paraly/, "✶"],
-      [/asleep|sleep|unconscious/, "z"],
-      [/charm/, "♥"],
-      [/burn|fire/, "🔥"],
-      [/frozen|chill|slow/, "❄"],
-      [/restrain|grappl|bound|entangl/, "⛓"],
-      [/bless|inspir|haste|shield|protect/, "✦"],
-      [/bleed/, "🩸"],
-      [/blind/, "◐"],
-    ];
-    return MARKS.find(([pattern]) => pattern.test(words))?.[1] ?? "•";
-  }
 
   // New HTML over the map needs a frame to be placed.
   $effect(() => {

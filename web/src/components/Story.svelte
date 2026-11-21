@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { draftNarration, narration } from "../lib/format";
-  import { colourNames, memberColour } from "../lib/look";
+  import { markNames, memberColour } from "../lib/look";
   import type { Draft, GameState, MemberView, Pending, PlayedRound, Roll } from "../lib/types";
   import Dice, { landsAfter } from "./Dice.svelte";
 
@@ -15,6 +15,8 @@
     acting = [],
     onread = null,
     state: world = null,
+    tone = null,
+    tileset = null,
   }: {
     rounds: PlayedRound[];
     members: MemberView[];
@@ -24,9 +26,41 @@
     acting?: Pending[];
     /// Reads a round aloud, for its 🔊 button; none where it can't be.
     onread?: ((round: PlayedRound) => void) | null;
-    /// The world, for the players' colours.
+    /// The world, for the players' colours and the names in the narration.
     state?: GameState | null;
+    /// The game's tone and tileset, which set how the story looks: illuminated
+    /// for fantasy, a terminal for sci-fi, plain print for the present day;
+    /// typewritten for horror, brighter for comedy.
+    tone?: string | null;
+    tileset?: string | null;
   } = $props();
+
+  const family = $derived(/scifi/.test(tileset ?? "") ? "scifi" : /present/.test(tileset ?? "") ? "modern" : "fantasy");
+  const mood = $derived(tone === "horror" || tone === "eerie" ? "dread" : tone === "comedy" || tone === "whimsical" ? "bright" : "plain");
+
+  // A name in the narration with a description shows it on hover, focus or a tap,
+  // in a bubble fixed to the screen, as `Tip` does.
+  let tip = $state<{ text: string; left: number; top: number; above: boolean } | null>(null);
+  function named(event: Event): HTMLElement | null {
+    return (event.target as HTMLElement | null)?.closest?.<HTMLElement>(".name[data-tip]") ?? null;
+  }
+  function showTip(event: Event) {
+    const name = named(event);
+    if (!name) return;
+    const box = name.getBoundingClientRect();
+    const width = Math.min(260, innerWidth * 0.7);
+    const above = box.top > 90;
+    tip = { text: name.dataset.tip ?? "", left: Math.max(8, Math.min(box.left, innerWidth - width - 8)), top: above ? box.top - 6 : box.bottom + 6, above };
+  }
+  function hideTip(event: Event) {
+    if (named(event)) tip = null;
+  }
+  $effect(() => {
+    if (!tip) return;
+    const close = () => (tip = null);
+    addEventListener("scroll", close, { capture: true, passive: true });
+    return () => removeEventListener("scroll", close, { capture: true });
+  });
   let end: HTMLElement | undefined = $state();
 
   const nameOf = (userId: string) => members.find((member) => String(member.user_id) === userId)?.name;
@@ -114,7 +148,18 @@
   });
 </script>
 
-<div class="story card" bind:this={story}>
+<!-- svelte-ignore a11y_mouse_events_have_key_events, a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+  class="story card {family} {mood}"
+  bind:this={story}
+  onmouseover={showTip}
+  onmouseout={hideTip}
+  onfocusin={showTip}
+  onfocusout={hideTip}
+  onclick={showTip}
+  onkeydown={(event) => event.key === "Escape" && (tip = null)}
+>
+  {#if tip}<span class="name-tip" class:above={tip.above} role="tooltip" style:left="{tip.left}px" style:top="{tip.top}px">{tip.text}</span>{/if}
   {#if hidden > 0}
     <button class="quiet whole" aria-expanded={wholeStory} onclick={() => ((wholeStory = !wholeStory), (unfolded = new Set()))}>
       {wholeStory ? "Fold the earlier rounds" : `Show the whole story (${hidden} earlier ${hidden === 1 ? "round" : "rounds"})`}
@@ -123,6 +168,7 @@
   {#each rounds as round, index (round.round)}
     {@const live = round.round === awaited && round.round !== streamed}
     {@const times = timing(round.rolls.slice(0, FIRST_ROLLS))}
+    {@const html = markNames(narration(round.narration), world)}
     {#if folded(index, round)}
       <section class="round recap">
         <button class="unfold" aria-expanded="false" onclick={() => (unfolded = new Set(unfolded).add(round.round))}>
@@ -155,7 +201,7 @@
           {/if}
         </div>
       {/if}
-      <div class="narration" class:after-dice={live && round.rolls.length > 0} style:--after="{times.done}ms">{@html colourNames(narration(round.narration), world)}</div>
+      <div class="narration" class:after-dice={live && round.rolls.length > 0} class:named-start={html.startsWith('<p><span class="name')} style:--after="{times.done}ms">{@html html}</div>
     </section>
     {/if}
   {:else}
@@ -182,7 +228,7 @@
       {/if}
       {#if drafting?.text}
         <!-- Screen readers hear the round once it's done, not every few words. -->
-        <div class="narration writing" aria-hidden="true">{@html colourNames(draftNarration(drafting.text), world)}</div>
+        <div class="narration writing" aria-hidden="true">{@html markNames(draftNarration(drafting.text), world)}</div>
       {:else}
         <p class="muted"><span class="quill">✒︎</span> The DM is {drafting?.rolls.length ? "rolling the dice" : "thinking"}…</p>
       {/if}
@@ -214,7 +260,53 @@
   .narration { font-family: var(--serif); font-size: 1.1rem; line-height: 1.65; }
   .narration :global(p) { margin: 0 0 0.85em; }
   .narration :global(strong) { color: #f3d79c; font-weight: 600; }
-  .narration :global(.pc) { font-weight: 600; }
+  /* Names in the narration, by kind; players' carry their own colour. */
+  .narration :global(.name) { font-weight: 600; }
+  .narration :global(.name.monster) { color: #ff7b6e; }
+  .narration :global(.name.npc) { color: #f5a3c7; }
+  .narration :global(.name.item) { color: #e8c55a; }
+  .narration :global(.name.feature) { color: #c99af0; }
+  .narration :global(.name[data-tip]) { cursor: help; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; border-radius: 3px; }
+  .narration :global(.name[data-tip]:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .name-tip {
+    position: fixed; z-index: 30; width: max-content; max-width: min(260px, 70vw); padding: 0.45rem 0.6rem;
+    border: 1px solid var(--line); border-radius: 6px; background: rgb(20 20 24 / 0.97); box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+    color: var(--text); font: 400 0.82rem / 1.4 var(--sans); pointer-events: none;
+  }
+  .name-tip.above { transform: translateY(-100%); }
+
+  /* Fantasy: warm, like old paper, each round opening on an illuminated letter. */
+  .story.fantasy { background: radial-gradient(120% 80% at 50% 0%, rgb(243 215 156 / 0.07), transparent 70%), var(--surface); }
+  .fantasy .round:not(.recap):not(.thinking) .narration:not(.named-start) :global(p:first-child::first-letter) {
+    float: left; font-size: 3.2em; line-height: 0.85; padding: 0.06em 0.12em 0 0; font-weight: 700;
+    color: #f0c46a; text-shadow: 0 0 14px rgb(240 180 80 / 0.35), 0 2px 0 rgb(0 0 0 / 0.5);
+  }
+  .fantasy h2::before { content: "✦"; color: #e0a84f; font-size: 0.85em; }
+
+  /* Sci-fi: a terminal, cool and lit. */
+  .story.scifi { background: repeating-linear-gradient(0deg, rgb(120 220 255 / 0.025) 0 1px, transparent 1px 3px), radial-gradient(120% 80% at 50% 0%, rgb(80 200 255 / 0.07), transparent 70%), var(--surface); }
+  .scifi .narration { font-family: var(--mono); font-size: 0.95rem; line-height: 1.7; color: #d4ecf4; }
+  .scifi .narration :global(strong) { color: #7fe3ff; }
+  .scifi h2 { color: #5fd4ff; }
+  .scifi h2::before { content: "▸"; }
+  .scifi .unfold .when { color: #5fd4ff; }
+
+  /* The present day: plain print. */
+  .modern .narration { font-family: var(--sans); font-size: 1.02rem; line-height: 1.65; }
+  .modern .narration :global(strong) { color: #ffd27a; }
+
+  /* Horror and eerie stories: typewritten, colder, with red where it matters. */
+  .story.dread { background: radial-gradient(130% 90% at 50% 40%, transparent 50%, rgb(0 0 0 / 0.35)), var(--surface); }
+  .dread .narration { font-family: "American Typewriter", "Courier Prime", "Courier New", monospace; font-size: 1rem; line-height: 1.75; color: #d8d3cc; letter-spacing: 0.01em; }
+  .dread .narration :global(strong) { color: #e06a5a; }
+  .dread h2 { color: #c25a4c; }
+  .dread.fantasy .round:not(.recap):not(.thinking) .narration:not(.named-start) :global(p:first-child::first-letter) { color: #c25a4c; text-shadow: 0 2px 0 rgb(0 0 0 / 0.6); }
+  .dread.fantasy h2::before { content: "†"; color: #c25a4c; }
+
+  /* Comedy and whimsy: brighter colours. */
+  .bright .narration :global(strong) { color: #ffd65c; }
+  .bright.fantasy .round:not(.recap):not(.thinking) .narration:not(.named-start) :global(p:first-child::first-letter) { color: #ff8ad8; text-shadow: 0 0 14px rgb(255 138 216 / 0.4), 0 2px 0 rgb(0 0 0 / 0.5); }
+  .bright.fantasy h2::before { content: "✿"; color: #ff8ad8; }
   .rolls { display: grid; grid-template-columns: auto 1fr; gap: 0.45rem 0.9rem; margin: 0 0 1rem; }
   .more { grid-column: 1 / -1; justify-self: start; font-size: 0.85rem; padding-left: 0; }
   .after-dice { animation: appear 0.5s ease-out both; animation-delay: var(--after); }

@@ -380,6 +380,10 @@ the party cards show a portrait of each character rendered from its model.
 Sparks fly from blows, dust puffs up from misses, coins leap from money gained and
 spells swirl round their casters; a natural 20 lights the screen gold, a 1 gets a
 sad trombone, and each new area's name sweeps across the map as the party arrives.
+The story is styled to match, illuminated for fantasy, a terminal for sci-fi and
+typewritten for horror, with the names of characters, creatures and things in
+colour, their descriptions a hover away, and the party's items drawn from their
+models.
 
 `cargo test -p dm-engine` checks that every tileset draws every look and every
 kind of ground with tiles that exist on its sheets, and that every kit's models

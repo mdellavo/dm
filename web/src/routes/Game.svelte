@@ -364,6 +364,8 @@
             acting={live.playing}
             over={game.status === "over"}
             state={game.state}
+            tone={game.tone}
+            tileset={game.tileset}
             onread={speaker.supported ? (round) => game && readRound(round, game.state, game.tone) : null}
           />
           {#if awayFromLatest}

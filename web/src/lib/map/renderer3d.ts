@@ -24,7 +24,7 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { colour, markers, playerColour } from "../look";
-import { lookName, type Tileset, type TileRef } from "../tileset";
+import { itemLook, lookName, type Tileset, type TileRef } from "../tileset";
 import type { Effect, Entity, GameState } from "../types";
 import { happenings } from "./happenings";
 import { GRADE_SHADER, gradeFor } from "./grade";
@@ -1167,27 +1167,38 @@ export class Map3D {
   }
 
   /// A picture of each player's character from its model, once it has loaded,
-  /// and again whenever its model changes.
+  /// and again whenever its model changes; and an icon of each thing they carry
+  /// that has a model, under "item:" and its look.
   #portraits(state: GameState) {
     const models = this.#models;
     if (!this.onPortrait || !models) return;
+    const make = (key: string, model: Model | null, draw: () => string) => {
+      if (!model || this.#portraitsMade.get(key) === model.name) return;
+      this.#portraitsMade.set(key, model.name);
+      try {
+        this.onPortrait?.(key, draw());
+      } catch (error) {
+        console.warn("No picture of", key, error);
+      }
+    };
     for (const entity of state.entities) {
       if (entity.kind !== "player") continue;
       const model = models.look(lookName(state, entity), entity.id);
-      if (!model || this.#portraitsMade.get(entity.id) === model.name) continue;
-      this.#portraitsMade.set(entity.id, model.name);
-      try {
-        this.onPortrait(entity.id, this.#portrait(model, new THREE.Color(playerColour(state, entity.id))));
-      } catch (error) {
-        console.warn("No portrait:", error);
+      make(entity.id, model, () => this.#portrait(model!, new THREE.Color(playerColour(state, entity.id))));
+      for (const item of entity.items ?? []) {
+        const look = itemLook(item);
+        if (!look) continue;
+        const icon = models.look(look, look);
+        if (icon?.animated) continue;
+        make(`item:${look}`, icon, () => this.#portrait(icon!, new THREE.Color(0xffd890), true));
       }
     }
   }
 
   /// A model's head and shoulders, standing idle, lit from the front and edged in
   /// `colour` from behind, on a clear ground: a PNG data URL.
-  #portrait(model: Model, colour: THREE.Color): string {
-    const SIZE = 112;
+  #portrait(model: Model, colour: THREE.Color, whole = false): string {
+    const SIZE = whole ? 64 : 112;
     const DRAWN = SIZE * 3;
     const scene = new THREE.Scene();
     const object = model.animated ? cloneSkinned(model.object) : model.object.clone(true);
@@ -1210,7 +1221,7 @@ export class Map3D {
       mixer.clipAction(idle).play();
       mixer.update(0.4);
     }
-    object.rotation.y = 0.45;
+    object.rotation.y = whole ? 0.6 : 0.45;
     const key = new THREE.DirectionalLight(0xffffff, Math.PI * 0.9);
     key.position.set(1.5, 2, 3);
     const back = new THREE.DirectionalLight(colour, Math.PI * 1.8);
@@ -1221,11 +1232,21 @@ export class Map3D {
     const box = new THREE.Box3().setFromObject(object);
     const top = Number.isFinite(box.max.y) ? box.max.y : model.height;
     const height = Math.max(0.3, top - (Number.isFinite(box.min.y) ? box.min.y : 0));
-    const reach = Math.max(0.2, height * 0.46);
-    const focus = top - reach * 0.86;
     const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
-    camera.position.set(0, focus + height * 0.06, reach / Math.tan(THREE.MathUtils.degToRad(15)));
-    camera.lookAt(0, focus, 0);
+    if (whole) {
+      // The whole thing, seen a little from above.
+      const centre = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const across = Math.max(0.05, size.x, size.y, size.z) * 0.62;
+      const away = across / Math.tan(THREE.MathUtils.degToRad(15));
+      camera.position.copy(centre).add(new THREE.Vector3(0, 0.5, 1).normalize().multiplyScalar(away));
+      camera.lookAt(centre);
+    } else {
+      const reach = Math.max(0.2, height * 0.46);
+      const focus = top - reach * 0.86;
+      camera.position.set(0, focus + height * 0.06, reach / Math.tan(THREE.MathUtils.degToRad(15)));
+      camera.lookAt(0, focus, 0);
+    }
 
     const renderer = this.#renderer;
     const target = new THREE.WebGLRenderTarget(DRAWN, DRAWN);

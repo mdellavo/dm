@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { health, itemDescription, playerColour } from "../lib/look";
-  import { itemLook, type Tileset } from "../lib/tileset";
+  import { conditionMark, health, itemDescription, playerColour } from "../lib/look";
+  import type { Tileset } from "../lib/tileset";
   import { isEquipped } from "../lib/sheet";
   import type { GameState, MemberView } from "../lib/types";
   import CharacterSheet from "./CharacterSheet.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import { portraits } from "../lib/portraits.svelte";
   import Sprite from "./Sprite.svelte";
   import Tip from "./Tip.svelte";
@@ -19,10 +20,6 @@
     onact = null,
   }: { state: GameState; members: MemberView[]; online: number[]; tiles: Tileset | null; me?: number | null; onact?: ((text: string) => void) | null } = $props();
 
-  function itemTile(item: string) {
-    const look = itemLook(item);
-    return (tiles && look && tiles.manifest.looks[look]) || null;
-  }
 
   const cards = $derived(
     members
@@ -69,7 +66,7 @@
       </div>
       {#if entity!.sheet?.conditions?.length}
         <ul class="conditions" aria-label="Conditions">
-          {#each entity!.sheet.conditions as condition (condition)}<li>{condition}</li>{/each}
+          {#each entity!.sheet.conditions as condition (condition)}<li><span class="mark" aria-hidden="true">{conditionMark(condition)}</span>{condition}</li>{/each}
         </ul>
       {/if}
       {#if entity!.stats && Object.keys(entity!.stats).length}
@@ -82,9 +79,8 @@
       {#if entity!.items?.length}
         <ul class="items">
           {#each entity!.items as item, index (index)}
-            {@const icon = itemTile(item)}
             <li class:equipped={isEquipped(entity!.sheet, item)} title={isEquipped(entity!.sheet, item) ? "Equipped" : undefined}>
-              <Tip text={itemDescription(world, item)}>{#if tiles && icon}<Sprite {tiles} tile={icon} scale={1} />{/if}{item}</Tip>
+              <Tip text={itemDescription(world, item)}><ItemIcon {item} {tiles} />{item}</Tip>
             </li>
           {/each}
         </ul>
@@ -123,6 +119,8 @@
   .conditions { list-style: none; margin: 0.6rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
   .conditions li { font-size: 0.75rem; padding: 0.05em 0.55em; border-radius: 99px; background: color-mix(in srgb, var(--hurt) 22%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--hurt) 50%, var(--line)); }
   .items li.equipped { border-color: var(--accent); }
+  .conditions li { display: inline-flex; align-items: center; gap: 0.3em; }
+  .mark { font-size: 0.9em; line-height: 1; }
   .who h3 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .who p { margin: 0; font-size: 0.8rem; display: flex; align-items: center; gap: 0.35rem; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }

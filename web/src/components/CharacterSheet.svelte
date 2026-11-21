@@ -3,11 +3,12 @@
   // armour and level, ability scores, conditions, talents, and everything they carry.
   // On your own sheet, items and talents offer actions (use, equip, drop, give),
   // which are sent as the player's action: the DM still decides what happens.
-  import { health, itemDescription, playerColour } from "../lib/look";
+  import { conditionMark, health, itemDescription, playerColour } from "../lib/look";
   import { ABILITIES, isEquipped, itemActions, modifier, progress, signed } from "../lib/sheet";
   import type { Tileset } from "../lib/tileset";
   import type { Entity, GameState, MemberView } from "../lib/types";
   import { portraits } from "../lib/portraits.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import Sprite from "./Sprite.svelte";
 
   let {
@@ -104,7 +105,7 @@
 
     {#if sheet?.conditions?.length}
       <ul class="conditions" aria-label="Conditions">
-        {#each sheet.conditions as condition (condition)}<li>{condition}</li>{/each}
+        {#each sheet.conditions as condition (condition)}<li><span class="mark" aria-hidden="true">{conditionMark(condition)}</span>{condition}</li>{/each}
       </ul>
     {/if}
 
@@ -152,7 +153,7 @@
             {@const description = itemDescription(world, item)}
             <li>
               <div class="what">
-                <strong>{item}{#if equipped} <span class="equipped">Equipped</span>{/if}</strong>
+                <strong class="named"><ItemIcon {item} {tiles} size={28} />{item}{#if equipped} <span class="equipped">Equipped</span>{/if}</strong>
                 {#if description}<span class="muted">{description}</span>{/if}
               </div>
               {#if onact}
@@ -236,6 +237,8 @@
   .bar.bad span { background: var(--bad); }
   .xp-bar span { background: var(--accent); }
   .conditions { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .conditions li .mark { margin-right: 0.3em; }
+  .named { display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
   .conditions li { font-size: 0.8rem; padding: 0.15em 0.65em; border-radius: 99px; background: color-mix(in srgb, var(--hurt) 22%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--hurt) 50%, var(--line)); }
   .unfilled { margin: 0; font-size: 0.88rem; }
   section { display: grid; gap: 0.5rem; }
