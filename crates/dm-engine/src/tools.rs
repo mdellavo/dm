@@ -363,8 +363,10 @@ impl RoundTools {
                     prone, or hidden, up to 6; add_talent {{id, talent, description?}} and remove_talent {{id, talent}} for \
                     skills, spells, and gifts, up to 12; equip {{id, item}} and unequip {{id, item}} for carried items in hand or \
                     worn. A look draws it as a picture, \
-                    and must be one of: {}. Pick the closest; something with no close look is left without one and \
-                    drawn as a lettered token.",
+                    and must be one of: {}. Give every person and creature a look, the closest even if it's rough (an alien for \
+                    a strange creature, a civilian or villager for a stranger, a soldier for a trooper); without one they're \
+                    drawn as a bare letter. Places and things take the closest look too, and go without only when nothing is \
+                    near.",
                     legend.join(", "),
                     crate::state::MAX_WIDTH,
                     crate::state::MAX_HEIGHT,

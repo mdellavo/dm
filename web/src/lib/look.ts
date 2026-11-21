@@ -53,6 +53,9 @@ export function colour(state: GameState, entity: Entity): string {
   return entity.kind === "player" ? playerColour(state, entity.id) : KIND_COLOURS[entity.kind];
 }
 
+/// Words a name's letter skips, so "The Pilot" is P, not T.
+const LEADING = /^(the|a|an)\s+/i;
+
 /// One or two characters to mark each entity: its initial, numbered when several
 /// share one, like W1 and W2 for two wolves. Players are numbered among themselves,
 /// since they're told apart by colour, and places have no letter at all.
@@ -62,7 +65,7 @@ export function markers(state: GameState): Map<string, string> {
   for (const group of groups) {
     const byInitial = new Map<string, Entity[]>();
     for (const entity of group) {
-      const initial = (entity.name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
+      const initial = (entity.name.trim().replace(LEADING, "").match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
       byInitial.set(initial, [...(byInitial.get(initial) ?? []), entity]);
     }
     for (const [initial, entities] of byInitial) {

@@ -135,6 +135,7 @@ pub fn round_prompt(game: &Game, players: &[Player], rounds: &[Round], actions: 
         );
     } else {
         prompt.push_str(&in_sight(&game.state));
+        prompt.push_str(&lookless(&game.state));
         prompt.push_str(&format!("\nRound {}. What the party does:\n", game.round + 1));
         for action in actions {
             prompt.push_str(&format!("[{}] {}\n", name_of(&action.user_id), action.text));
@@ -193,6 +194,22 @@ fn in_sight(state: &GameState) -> String {
     } else {
         format!("\nIn the party's sight: {}. Everything else is out of sight.\n", seen.join(", "))
     }
+}
+
+/// People and creatures on the map with no look, which are drawn as bare letters,
+/// so the DM gives them one with set_look. Players are drawn as stand-in heroes,
+/// and places and things may go without.
+fn lookless(state: &GameState) -> String {
+    let missing: Vec<String> = state
+        .entities
+        .iter()
+        .filter(|entity| matches!(entity.kind, Kind::Npc | Kind::Monster) && entity.look.as_deref().is_none_or(str::is_empty))
+        .map(|entity| format!("{} ({})", entity.id, entity.name))
+        .collect();
+    if missing.is_empty() {
+        return String::new();
+    }
+    format!("\nNo look yet, so they're drawn as bare letters: {}. Give each the closest look with set_look this round.\n", missing.join(", "))
 }
 
 /// A game's name from the premise's first words, without the opening "you found a",
@@ -296,6 +313,24 @@ mod tests {
         assert!(game.state.party_view().notes.is_empty(), "players never get the notes");
         let too_long: Vec<crate::state::Change> = serde_json::from_str(&format!(r#"[{{"op": "set_notes", "notes": "{}"}}]"#, "x".repeat(crate::state::MAX_NOTES_CHARS + 1))).unwrap();
         assert!(game.state.apply(&too_long).is_err());
+    }
+
+    #[test]
+    fn asks_for_a_look_for_people_and_creatures_drawn_as_letters() {
+        let mut game = game(1);
+        let changes: Vec<crate::state::Change> = serde_json::from_str(
+            r#"[{"op": "add", "id": "shrike", "kind": "monster", "name": "The Shrike", "x": 1, "y": 1},
+                {"op": "add", "id": "vent", "kind": "feature", "name": "Coolant Vent", "x": 2, "y": 1},
+                {"op": "add", "id": "rat", "kind": "monster", "name": "Rat", "x": 1, "y": 2, "look": "rat"}]"#,
+        )
+        .unwrap();
+        game.state.apply(&changes).unwrap();
+        let prompt = round_prompt(&game, &party(), &[], &[]);
+        assert!(prompt.contains("No look yet, so they're drawn as bare letters: shrike (The Shrike)."), "{prompt}");
+        assert!(!prompt.contains("vent (Coolant Vent)") && !prompt.contains("rat (Rat)"), "{prompt}");
+        let set: Vec<crate::state::Change> = serde_json::from_str(r#"[{"op": "set_look", "id": "shrike", "look": "alien"}]"#).unwrap();
+        game.state.apply(&set).unwrap();
+        assert!(!round_prompt(&game, &party(), &[], &[]).contains("No look yet"));
     }
 
     #[test]
