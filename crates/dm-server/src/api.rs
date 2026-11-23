@@ -752,3 +752,23 @@ pub async fn set_notify(State(state): State<AppState>, user: User, Path(slug): P
     store::set_notify(&state.db, game.id, user.id, request.on)?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// The party's journal for a game: everyone and everything it has seen, from the
+/// world after each round (`dm_engine::journal`), and the world now.
+pub(crate) fn journal_for(state: &AppState, game: &GameRow) -> ApiResult<Json<Value>> {
+    let mut worlds = store::logged_worlds(&state.db, game.id, game.round)?;
+    worlds.push((game.round.saturating_sub(1), game.state.clone()));
+    Ok(Json(serde_json::to_value(dm_engine::journal::journal(&worlds)).map_err(anyhow::Error::from)?))
+}
+
+/// GET /games/{slug}/journal: the party's journal, for a member.
+pub async fn journal(State(state): State<AppState>, user: User, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
+    let (game, _, _) = as_member(&state, &slug, &user)?;
+    journal_for(&state, &game)
+}
+
+/// GET /watch/{token}/journal: the party's journal, for a spectator.
+pub async fn watch_journal(State(state): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<Value>> {
+    let game = watched(&state, &token)?;
+    journal_for(&state, &game)
+}

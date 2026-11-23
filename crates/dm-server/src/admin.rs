@@ -634,3 +634,9 @@ pub async fn set_player_budget(State(state): State<AppState>, Admin(me, via): Ad
     audit(&state, &me, &via, "set_player_budget", Some(&format!("user {id}")), json!({"daily_cost_usd": limit}));
     Ok(Json(json!({"daily_cost_usd": limit})))
 }
+
+/// GET /admin/games/{slug}/view/journal: the party's journal, as the party sees it.
+pub async fn view_journal(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
+    let game = game_row(&state, &slug)?;
+    crate::api::journal_for(&state, &game)
+}

@@ -10,7 +10,8 @@
   import { portraits } from "../lib/portraits.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import { onDestroy, onMount, untrack } from "svelte";
-  import { colour, conditionMark, markers, tile } from "../lib/look";
+  import { colour, conditionMark, markers, playerColour, tile } from "../lib/look";
+  import { REACH, heading, reachable, route } from "../lib/map/path";
   import { happenings, type Happening } from "../lib/map/happenings";
   import { shotTimes } from "../lib/map/projectiles";
   import { Map3D, type Project } from "../lib/map/renderer3d";
@@ -386,11 +387,33 @@
     if (entity.kind === "item") return [`Pick up ${name}`];
     return [`Examine ${name}`];
   }
-  const pickedActions = $derived(
-    picked && pickedHere && onact
-      ? [...pickedHere.here.flatMap(actionsFor).slice(0, 4), ...(pickedHere.here.length || !pickedHere.walkable ? [] : [`Go to the ${pickedHere.ground.split(/:|,| or /)[0]}`])]
-      : [],
-  );
+  // Moving by picking: once a square is picked, the squares your character can
+  // reach this round show faintly, with a dotted way to it; a mouse over the map
+  // previews the way to where it points.
+  const mine = $derived(world.entities.find((entity) => entity.id === me && entity.hp !== 0) ?? null);
+  const reach = $derived(onact && mine && picked ? reachable(world, me) : null);
+  const goal = $derived(picked ?? (onact && hover ? hover : null));
+  const way = $derived(onact && mine && goal && !(goal.x === mine.x && goal.y === mine.y) ? route(world, me, goal) : null);
+  $effect(() => {
+    const squares = reach ? [...reach.keys()].map((key) => key.split(",").map(Number)).map(([x, y]) => ({ x: x!, y: y! })) : null;
+    map?.showRoute(way, squares, mine ? playerColour(world, mine.id) : "#ffffff");
+  });
+
+  /// "Go there", said as a player would: how far and which way, and whether it's
+  /// within a round's move.
+  function goThere(ground: string): string | null {
+    if (!mine || !picked || !way) return null;
+    const steps = way.length - 1;
+    const where = `${heading(mine, picked)} to the ${ground.split(/:|,| or /)[0]}`;
+    return steps <= REACH ? `Move ${steps} ${steps === 1 ? "square" : "squares"} ${where}` : `Head ${where}, ${steps} squares away`;
+  }
+
+  const pickedActions = $derived.by(() => {
+    if (!picked || !pickedHere || !onact) return [];
+    const go = pickedHere.here.length || !pickedHere.walkable ? null : goThere(pickedHere.ground);
+    const fallback = pickedHere.here.length || !pickedHere.walkable ? [] : [`Go to the ${pickedHere.ground.split(/:|,| or /)[0]}`];
+    return [...pickedHere.here.flatMap(actionsFor).slice(0, 4), ...(go ? [go] : fallback)];
+  });
   function act(text: string) {
     onact?.(text);
     picked = null;

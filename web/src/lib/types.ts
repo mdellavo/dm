@@ -437,3 +437,25 @@ export interface RoundStat {
   issues: string[];
   at: number;
 }
+
+/// One entry in the party's journal (`dm_engine::journal`).
+export interface JournalEntry {
+  name: string;
+  /// monster, npc, feature, item, or carried.
+  kind: string;
+  look?: string;
+  description?: string;
+  first_round: number;
+  last_round: number;
+  area?: string;
+  fallen?: boolean;
+  held_by?: string;
+}
+
+/// Everyone and everything the party has seen.
+export interface Journal {
+  people: JournalEntry[];
+  places: JournalEntry[];
+  things: JournalEntry[];
+  areas: { name: string; first_round: number }[];
+}

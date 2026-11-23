@@ -565,6 +565,19 @@ pub fn owner_spend_since(db: &Database, owner_id: i64, since: i64) -> Result<f64
     })
 }
 
+/// The world after each round still standing (before `round`), as logged, oldest
+/// first: what the journal is built from. A round tried again, or undone and played
+/// again, is there more than once, the latest last.
+pub fn logged_worlds(db: &Database, game_id: i64, round: u32) -> Result<Vec<(u32, GameState)>> {
+    let rows: Vec<(u32, String)> = db.with(|connection| {
+        connection
+            .prepare("SELECT round, data_json FROM game_log WHERE game_id = ?1 AND kind = 'state' AND round < ?2 ORDER BY id")?
+            .query_map(params![game_id, round], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    })?;
+    Ok(rows.into_iter().filter_map(|(round, json)| serde_json::from_str(&json).ok().map(|world| (round, world))).collect())
+}
+
 /// A player's own daily budget, if an admin set one.
 pub fn user_daily_budget(db: &Database, user_id: i64) -> Result<Option<f64>> {
     Ok(db.with(|connection| connection.query_row("SELECT daily_cost_usd FROM users WHERE id = ?1", params![user_id], |row| row.get(0)).optional())?.flatten())

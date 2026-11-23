@@ -1477,3 +1477,16 @@ async fn a_quiet_round_goes_to_the_quiet_model_and_the_opening_doesnt() {
     assert_eq!(server.claude.lock().unwrap()[before]["model"], "claude-sonnet-5-5");
     std::fs::remove_file(admins).ok();
 }
+
+#[tokio::test]
+async fn the_party_has_a_journal_and_strangers_dont() {
+    let server = serve().await;
+    let (alice, slug, _) = started_game(&server).await;
+    let (status, journal) = alice.get(&format!("/api/games/{slug}/journal")).await;
+    assert_eq!(status, StatusCode::OK, "{journal}");
+    for list in ["people", "places", "things", "areas"] {
+        assert!(journal[list].is_array(), "{list} in {journal}");
+    }
+    let stranger = sign_in(&server, "eve@example.com", Some("Eve"), false).await;
+    assert_ne!(stranger.get(&format!("/api/games/{slug}/journal")).await.0, StatusCode::OK);
+}

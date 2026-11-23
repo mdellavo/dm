@@ -190,6 +190,8 @@ export class Map3D {
   #ghosts = false;
   /// Halos over what gives off light (a campfire, a crystal), flickering with it.
   readonly #halos = new THREE.Group();
+  /// Where the player can go, and the way to where they're going (`showRoute`).
+  readonly #route = new THREE.Group();
   #haloList: { sprite: THREE.Sprite; light: Light; size: number }[] = [];
   /// Characters' shading: a few hard steps of light, as a cartoon's.
   readonly #toonRamp = toonRamp();
@@ -213,7 +215,7 @@ export class Map3D {
     // same light texture gives the same result.
     this.#renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.#backdrop.set(tileset.manifest.background ?? "#0c0d10");
-    this.#scene.add(this.#static, this.#things, this.#halos);
+    this.#scene.add(this.#static, this.#things, this.#halos, this.#route);
     // Light for the models' shapes only (pictures aren't lit): from the sky and
     // the ground, and a little more from the sun. Three divides by pi, so these are
     // multiples of it.
@@ -439,6 +441,58 @@ export class Map3D {
     return { x, y };
   }
 
+  /// Shows where someone can go: the squares they reach this round, faintly in
+  /// `colour`, and a dotted way to where they're going. Null clears each.
+  showRoute(path: { x: number; y: number }[] | null, reach: { x: number; y: number }[] | null, colour: string) {
+    this.#clearRoute();
+    const state = this.#state;
+    if (!state) return;
+    const tint = new THREE.Color(colour);
+    if (reach?.length) {
+      const material = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.16, depthWrite: false });
+      const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), material, reach.length);
+      reach.forEach((square, i) => mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(square.x + 0.5, this.#baseAt(state, square.x, square.y) + 0.025, square.y + 0.5)));
+      mesh.renderOrder = 3;
+      this.#route.add(mesh);
+    }
+    if (path && path.length > 1) {
+      // Dots between the squares' middles, a few to a square, brighter than white
+      // so they glow a little.
+      const points: THREE.Vector3[] = [];
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1]!;
+        const b = path[i]!;
+        for (let t = 0; t < 1; t += 0.34) {
+          const x = a.x + (b.x - a.x) * t + 0.5;
+          const z = a.y + (b.y - a.y) * t + 0.5;
+          points.push(new THREE.Vector3(x, this.#baseAt(state, Math.round(x - 0.5), Math.round(z - 0.5)) + 0.05, z));
+        }
+      }
+      const material = new THREE.MeshBasicMaterial({ color: tint.clone().multiplyScalar(1.4), transparent: true, opacity: 0.9, depthWrite: false });
+      const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.065, 12).rotateX(-Math.PI / 2), material, points.length);
+      points.forEach((point, i) => dots.setMatrixAt(i, new THREE.Matrix4().makeTranslation(point.x, point.y, point.z)));
+      dots.renderOrder = 4;
+      this.#route.add(dots);
+      const end = path[path.length - 1]!;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 32).rotateX(-Math.PI / 2), material.clone());
+      ring.position.set(end.x + 0.5, this.#baseAt(state, end.x, end.y) + 0.05, end.y + 0.5);
+      ring.renderOrder = 4;
+      this.#route.add(ring);
+    }
+    this.#dirty = true;
+    this.#loop();
+  }
+
+  #clearRoute() {
+    for (const child of this.#route.children) {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    }
+    this.#route.clear();
+  }
+
   /// Marks a square with an outline, or clears the mark.
   pick(square: { x: number; y: number } | null) {
     if (this.#picked) {
@@ -482,6 +536,7 @@ export class Map3D {
     this.#light.value?.dispose();
     this.#ghost.dispose();
     this.#clearHalos();
+    this.#clearRoute();
     this.#toonRamp.dispose();
     this.#bloom.dispose();
     this.#grade.dispose();

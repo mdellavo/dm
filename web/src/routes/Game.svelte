@@ -19,6 +19,7 @@
   import Celebration from "../components/Celebration.svelte";
   import CritFlash from "../components/CritFlash.svelte";
   import TurnOrder from "../components/TurnOrder.svelte";
+  import Journal from "../components/Journal.svelte";
   import SoundButton from "../components/SoundButton.svelte";
   import { readRound } from "../lib/voice/read";
   import { speaker } from "../lib/voice/speaker.svelte";
@@ -102,7 +103,7 @@
   // party and the party's chat share a sidebar as tabs, with the action box at its
   // foot. On a phone a bar at the bottom picks one of the four, and the action box
   // stays docked above it.
-  type View = "story" | "map" | "chat" | "party" | "game";
+  type View = "story" | "map" | "chat" | "party" | "journal" | "game";
   let view = $state<View>("story");
   const phoneQuery = typeof matchMedia === "function" ? matchMedia("(max-width: 959px)") : null;
   let narrow = $state(phoneQuery?.matches ?? false);
@@ -225,6 +226,7 @@
     { id: "map", icon: "🗺️", label: "Map" },
     { id: "chat", icon: "💬", label: "Chat" },
     { id: "party", icon: "🛡️", label: "Party" },
+    { id: "journal", icon: "📖", label: "Journal" },
     { id: "game", icon: "🎲", label: "Game" },
   ];
   function show(next: View) {
@@ -368,6 +370,7 @@
                 Chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
               </button>
             {/if}
+            <button role="tab" aria-selected={panel === "journal"} class:active={panel === "journal"} onclick={() => (view = "journal")}>Journal</button>
             <button role="tab" aria-selected={panel === "game"} class:active={panel === "game"} onclick={() => (view = "game")}>Game</button>
           </div>
         {/if}
@@ -386,9 +389,15 @@
             tileset={game.tileset}
             onread={speaker.supported ? (round) => game && readRound(round, game.state, game.tone) : null}
           />
+          {#if game.status === "over" && !spectate}
+            <a class="button primary ending-link" href={slug ? `/g/${slug}/ending` : `/watch/${watch}/ending`} onclick={link}>📜 See how it ended</a>
+          {/if}
           {#if awayFromLatest}
             <button class="latest" onclick={toLatest}>Latest <span aria-hidden="true">↓</span></button>
           {/if}
+        </div>
+        <div class="journal-panel" hidden={panel !== "journal"}>
+          <Journal {live} {tiles} active={panel === "journal"} rounds={game.rounds.length} />
         </div>
         <div class="party-panel" hidden={panel !== "party"}>
           <PartyCards
@@ -426,7 +435,7 @@
           </div>
         {/if}
         {#if game.status === "active"}
-          <div class="act" hidden={panel === "chat" || (narrow && (panel === "party" || panel === "game"))}>
+          <div class="act" hidden={panel === "chat" || (narrow && (panel === "party" || panel === "game" || panel === "journal"))}>
             {#if live.game}
               <ActionBox {live} game={live.game} bind:this={actionBox} />
             {:else if live.watched}
@@ -602,11 +611,12 @@
     .play > :global(*) { flex: none; }
     .story-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius); scrollbar-gutter: stable; }
     .game-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
-    .party-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+    .party-panel, .journal-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
     .party-panel > :global(.party) { grid-template-columns: 1fr; }
     .chat-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; --chat-height: 100%; }
     .play :global(.box) { position: static; box-shadow: none; }
   }
+  .ending-link { display: block; margin: 1rem auto 0; width: fit-content; }
   .announcement {
     position: fixed; z-index: 55; top: calc(env(safe-area-inset-top, 0px) + 0.75rem); left: 50%; transform: translateX(-50%);
     width: min(36rem, calc(100vw - 2rem)); display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.7rem 0.8rem 0.7rem 1rem;

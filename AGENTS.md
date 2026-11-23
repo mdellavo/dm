@@ -198,8 +198,13 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
     in the renderer). A hard hit shakes the map; a level gained raises a beam of
     light (`Projectiles.beam`); money gained floats up.
   - **Acting from the map:** picking a square (a click, or a tap) opens a panel over
-    the map with things to do there ("Attack the Goblin", "Go to the grass"). Like
-    the command palette, picking one sends it at once.
+    the map with things to do there ("Attack the Goblin", "Move 4 squares east to
+    the grass"). Like the command palette, picking one sends it at once.
+  - **Moving by picking** (`lib/map/path.ts`): once a square is picked, the squares
+    your character reaches this round (`REACH`, 6, eight ways, no squeezing past
+    corners, others in the way) are tinted in your colour, with a dotted way to the
+    square (`Map3D.showRoute`); a mouse previews the way before a click. Ground
+    nobody stands on is `BLOCKED`, which must match the engine's `impassable`.
   - `prefers-reduced-motion` turns off flicker, animation, turning, fades,
     projectiles, lunges, shaking and confetti.
   - **Wide screens:** from 960px the game fills the window and never scrolls as a
@@ -308,6 +313,18 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **Item icons** (`ItemIcon.svelte`): a carried item's 3D model, rendered by the
   map like the portraits (`portraits["item:<look>"]`), else its sprite.
   Conditions show the map's mark beside them (`conditionMark`).
+- **The journal** (`dm_engine::journal`, `/games/{slug}/journal`, and under the
+  spectator and admin views too): everyone and everything the party has seen, built
+  from the world logged after each round (`store::logged_worlds`, the game log's
+  `state` entries) cut down to `party_view`, so it never holds what the party
+  didn't see. `Journal.svelte` is its tab (a sixth item in the phone dock); it's
+  fetched when shown and after each round while it is.
+- **The ending page** (`routes/Ending.svelte`, at `/g/{slug}/ending`, and at
+  `/watch/{token}/ending` for anyone with the spectator link, without signing in):
+  the party with portraits (its map makes them), the final map, highlights (the
+  beginning, natural 20s and 1s, the fiercest fight, the end), numbers, and the whole
+  story. The owner's "Copy a link to share" turns the spectator link on if it's off.
+  The story links to it once the game is over.
 - **Loot:** a thing someone now carries that they didn't is a `found` happening
   (`happenings.ts`): the map bursts gold over them and `MapView3D` pops its icon
   and name over their head.

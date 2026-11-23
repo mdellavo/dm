@@ -6,7 +6,7 @@
 // sends them less, and turning the link off ends it.
 
 import { ApiError, get, post } from "./api";
-import type { ChatMessage, Draft, GameEvent, GameView, LobbyView, Pending, PlayedRound, WatchView } from "./types";
+import type { ChatMessage, Draft, GameEvent, GameView, Journal, LobbyView, Pending, PlayedRound, WatchView } from "./types";
 
 /// Event kinds that change so much it's simplest to fetch the game again.
 const REFETCH = new Set(["round_played", "round_failed", "paused", "game_started", "member_joined", "member_left", "game_over", "join_requested", "request_decided", "watch_changed", "world_changed", "rewound"]);
@@ -284,6 +284,11 @@ export class LiveGame {
     const byId = new Map(this.chat.map((message) => [message.id, message]));
     for (const message of messages) byId.set(message.id, message);
     this.chat = [...byId.values()].sort((a, b) => a.id - b.id);
+  }
+
+  /// The party's journal: everyone and everything it has seen so far.
+  journal(): Promise<Journal> {
+    return get<Journal>(`${this.#base}/journal`);
   }
 
   async say(text: string) {

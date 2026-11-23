@@ -380,6 +380,11 @@ the party cards show a portrait of each character rendered from its model.
 Sparks fly from blows, dust puffs up from misses, coins leap from money gained and
 spells swirl round their casters; a natural 20 lights the screen gold, a 1 gets a
 sad trombone, and each new area's name sweeps across the map as the party arrives.
+Pick a square to see where your character can go this round and the way there,
+then send "Move 4 squares east" in a tap. Fights show their turn order over the
+map, things found pop up over whoever found them, the Journal tab keeps everyone
+and everything the party has met, and a finished game has an ending page, with the
+party, the final map and the highlights, to share by its spectator link.
 The story is styled to match, illuminated for fantasy, a terminal for sci-fi and
 typewritten for horror, with the names of characters, creatures and things in
 colour, their descriptions a hover away, and the party's items drawn from their

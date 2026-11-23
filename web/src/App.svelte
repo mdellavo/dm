@@ -7,6 +7,7 @@
   import Home from "./routes/Home.svelte";
   import NewGame from "./routes/NewGame.svelte";
   import Game from "./routes/Game.svelte";
+  import Ending from "./routes/Ending.svelte";
   import Admin from "./routes/Admin.svelte";
   import AdminGame from "./routes/AdminGame.svelte";
   import AdminUser from "./routes/AdminUser.svelte";
@@ -41,6 +42,9 @@
     <div class="page narrow card"><p class="error">{failed}</p></div>
   {:else if !session.loaded}
     <div class="page narrow muted">Loading…</div>
+  {:else if route.name === "ending" && route.token}
+    <!-- A shared ending, like watching, needs no account. -->
+    {#key route.token}<Ending watch={route.token} />{/key}
   {:else if route.name === "watch"}
     <!-- Watching needs no account, so it comes before signing in. -->
     {#key route.token}
@@ -64,6 +68,8 @@
     {#key route.id}<AdminUser id={route.id} />{/key}
   {:else if route.name === "admin-watch"}
     {#key route.slug}<Game spectate={route.slug} />{/key}
+  {:else if route.name === "ending"}
+    {#key route.slug}<Ending slug={route.slug} />{/key}
   {:else if route.name === "game"}
     {#key route.slug}
       <Game slug={route.slug} invite={route.invite} />
