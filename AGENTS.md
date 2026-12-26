@@ -27,9 +27,9 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
 - **Docs that track the code:** a new route or event kind goes in
   [docs/api.md](docs/api.md); a new `DM_*` variable goes in the README's
   Configuration table (and `config.rs`'s doc comment).
-- **CHANGELOG.md** is generated from git history by `scripts/changelog.sh`, and
-  `.github/workflows/changelog.yml` regenerates it on every push to `main`. Never
-  edit it by hand; write commit subjects that read well as changelog lines.
+- **CHANGELOG.md** is kept by hand. For a notable change, add a bullet under
+  today's date (`## YYYY-MM-DD`, newest first, adding the heading if it's not
+  there): one plain past-tense sentence ("Added...", "Fixed..."), no trailing period.
 - **Secrets:** never commit API keys, admin tokens (`dmadm_...`), Google client
   secrets, VAPID keys, `terraform.tfvars` or Terraform state. Local keys belong in
   `.claude/settings.local.json` or your shell; deployed ones in SSM Parameter Store.

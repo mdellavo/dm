@@ -281,7 +281,6 @@ web/            the frontend: Svelte 5, TypeScript, Vite 6, three.js
 assets/looks.json the look names, shared by the engine and the web app
 prompts/        the library of starting prompts (Markdown with frontmatter)
 deploy/         Terraform and deploy.sh for AWS (see deploy/README.md)
-scripts/        changelog.sh, which writes CHANGELOG.md
 ```
 
 ### Tilesets
@@ -543,9 +542,7 @@ cargo clippy --workspace --all-targets     # keep it clean
 
 There is no CI workflow for tests yet; run these before pushing.
 
-`CHANGELOG.md` is generated from the git history by `scripts/changelog.sh`, and a
-GitHub Actions workflow (`.github/workflows/changelog.yml`) regenerates it on every
-push to `main`. Don't edit it by hand.
+Notable changes are listed by date in [CHANGELOG.md](CHANGELOG.md), kept by hand.
 
 See [AGENTS.md](AGENTS.md) for the conventions and pitfalls in this codebase.
 
