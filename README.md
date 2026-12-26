@@ -1,11 +1,11 @@
 # dm
 
 A tabletop role-playing game for a party of friends, played in the browser, with Claude
-as the Dungeon Master.
+as the Dungeon Master. Play it at **<https://dm.quuux.org>**.
 
 One player starts a game from a premise and invites the others by link or email. Each
 round, everyone says what their character does. Claude then rolls real dice, changes
-the world through checked tools, and narrates what happens. The map is drawn with
+the world through checked tools, and narrates what happens. The map is drawn in 3D with
 WebGL. Each player's health, stats and inventory are shown as HTML cards. Players can
 also talk out of character in a party chat the DM never sees.
 
@@ -16,86 +16,20 @@ Svelte frontend.
 
 ## Contents
 
-- [Status and milestones](#status-and-milestones)
 - [Quick start](#quick-start)
 - [Running the dev servers](#running-the-dev-servers)
 - [How a game works](#how-a-game-works)
 - [Layout](#layout)
 - [Configuration](#configuration)
-- [API](#api)
-- [Events](#events)
 - [Deploying](#deploying)
 - [Running it from Claude](#running-it-from-claude)
 - [Playing in the terminal](#playing-in-the-terminal)
 - [Development](#development)
 - [Costs and limits](#costs-and-limits)
+- [Roadmap](#roadmap)
 - [Credits](#credits)
 
-## Status and milestones
-
-Milestones 1 to 8 are done, and Google sign-in has been added since (`0579f26`).
-Milestones 9 to 14 are planned, roughly in order.
-
-| # | Milestone | Status | What it covers |
-| --- | --- | --- | --- |
-| 1 | Engine fork | ✅ `8fb984c` | Cargo workspace. `dm-engine` holds the world, checked changes, dice and DM tools. `dm-claude` holds the Messages API loop, cost tracking and the round runner. `dm-cli` plays a game in the terminal. Later fixes: a round stops at `end_round` (`a8391d9`), and the API key is read from `DM_ANTHROPIC_API_KEY` (`5a0d16b`). |
-| 2 | Server core | ✅ `9f7362c` | axum and SQLite. Email sign-in, games with a lobby, invite links, the round scheduler, numbered events over SSE with replay, a long-polling fallback, and presence. |
-| 3 | Minimal frontend | ✅ `9176960` | Svelte 5. Sign-in, home, new game, lobby, and the game screen with story, action box and party cards. |
-| 4 | WebGL map | ✅ `b35a7d3` | A WebGL2 renderer with shader-drawn water, mountains, glows and darkness, movement tweens, HTML labels and tooltips, and tilesets defined by manifest files. |
-| 5 | Invites | ✅ `a4e9b31` | Asking to join from a link, approval by any member (the first answer stands), and invites by email. |
-| 6 | Party chat and presence | ✅ `e8528e5` | Out-of-character chat, kept from the DM, in tabs with unread counts, plus a "who's here" strip. |
-| 7 | Prompt library and tilesets | ✅ `dde4c48` | Eight starting prompts, 1-Bit and Roguelike tilesets, and per-player tileset switching. |
-| 8 | Hardening and deployment | ✅ `534fd48`, `331d3ea` | Email through SES; deployment to EC2 with Terraform (SES, S3, Route 53, Litestream backups, `deploy/deploy.sh`); per-IP and per-user rate limits; per-game and per-owner daily Claude budgets; the frontend and prompts built into a single binary; security headers; shutdown that waits for rounds in progress; and the long-polling fallback, checked in a browser. |
-| 9 | Operations | Planned | Knowing when it breaks. CI in GitHub Actions: tests, clippy, `svelte-check`, the web build and `terraform validate` on every push. SES bounce and complaint notifications through an SNS topic with an email subscription (`aws_ses_identity_notification_topic`); SES's suppression list already stops mail to those addresses, but nothing tells anyone, AWS reviewers may ask, and rising rates can get sending paused. CloudWatch alarms to the same topic: status-check auto-recovery, CPU credit balance, disk space, and an uptime check on `/health`. An alert as Claude spend nears the server-wide limit. A script that restores the latest Litestream backup somewhere temporary and checks it. |
-| 10 | Accounts and privacy | Planned | Deleting your account and exporting your data (email address, actions, chat). Short privacy and terms pages linked from sign-in, which Google's consent screen needs before it can be published. Passkeys alongside email and Google. Seeing and revoking your sessions ("sign out everywhere"). |
-| 11 | Cheaper and faster rounds | Planned | A running recap of older rounds in place of the last five in full, so later rounds cost less than today's 7–8¢. A model per game, chosen by the owner, with an estimated cost per round. ~~Streaming narration over the existing event stream~~ (done: dice and narration appear as the DM writes them). A game's spend against its budget shown to the owner, and a paused game saying why and what to do. |
-| 12 | Richer play | Planned | Initiative and turns during fights, checked by the engine through `Change`. ~~Fog of war: players see only tiles their characters have seen~~ (done: about 6 squares of sight, blocked by walls, rock, trees and doors; remembered ground is shaded, and what's out of sight is never sent to players). ~~Every roll Claude makes shown as a dice result in the story~~ (done: each die drawn in HTML, tumbling as a round arrives). ~~Full character sheets, with items the DM gives and players use or drop~~ (done: class, level and XP, armour, ability scores, conditions, talents and equipped items, kept by the DM; a player's own sheet offers use, equip, drop and give as actions). |
-| 13 | Sharing and replay | Planned | Exporting a finished game's story as a shareable page or Markdown. ~~Read-only spectator links~~ (done: the owner shares a link from the game menu, and anyone with it watches without signing in). Stepping through the rounds to watch the map and party change. Saving your own premises to a personal library, and sharing them. |
-| 14 | Polish and reach | Planned | ~~A mobile layout, with zoom and pan on the map~~ (done: see [On a phone](#on-a-phone)). Accessibility: keyboard play, screen-reader text for map changes, contrast, and reduced motion. Playwright smoke tests for sign-in, making a game, acting and chat. The API's TypeScript types generated from the Rust types (`ts-rs`); they're written by hand for now. |
-
-### Decisions made along the way
-
-- **Identity:** email sign-in by link or 6-digit code, or Google, when it's set up.
-  There are no passwords. Both reach the same account for an address.
-- **Who approves join requests:** any member. The first decision stands.
-- **Narration:** streamed as the DM writes it, with each roll's dice tumbling as
-  it's made (this replaced showing whole rounds only, in milestone 11). Long
-  polling still gets rounds only once they're done.
-- **Code sharing:** a one-way fork. Nothing here needs to stay compatible with
-  matrix-llm-bot.
-- **Push:** SSE that resumes from `Last-Event-ID`, with long polling as the fallback.
-  Nothing needs a low-latency path from client to server, so there are no WebSockets.
-- **Map rendering:** a small hand-written WebGL2 renderer, not PixiJS. The map is at
-  most 24×16 tiles, so a library would mostly add weight.
-- **Music and sound effects:** CC0 files in `web/public/audio`, credited in its README.
-  Each game plays the track for its premise's tone, guessed from the words of a
-  custom premise, and battle music while a monster is in sight. Ambience loops play
-  for the ground the party can see and the weather. Effects play for dice (a natural
-  20 or 1 too), rounds, new areas, chat, and what happens to your own character; on
-  the map, from where they happen, for blows, shots and spells, footsteps, doors,
-  creatures appearing and thunder. Each round can be read aloud by the
-  device's own voices, a narrator and a voice for each character. All of it can be turned off or down from 🔊 in the game's header. Nothing
-  plays until the page is clicked or tapped.
-- **Google sign-in runs on the server,** by redirect, not with Google's JavaScript
-  button, so the page loads nothing from Google and the Content Security Policy stays
-  closed.
-
-### Smaller enhancements
-
-Not tied to a milestone:
-
-- ~~A command palette of actions for the round~~ (done: the DM suggests next moves,
-  and the map, your pack and the party fill in the rest).
-- Owner controls: removing a player, handing the game to someone else, renaming it.
-- Emailing a player when the party is waiting on them, which they can turn off. Needs
-  SES production access.
-- Pruning the event history of finished games, so the `events` table doesn't grow
-  forever.
-- Checking that a player's action can't rewrite the DM's rules. Actions only reach
-  Claude as player text, so this is a review and tests, not a new design.
-- Terraform state in S3 with locking (see `versions.tf`).
-- A staging server, like `staging.dm.quuux.org` on a t3a.nano, to try deploys on
-  first.
+The HTTP API and the game's event stream are described in [docs/api.md](docs/api.md).
 
 ## Quick start
 
@@ -163,8 +97,8 @@ It opens a tmux session called `dm-dev`:
   - `DM_COST_LIMIT_USD=2`, unless you set it yourself
 - **Passed through from your shell if set:** `DM_ANTHROPIC_API_KEY`,
   `DM_ANTHROPIC_BASE_URL`, `DM_MODEL`, `DM_EFFORT`, `DM_ROUND_TIMEOUT_SECS` and `RUST_LOG`.
-- **Signing in:** email isn't sent yet, so sign-in links and codes appear in the
-  `dm-server` pane. Look for `type this code: NNNNNN`.
+- **Signing in:** email is only written to the log locally, so sign-in links and
+  codes appear in the `dm-server` pane. Look for `type this code: NNNNNN`.
 - **Getting around tmux:**
   - `Ctrl-b` then an arrow key moves between panes.
   - `Ctrl-b d` detaches and leaves everything running; `./dev.sh` attaches again.
@@ -313,11 +247,14 @@ crates/
     tools.rs      roll_dice, update_state, end_round
     game.rs       Game, Player, Action, Round, and the round prompt
     looks.rs      look names, read from assets/looks.json
+    sets.rs       set pieces the DM can place on a map
+    checks.rs     checks on each round, used by `dm eval` and the admin tools
     prompt.md     the DM's system prompt
   dm-claude/    playing a round with Claude
     llm.rs        the Messages API loop: tools, pause_turn, caching, fallback
     round.rs      Dm::play, a round from prompt to Outcome, plus game-log entries
     usage.rs      token and cost tracking, and the cost limit
+    stream.rs     streamed responses, rebuilt into whole ones
     throttle.rs   backing off when rate limited
   dm-cli/       the `dm` binary: play in the terminal
   dm-mcp/       an MCP server for running an instance from Claude, through the admin API
@@ -325,7 +262,9 @@ crates/
     auth.rs       email sign-in and sessions
     google.rs     signing in with Google (OpenID Connect, run on the server)
     push.rs       notifications: Web Push encryption, VAPID, and sending
+    lib.rs        the router: every route is listed here
     api.rs        game routes
+    admin.rs      the admin page's API, also used by dm-mcp
     store.rs      SQL for games, members, actions, rounds, invites, requests, chat
     play.rs       the round scheduler (Tables)
     hub.rs        numbered events, broadcast to listeners, presence
@@ -333,7 +272,7 @@ crates/
     db.rs         SQLite and migrations
     mail.rs       email: to the log, or through SES
     tests/api.rs  end-to-end tests against a fake Claude
-web/            the frontend: Svelte 5, TypeScript, Vite 6
+web/            the frontend: Svelte 5, TypeScript, Vite 6, three.js
   src/lib/        the API client, LiveGame (events and state), router, session,
                   tilesets, and the 3D map (map/renderer3d.ts, map/models.ts)
   src/components/ map, key, party cards, story, action box, chat, invites, and more
@@ -341,6 +280,8 @@ web/            the frontend: Svelte 5, TypeScript, Vite 6
   public/tilesets/  the tilesets: sheets plus manifest.json each, and models/
 assets/looks.json the look names, shared by the engine and the web app
 prompts/        the library of starting prompts (Markdown with frontmatter)
+deploy/         Terraform and deploy.sh for AWS (see deploy/README.md)
+scripts/        changelog.sh, which writes CHANGELOG.md
 ```
 
 ### Tilesets
@@ -371,24 +312,12 @@ kind of ground to tiles on their sheets; the models' kits, in
 `web/public/tilesets/models`, map them to models. See that folder's README for
 how the models and kits are built.
 
-The map is graded by the game's tone: bright and saturated for comedy and
-adventure, cooler for mystery, grey with a heavy vignette for horror. Fires,
-lava, spells and glowing things bloom, and lights take the colour of what gives
-them off (torches orange, magic violet, poison green). Characters are drawn with
-cartoon shading and a lit edge in their player's colour (monsters in red), and
-the party cards show a portrait of each character rendered from its model.
-Sparks fly from blows, dust puffs up from misses, coins leap from money gained and
-spells swirl round their casters; a natural 20 lights the screen gold, a 1 gets a
-sad trombone, and each new area's name sweeps across the map as the party arrives.
-Pick a square to see where your character can go this round and the way there,
-then send "Move 4 squares east" in a tap. Fights show their turn order over the
-map, things found pop up over whoever found them, the Journal tab keeps everyone
-and everything the party has met, and a finished game has an ending page, with the
-party, the final map and the highlights, to share by its spectator link.
-The story is styled to match, illuminated for fantasy, a terminal for sci-fi and
-typewritten for horror, with the names of characters, creatures and things in
-colour, their descriptions a hover away, and the party's items drawn from their
-models.
+The map is graded by the game's tone (bright for comedy and adventure, cooler for
+mystery, grey for horror), and the story is styled to match. Pick a square to see
+where your character can go this round, then send the move in a tap. Fights show
+their turn order over the map, the Journal tab keeps everyone and everything the
+party has met, and a finished game has an ending page to share by its spectator
+link.
 
 `cargo test -p dm-engine` checks that every tileset draws every look and every
 kind of ground with tiles that exist on its sheets, and that every kit's models
@@ -467,10 +396,6 @@ The server reads its settings from the environment.
 | `DM_MAX_ACTIVE_GAMES` | `20` | Games not yet over, across the whole server. |
 | `DM_MAX_GAMES_PER_USER` | `3` | Games not yet over, per owner. |
 
-The model, effort, the three spending limits and the two game counts are where the
-server starts. Admins can change them while it runs, on the admin page (**Limits**)
-or through `dm-mcp`'s `set_limits`; a change is kept in the database and overrides
-the environment, across restarts, until it's reset.
 | `DM_WEB_DIR` | built in, or `web/dist` | The built frontend. Any path outside `/api` serves it, falling back to `index.html`. A binary built with `--features embed` carries its own copy and needs none. |
 | `DM_PROMPTS_DIR` | built in, or `prompts` | The prompt library, likewise. |
 | `DM_TRUST_PROXY` | off | Set to `true` behind a proxy on the same machine (Caddy, deployed). The client's address for per-IP limits is then the last one in `X-Forwarded-For`. |
@@ -479,6 +404,11 @@ the environment, across restarts, until it's reset.
 | `DM_GOOGLE_CLIENT_ID`, `DM_GOOGLE_CLIENT_SECRET` | none | Turn on signing in with Google. Both are needed; see [Signing in with Google](#signing-in-with-google). |
 | `DM_VAPID_PRIVATE_KEY` | none | The server's key for notifications, from `dm-server vapid-key`. Without it, there are none. See [Notifications](#notifications). |
 | `DM_VAPID_SUBJECT` | the public URL, if https | Who push services can contact about this server: an `https:` URL or a `mailto:`. |
+
+The model, effort, the three spending limits and the two game counts are where the
+server starts. Admins can change them while it runs, on the admin page (**Limits**)
+or through `dm-mcp`'s `set_limits`; a change is kept in the database and overrides
+the environment, across restarts, until it's reset.
 
 `RUST_LOG` controls log verbosity. The default is `info,tower_http=warn`.
 
@@ -501,90 +431,6 @@ callback, which exchanges the code for an ID token (with PKCE and the client
 secret) and checks its issuer, audience, expiry and nonce. The page loads nothing
 from Google, so the Content Security Policy is unchanged. Only verified addresses
 sign in, to the account with that address, made if it's new.
-
-## API
-
-Everything is under `/api` and uses JSON. Except for signing in and the prompt list,
-every call needs the `dm_session` cookie. Errors look like `{"error": "..."}`. Changes
-sent with an `Origin` other than `DM_PUBLIC_URL` are refused.
-
-**Signing in**
-
-| | |
-| --- | --- |
-| `POST /auth/login {email}` | Sends a link and a code. Answers the same whether or not the address has an account. At most 5 an hour per address. |
-| `POST /auth/verify {token}` or `{email, code}` | Sets the session cookie. Five wrong codes use up the sign-in. |
-| `POST /auth/logout` | |
-| `GET /auth/methods` | `{email, google}`: which ways of signing in are on. |
-| `GET /auth/google?next=/path` | Not JSON: the browser goes here, and is sent to Google. Google sends it back to `GET /auth/google/callback`, which sets the session cookie and goes on to `next`, or to `/login?error=...` if it failed. |
-| `GET /me`, `PATCH /me {display_name}` | A display name is needed before making or joining a game. |
-
-**Notifications**
-
-| | |
-| --- | --- |
-| `GET /push/key` | `{public_key}`, the server's key for subscribing. 404 if the server sends no notifications. |
-| `POST /push/subscriptions` | A device's subscription, as the browser's `PushSubscription.toJSON()` gives it. Only push services' endpoints are accepted. |
-| `POST /push/unsubscribe {endpoint}` | Forgets one of your devices. |
-| `POST /games/{slug}/notify {on}` | Notifications for this game, on or off. `me.notify` in the game says which. |
-
-**Games**
-
-| | |
-| --- | --- |
-| `GET /prompts` | The prompt library. |
-| `GET /games` | Your games. |
-| `POST /games {premise, tileset?, prompt_id?}` | Makes a game, in its lobby. |
-| `GET /games/{slug}` | For a member: everything, including state, rounds, waiting actions, who's online, the round being played, waiting join requests and recent chat. For anyone else: the lobby, plus whether they're invited or waiting. |
-| `POST /games/{slug}/start` | Owner only. Plays the opening. |
-| `POST /games/{slug}/actions {text}` | Your character's action, up to 500 characters and 3 waiting per player. |
-| `POST /games/{slug}/go` | Plays the round now. |
-| `POST /games/{slug}/end` | Owner only. |
-| `GET /games/{slug}/rounds` | Played rounds. |
-| `GET /games/{slug}/log` | Owner only. The game log as JSON lines. |
-
-**Joining**
-
-| | |
-| --- | --- |
-| `POST /games/{slug}/invites {uses?}` | An invite link: 5 uses by default, at most 20, valid for a week. |
-| `POST /games/{slug}/email-invites {email}` | Emails an invite. At most 20 a day per game. |
-| `POST /games/{slug}/join {invite?}` | Joins with a link's token, or without one if your address was invited. |
-| `POST /games/{slug}/requests` | Asks to join. |
-| `POST /games/{slug}/requests/{id} {approve}` | Any member decides. A second decision gets a 409 saying who already decided. |
-
-**Chat and live updates**
-
-| | |
-| --- | --- |
-| `POST /games/{slug}/chat {text}` | Party chat: up to 1,000 characters, 10 per 15 seconds. Never sent to Claude. |
-| `GET /games/{slug}/chat?before=id` | Older chat, 50 messages at a time. |
-| `GET /games/{slug}/events` | Server-sent events. Resumes from `Last-Event-ID` or `?after=`. |
-| `GET /games/{slug}/poll?after=N` | Long polling. Answers when there's something after `N`, or after 25 seconds. |
-
-`GET /health` answers `{"ok": true}`.
-
-## Events
-
-Each event a game sends is stored with a number that counts up within that game, so a
-client that reconnects gets everything it missed. Each event is sent as
-`{seq, kind, payload, at}`.
-
-| Kind | Payload |
-| --- | --- |
-| `game_started` | `party` |
-| `member_joined` | `member`, `entity` |
-| `join_requested` | `request` |
-| `request_decided` | `id`, `name`, `approved`, `by` |
-| `action` | `round`, `action` |
-| `round_started` | `round` |
-| `round_played` | `round` (with narration, summary, rolls and actions), `state`, `game_over`. Each roll is `{reason, dice, sides, faces, modifier, total}`; rounds played before faces were kept have none. |
-| `round_failed`, `paused` | `round`, `reason` |
-| `game_over` | `reason` |
-| `chat` | `message` |
-
-Presence (`{"kind": "presence", "payload": {"online": [...]}}`) is sent as it changes.
-It isn't numbered or stored.
 
 ## Deploying
 
@@ -646,16 +492,6 @@ Everything that changes something is kept in the audit log, with how it was done
 from the admin page, or with which token. For another MCP client, run the binary
 with the same two environment variables.
 
-### To do
-
-More admin powers for `dm-mcp`. Each goes in `admin.rs` first, then gets a tool, and
-the admin page can show it too. Roughly in the order worth building.
-
-- Smaller repairs: edit the DM's notes, reopen a game ended by mistake, hand a
-  game to another owner, turn off its spectator link.
-- The library's use: which stories are played, how far games get, and where
-  they're left.
-
 ## Playing in the terminal
 
 ```sh
@@ -688,7 +524,7 @@ To check a change:
 ```sh
 cargo test --workspace                     # all Rust tests; no API key needed
 cargo clippy --workspace --all-targets     # keep it clean
-(cd web && npm run check)                  # type-check the frontend
+(cd web && npm run check)                  # svelte-check, fails on warnings
 (cd web && npm run build)                  # build web/dist for the server to serve
 ```
 
@@ -704,6 +540,12 @@ cargo clippy --workspace --all-targets     # keep it clean
 - **Node:** the frontend's tools are pinned to exact versions that work on Node 20.8:
   Vite 6, Svelte 5, TypeScript 5.9 and svelte-check 4. Vite 7 and later need Node
   20.19 or later.
+
+There is no CI workflow for tests yet; run these before pushing.
+
+`CHANGELOG.md` is generated from the git history by `scripts/changelog.sh`, and a
+GitHub Actions workflow (`.github/workflows/changelog.yml`) regenerates it on every
+push to `main`. Don't edit it by hand.
 
 See [AGENTS.md](AGENTS.md) for the conventions and pitfalls in this codebase.
 
@@ -747,6 +589,42 @@ switches to long polling by itself, and shows "Polling" in the header. Adding
 `?transport=poll` to a game's address forces polling (and remembers it, in that
 browser); `?transport=stream` switches back.
 
+## Roadmap
+
+Planned, roughly in order:
+
+- **Operations:** CI in GitHub Actions (tests, clippy, `svelte-check`, the web build
+  and `terraform validate`); SES bounce and complaint notifications; CloudWatch
+  alarms (status checks, CPU credits, disk, an uptime check on `/health`, Claude
+  spend near the limit); a script that restores and checks the latest Litestream
+  backup.
+- **Accounts and privacy:** deleting your account and exporting your data; privacy
+  and terms pages (needed to publish Google's consent screen); passkeys; seeing and
+  revoking your sessions.
+- **Cheaper rounds:** a running recap of older rounds; a model per game chosen by
+  the owner; a game's spend against its budget shown to the owner.
+- **Sharing and replay:** exporting a finished game's story; stepping through its
+  rounds; saving and sharing your own premises.
+- **Polish and reach:** accessibility (keyboard play, screen-reader text, contrast,
+  reduced motion); Playwright smoke tests; API types generated from the Rust types
+  (`ts-rs`) instead of written by hand.
+- **Smaller things:** owner controls (removing a player, handing over or renaming a
+  game); emailing a player the party is waiting on; pruning finished games' events;
+  tests that a player's action can't rewrite the DM's rules; Terraform state in S3
+  with locking; a staging server; more `dm-mcp` repairs (editing the DM's notes,
+  reopening a game, handing it over, turning off its spectator link).
+
+Design decisions worth knowing:
+
+- **Identity:** email sign-in by link or 6-digit code, or Google. No passwords; both
+  reach the same account for an address.
+- **Push:** SSE that resumes from `Last-Event-ID`, with long polling as the fallback.
+  Nothing needs a low-latency path from client to server, so there are no WebSockets.
+- **Google sign-in runs on the server,** by redirect, so the page loads nothing from
+  Google and the Content Security Policy stays closed.
+- **Code sharing:** a one-way fork. Nothing here needs to stay compatible with
+  matrix-llm-bot.
+
 ## Credits
 
 All the art is CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>):
@@ -758,4 +636,5 @@ All the art is CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>):
   and Dungeon Crawl Stone Soup's sprites, by its artists
 - Modern people by Chasersgaming, and aliens and machines by ansimuz
 
-Each tileset's folder has a README saying exactly which files came from where.
+Each tileset's folder has a README saying exactly which files came from where. The
+music and sound effects are CC0 too, credited in `web/public/audio/README.md`.

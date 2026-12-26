@@ -7,3 +7,6 @@
 /web/dist
 deploy/out/
 deploy/dm-server.linux
+.DS_Store
+.env
+.env.*
