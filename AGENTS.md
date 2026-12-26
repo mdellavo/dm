@@ -15,9 +15,24 @@ cargo clippy --workspace --all-targets     # must be clean: no warnings
 (cd web && npm run build)                  # the server serves web/dist
 ```
 
+There is no CI for these yet, so run them yourself. To see a change working, run
+`./dev.sh --detach` (needs tmux; `./dev.sh stop` ends it) or, without tmux, the two
+commands under "Without tmux" in the README. `cargo run -p dm-cli -- eval` plays real
+rounds and costs money: run it only when asked, with a `--cost-limit`.
+
 Commit messages say what changed and why, in plain sentences, and end with the
 attribution line the session asks for. Commit only when asked. Pushes go to `origin`
 (`git@github.com:mdellavo/dm.git`, over SSH).
+
+- **Docs that track the code:** a new route or event kind goes in
+  [docs/api.md](docs/api.md); a new `DM_*` variable goes in the README's
+  Configuration table (and `config.rs`'s doc comment).
+- **CHANGELOG.md** is kept by hand. For a notable change, add a bullet under
+  today's date (`## YYYY-MM-DD`, newest first, adding the heading if it's not
+  there): one plain past-tense sentence ("Added...", "Fixed..."), no trailing period.
+- **Secrets:** never commit API keys, admin tokens (`dmadm_...`), Google client
+  secrets, VAPID keys, `terraform.tfvars` or Terraform state. Local keys belong in
+  `.claude/settings.local.json` or your shell; deployed ones in SSM Parameter Store.
 
 ## How the pieces fit
 
