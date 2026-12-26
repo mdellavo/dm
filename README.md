@@ -540,7 +540,10 @@ cargo clippy --workspace --all-targets     # keep it clean
   Vite 6, Svelte 5, TypeScript 5.9 and svelte-check 4. Vite 7 and later need Node
   20.19 or later.
 
-There is no CI workflow for tests yet; run these before pushing.
+CI (`.github/workflows/ci.yml`) runs the tests, clippy with warnings as errors,
+and the frontend's check and build on every push to `main` and every pull request.
+Dependabot (`.github/dependabot.yml`) proposes weekly updates for Cargo, npm and
+GitHub Actions.
 
 Notable changes are listed by date in [CHANGELOG.md](CHANGELOG.md), kept by hand.
 
@@ -590,8 +593,7 @@ browser); `?transport=stream` switches back.
 
 Planned, roughly in order:
 
-- **Operations:** CI in GitHub Actions (tests, clippy, `svelte-check`, the web build
-  and `terraform validate`); SES bounce and complaint notifications; CloudWatch
+- **Operations:** `terraform validate` in CI; SES bounce and complaint notifications; CloudWatch
   alarms (status checks, CPU credits, disk, an uptime check on `/health`, Claude
   spend near the limit); a script that restores and checks the latest Litestream
   backup.

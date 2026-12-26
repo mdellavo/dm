@@ -10,12 +10,13 @@
     "preview": "vite preview"
   },
   "devDependencies": {
-    "@gltf-transform/core": "4.1.1",
-    "@gltf-transform/extensions": "4.1.1",
-    "@gltf-transform/functions": "4.1.1",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "@sveltejs/vite-plugin-svelte": "5.1.1",
     "@tsconfig/svelte": "5.0.4",
     "@types/three": "0.160.0",
+    "sharp": "0.35.6",
     "svelte": "5.57.3",
     "svelte-check": "4.7.8",
     "typescript": "5.9.3",

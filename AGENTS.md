@@ -15,7 +15,8 @@ cargo clippy --workspace --all-targets     # must be clean: no warnings
 (cd web && npm run build)                  # the server serves web/dist
 ```
 
-There is no CI for these yet, so run them yourself. To see a change working, run
+CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and push
+to `main`, with clippy at `-D warnings`; run them yourself before pushing. To see a change working, run
 `./dev.sh --detach` (needs tmux; `./dev.sh stop` ends it) or, without tmux, the two
 commands under "Without tmux" in the README. `cargo run -p dm-cli -- eval` plays real
 rounds and costs money: run it only when asked, with a `--cost-limit`.
