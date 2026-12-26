@@ -9,6 +9,7 @@ Notable changes by date. Add an entry under the date when you make a notable cha
 - Fixed the README's Configuration table, which a paragraph had split in two
 - Updated AGENTS.md with how to run the app, which docs track the code, and which secrets never to commit
 - Added .DS_Store and .env files to .gitignore
+- Licensed the project under the GNU General Public License v3.0 or later
 
 ## 2026-11-23
 

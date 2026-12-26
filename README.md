@@ -635,3 +635,7 @@ All the art is CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>):
 
 Each tileset's folder has a README saying exactly which files came from where. The
 music and sound effects are CC0 too, credited in `web/public/audio/README.md`.
+
+## License
+
+The code is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE). Third-party art, models and audio keep their own licenses, as credited above.
