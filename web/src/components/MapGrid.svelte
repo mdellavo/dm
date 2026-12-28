@@ -40,12 +40,10 @@
 <div class="map" style:--cols={state.width} role="img" aria-label="Map of the area">
   {#each cells as row, y (y)}
     {#each row as cell, x (x)}
-      <div class="cell" class:dim={cell.dim} style:background={tile(cell.char).colour} title={title(cell.top, cell.char)}>
+      <div class={['cell', { dim: cell.dim }]} style:background={tile(cell.char).colour} title={title(cell.top, cell.char)}>
         {#if cell.top}
           <span
-            class="token {cell.top.kind}"
-            class:me={cell.top.id === me}
-            class:down={cell.top.hp === 0}
+            class={[['token ', cell.top.kind].join(''), { me: cell.top.id === me, down: cell.top.hp === 0 }]}
             style:--token={colour(state, cell.top)}
           >{marks.get(cell.top.id)}</span>
           {#if cell.count > 1}<span class="more">+{cell.count - 1}</span>{/if}

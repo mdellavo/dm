@@ -429,8 +429,7 @@
      Svelte's checks don't count as interactive. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
-  class="map"
-  class:shaking
+  class={['map', { shaking }]}
   bind:this={box}
   style:background={tiles.background}
   role="application"
@@ -451,7 +450,7 @@
     {#each heads as head (head.entity.id)}
       <span class="head" data-entity={head.entity.id} data-over="1" hidden>
         {#if head.marks.length}<span class="marks" title={(head.entity.sheet?.conditions ?? []).join(", ")}>{head.marks.join("")}</span>{/if}
-        {#if head.health !== null}<span class="health" class:low={head.health <= 0.34}><span style:width="{Math.round(head.health * 100)}%"></span></span>{/if}
+        {#if head.health !== null}<span class={['health', { low: head.health <= 0.34 }]}><span style:width="{Math.round(head.health * 100)}%"></span></span>{/if}
       </span>
     {/each}
     {#each bubbles as bubble (bubble.key)}
@@ -477,9 +476,9 @@
     {/key}
   {/if}
   {#if hover && hovered && (hovered.here.length || hovered.ground)}
-    <div class="tip" class:left={hover.left > 220} style:left="{hover.left}px" style:top="{hover.top}px">
+    <div class={['tip', { left: hover.left > 220 }]} style:left="{hover.left}px" style:top="{hover.top}px">
       {#each hovered.here as entity (entity.id)}
-        <div class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</div>
+        <div class={{ you: entity.id === me }}>{describe(entity)}{entity.id === me ? " (you)" : ""}</div>
         {#if entity.description}<div class="about">{entity.description}</div>{/if}
       {/each}
       <div class="ground">{hovered.ground}</div>
@@ -516,7 +515,7 @@
       <button class="close" aria-label="Close" onclick={() => (picked = null)}>✕</button>
       {#each pickedHere.here as entity (entity.id)}
         <div>
-          <span class:you={entity.id === me}>{describe(entity)}{entity.id === me ? " (you)" : ""}</span>
+          <span class={{ you: entity.id === me }}>{describe(entity)}{entity.id === me ? " (you)" : ""}</span>
           {#if entity.description}<p class="about">{entity.description}</p>{/if}
         </div>
       {/each}

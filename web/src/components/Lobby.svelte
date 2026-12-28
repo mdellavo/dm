@@ -41,7 +41,7 @@
       <ul class="party">
         {#each game.members as member (member.user_id)}
           <li>
-            <span class="dot" class:on={live.online.includes(member.user_id)} title={live.online.includes(member.user_id) ? "Here now" : "Away"}></span>
+            <span class={['dot', { on: live.online.includes(member.user_id) }]} title={live.online.includes(member.user_id) ? "Here now" : "Away"}></span>
             {member.name}
             {#if member.role === "owner"}<span class="faint">· started it</span>{/if}
             {#if member.user_id === game.me.user_id}<span class="faint">· you</span>{/if}

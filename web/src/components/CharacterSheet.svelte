@@ -59,9 +59,9 @@
 <dialog bind:this={dialog} class="sheet" aria-labelledby="sheet-name" onclose={onclose} onclick={backdrop} style:--colour={playerColour(world, entity.id)}>
   <div class="body">
     <header>
-      <div class="portrait" class:drawn={!!look || !!portraits[entity.id]} aria-hidden="true">
+      <div class={['portrait', { drawn: !!look || !!portraits[entity.id] }]} aria-hidden="true">
         {#if portraits[entity.id]}
-          <img class="model" src={portraits[entity.id]} alt="" class:grey={life.tone === "down"} />
+          <img class={['model', { grey: life.tone === "down" }]} src={portraits[entity.id]} alt="" />
         {:else if tiles && look}
           <Sprite {tiles} tile={look} scale={4} grey={life.tone === "down"} />
         {:else}
@@ -118,7 +118,7 @@
         <h3>Abilities</h3>
         <dl class="abilities">
           {#each ABILITIES as ability (ability.id)}
-            {@const score = sheet.abilities[ability.id]}
+            {const score = $derived(sheet.abilities[ability.id])}
             <div title={ability.name}>
               <dt>{ability.short}</dt>
               <dd><span class="mod">{signed(modifier(score))}</span><span class="score">{score}</span></dd>
@@ -150,14 +150,14 @@
       {#if items.length}
         <ul class="list">
           {#each items as { item, index, equipped } (index)}
-            {@const description = itemDescription(world, item)}
+            {const description = $derived(itemDescription(world, item))}
             <li>
               <div class="what">
                 <strong class="named"><ItemIcon {item} {tiles} size={28} />{item}{#if equipped} <span class="equipped">Equipped</span>{/if}</strong>
                 {#if description}<span class="muted">{description}</span>{/if}
               </div>
               {#if onact}
-                {@const actions = itemActions(entity, item, allies)}
+                {const actions = $derived(itemActions(entity, item, allies))}
                 <div class="doing">
                   {#each actions.main as action (action.label)}
                     <button type="button" onclick={() => act(action.text)}>{action.label}</button>

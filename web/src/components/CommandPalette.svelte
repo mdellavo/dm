@@ -84,7 +84,7 @@
     <span aria-hidden="true">⚡</span> Actions
   </button>
   {#each quick as command (command.text)}
-    <button type="button" class="chip" class:dm={command.group === "dm"} title={command.hint ?? command.text} onclick={() => onpick(command.text)}>
+    <button type="button" class={['chip', { dm: command.group === "dm" }]} title={command.hint ?? command.text} onclick={() => onpick(command.text)}>
       <span aria-hidden="true">{command.icon}</span> {command.text}
     </button>
   {/each}
@@ -112,14 +112,13 @@
       {#each groups as { group, items } (group)}
         <p class="heading">{GROUPS[group]}</p>
         {#each items as command (command.text)}
-          {@const index = shown.indexOf(command)}
+          {const index = $derived(shown.indexOf(command))}
           <button
             type="button"
             role="option"
             id="command-{index}"
             aria-selected={index === active}
-            class="item"
-            class:active={index === active}
+            class={['item', { active: index === active }]}
             onpointermove={() => (active = index)}
             onclick={() => pick(command)}
           >

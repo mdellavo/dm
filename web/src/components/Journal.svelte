@@ -55,7 +55,7 @@
     {#if journal.areas.length}
       <ol class="areas" aria-label="Where the party has been">
         {#each journal.areas as area, index (area.name)}
-          <li class:here={index === journal.areas.length - 1}><span class="faint">{area.first_round}</span> {area.name}</li>
+          <li class={{ here: index === journal.areas.length - 1 }}><span class="faint">{area.first_round}</span> {area.name}</li>
         {/each}
       </ol>
     {/if}
@@ -67,8 +67,8 @@
           <ul>
             <!-- Two creatures can share a name, like two goblins, so not keyed by it. -->
             {#each section.entries as entry, index (index)}
-              {@const tile = tiles && entry.look ? tiles.manifest.looks[entry.look] : null}
-              <li class={entry.kind} class:fallen={entry.fallen}>
+              {const tile = $derived(tiles && entry.look ? tiles.manifest.looks[entry.look] : null)}
+              <li class={[entry.kind, { fallen: entry.fallen }]}>
                 <span class="picture" aria-hidden="true">
                   {#if entry.kind === "item" || entry.kind === "carried"}<ItemIcon item={entry.name} {tiles} size={28} />
                   {:else if tiles && tile}<Sprite {tiles} {tile} scale={1} grey={entry.fallen} />{/if}

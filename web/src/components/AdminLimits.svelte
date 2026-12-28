@@ -103,7 +103,7 @@
   <h2>Limits</h2>
   <p class="faint small">Changes take effect at once and last across restarts. Leave a dollar limit blank for none.</p>
   {#if described}
-    {@const found = described}
+    {const found = $derived(described)}
     <form class="grid" onsubmit={save}>
       {#each FIELDS as field (field.key)}
         <label class="field">

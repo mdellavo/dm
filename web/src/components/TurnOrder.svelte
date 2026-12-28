@@ -39,14 +39,9 @@
 {#if order.length}
   <ol class="turns" aria-label="Turn order">
     {#each order as turn, index (turn.entity.id)}
-      {@const player = turn.entity.kind === "player"}
+      {const player = $derived(turn.entity.kind === "player")}
       <li
-        class:player
-        class:enemy={turn.entity.kind === "monster"}
-        class:acted={turn.acted}
-        class:waiting={player && !turn.acted && !turn.down && !playing}
-        class:mine={turn.entity.id === me}
-        class:down={turn.down}
+        class={{ player, enemy: turn.entity.kind === "monster", acted: turn.acted, waiting: player && !turn.acted && !turn.down && !playing, mine: turn.entity.id === me, down: turn.down }}
         style:--who={player ? playerColour(world, turn.entity.id) : colour(world, turn.entity)}
         title="{index + 1}. {turn.entity.name}{turn.down ? ', fallen' : player ? (turn.acted ? ', ready' : ', still to act') : ''}"
       >

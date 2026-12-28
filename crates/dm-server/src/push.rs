@@ -21,7 +21,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hkdf::Hkdf;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::{PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -75,7 +75,7 @@ impl Push {
     pub fn new(private_key: &str, subject: String) -> Result<Self> {
         let bytes = URL_SAFE_NO_PAD.decode(private_key.trim().trim_end_matches('=')).context("DM_VAPID_PRIVATE_KEY isn't base64url")?;
         let secret = SecretKey::from_slice(&bytes).map_err(|_| anyhow!("DM_VAPID_PRIVATE_KEY isn't a P-256 private key"))?;
-        let public_key = URL_SAFE_NO_PAD.encode(secret.public_key().to_encoded_point(false).as_bytes());
+        let public_key = URL_SAFE_NO_PAD.encode(secret.public_key().to_sec1_point(false).as_bytes());
         let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build()?;
         Ok(Self { key: SigningKey::from(secret), public_key, subject, any_endpoint: false, http })
     }
@@ -139,7 +139,7 @@ impl Push {
 /// the public key browsers will be given.
 pub fn generate_key() -> (String, String) {
     let secret = random_secret();
-    let public = secret.public_key().to_encoded_point(false);
+    let public = secret.public_key().to_sec1_point(false);
     (URL_SAFE_NO_PAD.encode(secret.to_bytes()), URL_SAFE_NO_PAD.encode(public.as_bytes()))
 }
 
@@ -163,7 +163,7 @@ fn encrypt(device_key: &[u8], auth: &[u8], message: &[u8], one_off: SecretKey, s
         bail!("a push message can be at most {MAX_MESSAGE} bytes");
     }
     let device = PublicKey::from_sec1_bytes(device_key).map_err(|_| anyhow!("the device's key isn't a P-256 point"))?;
-    let one_off_public = one_off.public_key().to_encoded_point(false);
+    let one_off_public = one_off.public_key().to_sec1_point(false);
     let shared = p256::ecdh::diffie_hellman(one_off.to_nonzero_scalar(), device.as_affine());
 
     // The device's auth secret and the shared secret make the key material...
@@ -181,7 +181,7 @@ fn encrypt(device_key: &[u8], auth: &[u8], message: &[u8], one_off: SecretKey, s
     // One record, so it's the last: the message, then the delimiter 2.
     let mut record = message.to_vec();
     record.push(2);
-    let sealed = Aes128Gcm::new_from_slice(&key)?.encrypt(Nonce::from_slice(&nonce), record.as_slice()).map_err(|_| anyhow!("encryption failed"))?;
+    let sealed = Aes128Gcm::new_from_slice(&key)?.encrypt(&Nonce::from(nonce), record.as_slice()).map_err(|_| anyhow!("encryption failed"))?;
 
     let mut body = Vec::with_capacity(16 + 4 + 1 + 65 + sealed.len());
     body.extend_from_slice(&salt);
@@ -209,7 +209,7 @@ pub fn decrypt(device: &SecretKey, auth: &[u8], body: &[u8]) -> Result<Vec<u8>> 
     let id_len = *body.get(20).context("too short")? as usize;
     let one_off = PublicKey::from_sec1_bytes(body.get(21..21 + id_len).context("too short")?).map_err(|_| anyhow!("bad key"))?;
     let shared = p256::ecdh::diffie_hellman(device.to_nonzero_scalar(), one_off.as_affine());
-    let device_public = device.public_key().to_encoded_point(false);
+    let device_public = device.public_key().to_sec1_point(false);
     let mut info = b"WebPush: info\0".to_vec();
     info.extend_from_slice(device_public.as_bytes());
     info.extend_from_slice(&body[21..21 + id_len]);
@@ -219,7 +219,7 @@ pub fn decrypt(device: &SecretKey, auth: &[u8], body: &[u8]) -> Result<Vec<u8>> 
     let (mut key, mut nonce) = ([0u8; 16], [0u8; 12]);
     keys.expand(b"Content-Encoding: aes128gcm\0", &mut key).map_err(|_| anyhow!("HKDF failed"))?;
     keys.expand(b"Content-Encoding: nonce\0", &mut nonce).map_err(|_| anyhow!("HKDF failed"))?;
-    let mut record = Aes128Gcm::new_from_slice(&key)?.decrypt(Nonce::from_slice(&nonce), &body[21 + id_len..]).map_err(|_| anyhow!("decryption failed"))?;
+    let mut record = Aes128Gcm::new_from_slice(&key)?.decrypt(&Nonce::from(nonce), &body[21 + id_len..]).map_err(|_| anyhow!("decryption failed"))?;
     if record.pop() != Some(2) {
         bail!("not a last record");
     }
@@ -236,7 +236,7 @@ mod tests {
     fn device() -> (SecretKey, Subscription, Vec<u8>) {
         let secret = random_secret();
         let auth: [u8; 16] = rand::random();
-        let keys = Keys { p256dh: URL_SAFE_NO_PAD.encode(secret.public_key().to_encoded_point(false).as_bytes()), auth: URL_SAFE_NO_PAD.encode(auth) };
+        let keys = Keys { p256dh: URL_SAFE_NO_PAD.encode(secret.public_key().to_sec1_point(false).as_bytes()), auth: URL_SAFE_NO_PAD.encode(auth) };
         (secret, Subscription { endpoint: "https://fcm.googleapis.com/fcm/send/abc".to_string(), keys }, auth.to_vec())
     }
 

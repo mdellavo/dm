@@ -117,14 +117,14 @@
       {:else if live.notice}
         <span class="error">{live.notice}</span>
       {:else if game.pending.length && waitingFor.length}
-        Waiting for {waitingFor.join(", ")}.{#if clock} <span class="clock" class:soon={left !== null && left <= 10}>Plays in {clock}.</span>{/if}
+        Waiting for {waitingFor.join(", ")}.{#if clock} <span class={['clock', { soon: left !== null && left <= 10 }]}>Plays in {clock}.</span>{/if}
       {:else if game.pending.length}
         Everyone here has acted.
       {:else}
         The round plays once everyone here has acted.
       {/if}
     </span>
-    <span class="faint count" class:near={text.length > MAX - 50}>{MAX - text.length}</span>
+    <span class={['faint count', { near: text.length > MAX - 50 }]}>{MAX - text.length}</span>
     {#if game.pending.length && live.thinking === null}
       <button type="button" onclick={go}>Play now</button>
     {/if}

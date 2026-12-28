@@ -159,16 +159,16 @@
   onclick={showTip}
   onkeydown={(event) => event.key === "Escape" && (tip = null)}
 >
-  {#if tip}<span class="name-tip" class:above={tip.above} role="tooltip" style:left="{tip.left}px" style:top="{tip.top}px">{tip.text}</span>{/if}
+  {#if tip}<span class={['name-tip', { above: tip.above }]} role="tooltip" style:left="{tip.left}px" style:top="{tip.top}px">{tip.text}</span>{/if}
   {#if hidden > 0}
     <button class="quiet whole" aria-expanded={wholeStory} onclick={() => ((wholeStory = !wholeStory), (unfolded = new Set()))}>
       {wholeStory ? "Fold the earlier rounds" : `Show the whole story (${hidden} earlier ${hidden === 1 ? "round" : "rounds"})`}
     </button>
   {/if}
   {#each rounds as round, index (round.round)}
-    {@const live = round.round === awaited && round.round !== streamed}
-    {@const times = timing(round.rolls.slice(0, FIRST_ROLLS))}
-    {@const html = markNames(narration(round.narration), world)}
+    {const live = $derived(round.round === awaited && round.round !== streamed)}
+    {const times = $derived(timing(round.rolls.slice(0, FIRST_ROLLS)))}
+    {const html = $derived(markNames(narration(round.narration), world))}
     {#if folded(index, round)}
       <section class="round recap">
         <button class="unfold" aria-expanded="false" onclick={() => (unfolded = new Set(unfolded).add(round.round))}>
@@ -201,7 +201,7 @@
           {/if}
         </div>
       {/if}
-      <div class="narration" class:after-dice={live && round.rolls.length > 0} class:named-start={html.startsWith('<p><span class="name')} style:--after="{times.done}ms">{@html html}</div>
+      <div class={["narration", { "after-dice": live && round.rolls.length > 0, "named-start": html.startsWith('<p><span class="name') }]} style:--after="{times.done}ms">{@html html}</div>
     </section>
     {/if}
   {:else}

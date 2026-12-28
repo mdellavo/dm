@@ -34,8 +34,8 @@
       <h3>{group.title}</h3>
       <ul>
         {#each group.entities as entity (entity.id)}
-          {@const look = tiles?.lookOf(state, entity)}
-          <li class:down={entity.hp === 0}>
+          {const look = $derived(tiles?.lookOf(state, entity))}
+          <li class={{ down: entity.hp === 0 }}>
             {#if tiles && look}
               <span class="drawn"><Sprite {tiles} tile={look} scale={1.25} grey={entity.hp === 0} /></span>
             {:else}
@@ -55,7 +55,7 @@
     <h3>Ground</h3>
     <ul class="ground">
       {#each ground as cell (cell.char)}
-        {@const sample = groundTile(cell.char)}
+        {const sample = $derived(groundTile(cell.char))}
         <li>
           {#if tiles && sample}<span class="drawn"><Sprite {tiles} tile={sample} scale={1.25} /></span>
           {:else}<span class="swatch tile" style:background={cell.colour}>{cell.glyph ?? ""}</span>{/if}

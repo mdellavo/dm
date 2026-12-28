@@ -75,7 +75,7 @@
   {:else}
     <ul class="plain">
       {#each entries as entry (entry.id)}
-        {@const to = href(entry.target)}
+        {const to = $derived(href(entry.target))}
         <li>
           <span><strong>{ACTIONS[entry.action] ?? entry.action}</strong>{#if entry.target}: {#if to}<a href={to} onclick={link}>{entry.target}</a>{:else}{entry.target}{/if}{/if}</span>
           {#if summary(entry)}<span class="detail">{summary(entry)}</span>{/if}

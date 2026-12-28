@@ -34,13 +34,13 @@
 
 <div class="party">
   {#each cards as { member, entity } (member.user_id)}
-    {@const life = health(entity!)}
-    {@const look = tiles?.lookOf(world, entity!)}
-    <article class="card player" class:down={life.tone === "down"} style:--colour={playerColour(world, entity!.id)}>
+    {const life = $derived(health(entity!))}
+    {const look = $derived(tiles?.lookOf(world, entity!))}
+    <article class={['card player', { down: life.tone === "down" }]} style:--colour={playerColour(world, entity!.id)}>
       <header>
-        <div class="portrait" class:drawn={!!look || !!portraits[entity!.id]} aria-hidden="true">
+        <div class={['portrait', { drawn: !!look || !!portraits[entity!.id] }]} aria-hidden="true">
           {#if portraits[entity!.id]}
-            <img class="model" src={portraits[entity!.id]} alt="" class:grey={life.tone === "down"} />
+            <img class={['model', { grey: life.tone === "down" }]} src={portraits[entity!.id]} alt="" />
           {:else if tiles && look}
             <Sprite {tiles} tile={look} scale={3} grey={life.tone === "down"} />
           {:else}
@@ -51,7 +51,7 @@
           <h3><Tip text={entity!.description}>{entity!.name}</Tip></h3>
           {#if entity!.sheet?.class}<p class="class">{entity!.sheet.class} · Level {entity!.sheet.level}</p>{/if}
           <p class="faint">
-            <span class="dot" class:on={online.includes(member.user_id)}></span>
+            <span class={['dot', { on: online.includes(member.user_id) }]}></span>
             {member.name !== entity!.name ? member.name : online.includes(member.user_id) ? "here" : "away"}{entity!.look ? ` · ${entity!.look.replace(/-/g, " ")}` : ""}
           </p>
         </div>
@@ -79,7 +79,7 @@
       {#if entity!.items?.length}
         <ul class="items">
           {#each entity!.items as item, index (index)}
-            <li class:equipped={isEquipped(entity!.sheet, item)} title={isEquipped(entity!.sheet, item) ? "Equipped" : undefined}>
+            <li class={{ equipped: isEquipped(entity!.sheet, item) }} title={isEquipped(entity!.sheet, item) ? "Equipped" : undefined}>
               <Tip text={itemDescription(world, item)}><ItemIcon {item} {tiles} />{item}</Tip>
             </li>
           {/each}

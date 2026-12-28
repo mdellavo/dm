@@ -18,12 +18,12 @@ axum.workspace = true
 # Web Push: encrypting notifications for each device (AES-128-GCM with keys from
 # P-256 ECDH and HKDF, RFC 8291) and signing for the push services (ES256, RFC 8292).
 # Pure Rust, so the static release build needs no OpenSSL.
-aes-gcm = "=0.10.3"
+aes-gcm = "=0.11.1"
 # PKCE challenges, the payload of Google's ID tokens, and Web Push keys.
 base64 = "0.22.1"
 futures-util = { version = "0.3.32", default-features = false }
-hkdf = "=0.12.4"
-p256 = { version = "=0.13.2", features = ["ecdh"] }
+hkdf = "=0.13.0"
+p256 = { version = "=0.14.0", features = ["ecdh"] }
 rand.workspace = true
 # Exchanging Google sign-in codes. The same build as dm-claude's, so it adds nothing to compile.
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "form", "rustls"] }
@@ -33,7 +33,7 @@ rust-embed = { version = "=8.14.0", optional = true, features = ["mime-guess"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 tokio.workspace = true
 tower-http = { version = "0.6.11", features = ["fs", "trace"] }
 tracing.workspace = true

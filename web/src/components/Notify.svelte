@@ -50,9 +50,9 @@
 
 {#if available}
   <div class="notify">
-    <button class="quiet" class:compact aria-pressed={on} disabled={busy} onclick={toggle} title={on ? "Stop notifications for this game" : "Get a notification when a round is played"}>
+    <button class={['quiet', { compact }]} aria-pressed={on} disabled={busy} onclick={toggle} title={on ? "Stop notifications for this game" : "Get a notification when a round is played"}>
       <span aria-hidden="true">{on ? "🔔" : "🔕"}</span>
-      <span class="label" class:sr-only={compact}>{on ? "Notifying" : "Notify me"}</span>
+      <span class={['label', { 'sr-only': compact }]}>{on ? "Notifying" : "Notify me"}</span>
     </button>
     {#if note}
       <div class="note" role="status">

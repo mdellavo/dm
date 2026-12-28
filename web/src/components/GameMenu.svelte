@@ -53,7 +53,7 @@
     </div>
   {/if}
   {#if sheet}
-    {@const title = sheet === "invite" ? "Invite players" : "Spectator link"}
+    {const title = $derived(sheet === "invite" ? "Invite players" : "Spectator link")}
     <div class="sheet" role="dialog" aria-label={title}>
       <div class="head"><strong>{title}</strong><button class="quiet" aria-label="Close" onclick={close}>✕</button></div>
       {#if sheet === "invite"}

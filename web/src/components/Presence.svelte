@@ -19,11 +19,10 @@
 
 <div class="presence" aria-label="{here} of {members.length} here">
   {#each members as member (member.user_id)}
-    {@const entity = state.entities.find((entity) => entity.id === member.entity_id)}
-    {@const look = tiles && entity ? tiles.lookOf(state, entity) : null}
+    {const entity = $derived(state.entities.find((entity) => entity.id === member.entity_id))}
+    {const look = $derived(tiles && entity ? tiles.lookOf(state, entity) : null)}
     <span
-      class="avatar"
-      class:on={online.includes(member.user_id)}
+      class={['avatar', { on: online.includes(member.user_id) }]}
       style:--colour={entity ? playerColour(state, entity.id) : "var(--faint)"}
       title="{member.name}{member.user_id === me ? ' (you)' : ''} · {online.includes(member.user_id) ? 'here' : 'away'}"
     >

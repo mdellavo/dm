@@ -103,8 +103,8 @@
 
     <section class="party">
       {#each party as { member, entity } (member.user_id)}
-        {@const look = tiles?.lookOf(game.state, entity!)}
-        <article class="hero" class:down={entity!.hp === 0} style:--colour={playerColour(game.state, entity!.id)}>
+        {const look = $derived(tiles?.lookOf(game.state, entity!))}
+        <article class={['hero', { down: entity!.hp === 0 }]} style:--colour={playerColour(game.state, entity!.id)}>
           <div class="portrait">
             {#if portraits[entity!.id]}<img src={portraits[entity!.id]} alt="" />
             {:else if tiles && look}<Sprite {tiles} tile={look} scale={4} grey={entity!.hp === 0} />{/if}

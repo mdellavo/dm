@@ -54,14 +54,14 @@
   {#if error}
     <p class="error">{error}</p>
   {:else if found}
-    {@const totals = found.totals}
+    {const totals = $derived(found.totals)}
     <p class="faint small">
       {totals.attempts} attempts, ${totals.cost_usd.toFixed(2)} (about {(totals.average_cost_usd * 100).toFixed(1)}¢ and {(totals.average_ms / 1000).toFixed(1)}s each) ·
       {percent(totals.cache_read_share)} of input read from the cache, {percent(totals.cache_write_share)} written to it · {totals.failed} failed
     </p>
     <div class="tabs" role="tablist">
       {#each LISTS as { key, label } (key)}
-        <button type="button" role="tab" aria-selected={list === key} class:active={list === key} onclick={() => (list = key)}>{label} ({found[key].length})</button>
+        <button type="button" role="tab" aria-selected={list === key} class={{ active: list === key }} onclick={() => (list = key)}>{label} ({found[key].length})</button>
       {/each}
     </div>
     <AdminRoundStats stats={found[list]} games />

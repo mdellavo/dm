@@ -87,7 +87,7 @@
         </thead>
         <tbody>
           {#each shown as user (user.id)}
-            <tr class="player" class:off={user.disabled_at} onclick={() => router.navigate(`/admin/users/${user.id}`)}>
+            <tr class={['player', { off: user.disabled_at }]} onclick={() => router.navigate(`/admin/users/${user.id}`)}>
               <td><div class="who">
                 <a class="name" href="/admin/users/{user.id}" onclick={(event) => (event.stopPropagation(), link(event))}>
                   {label(user)}{#if user.admin}<span class="tag">admin</span>{/if}{#if user.disabled_at}<span class="tag off">disabled</span>{/if}

@@ -1118,13 +1118,13 @@ async fn fake_push_service() -> (String, Pushed) {
 /// A device's keys and the subscription its browser would send.
 fn device(endpoint: String) -> (p256::SecretKey, Vec<u8>, Value) {
     use base64::Engine;
-    use p256::elliptic_curve::sec1::ToEncodedPoint;
+    use p256::elliptic_curve::sec1::ToSec1Point;
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let secret = p256::SecretKey::from_slice(&rand::random::<[u8; 32]>()).unwrap();
     let auth: [u8; 16] = rand::random();
     let subscription = json!({
         "endpoint": endpoint, "expirationTime": null,
-        "keys": {"p256dh": b64.encode(secret.public_key().to_encoded_point(false).as_bytes()), "auth": b64.encode(auth)},
+        "keys": {"p256dh": b64.encode(secret.public_key().to_sec1_point(false).as_bytes()), "auth": b64.encode(auth)},
     });
     (secret, auth.to_vec(), subscription)
 }

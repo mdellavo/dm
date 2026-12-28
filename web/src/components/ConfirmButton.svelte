@@ -30,10 +30,10 @@
 <span class="confirm">
   {#if asking}
     <span class="question">{question}</span>
-    <button type="button" class:danger disabled={busy} onclick={confirm}>{busy ? "…" : yes}</button>
+    <button type="button" class={{ danger }} disabled={busy} onclick={confirm}>{busy ? "…" : yes}</button>
     <button type="button" class="quiet" disabled={busy} onclick={() => (asking = false)}>Cancel</button>
   {:else}
-    <button type="button" class:danger-outline={danger} onclick={() => ((asking = true), (error = null))}>{label}</button>
+    <button type="button" class={{ 'danger-outline': danger }} onclick={() => ((asking = true), (error = null))}>{label}</button>
   {/if}
   {#if error}<span class="error">{error}</span>{/if}
 </span>

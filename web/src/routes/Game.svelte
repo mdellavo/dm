@@ -259,7 +259,7 @@
 {:else if !live.view}
   <div class="page narrow muted">Loading…</div>
 {:else if !live.view.member && !("spectator" in live.view)}
-  {@const lobby = live.view}
+  {const lobby = $derived(live.view)}
   <div class="page narrow card stack outsider">
     <p class="eyebrow">{lobby.status === "lobby" ? "Gathering a party" : lobby.status === "active" ? `An adventure in progress · round ${lobby.round}` : "A finished adventure"}</p>
     <h2>{lobby.premise}</h2>
@@ -305,9 +305,9 @@
       <button type="button" class="quiet" aria-label="Put the notice away" onclick={() => (live.announcement = null)}>✕</button>
     </div>
   {/if}
-  <div class="page game" class:docked={narrow}>
+  <div class={['page game', { docked: narrow }]}>
     <div class="layout view-{panel}">
-      <section class="world card" class:fullscreen bind:this={mapCard}>
+      <section class={['world card', { fullscreen }]} bind:this={mapCard}>
         {#if quest && game.rounds.length}<p class="map-quest">🎯 {quest}</p>{/if}
         {#if game.state.initiative?.length}
           <TurnOrder
@@ -359,19 +359,19 @@
         {#if live.game}<Requests {live} requests={live.game.requests} />{/if}
         {#if !narrow}
           <div class="tabs" role="tablist">
-            <button role="tab" aria-selected={panel === "story"} class:active={panel === "story"} onclick={() => (view = "story")}>
+            <button role="tab" aria-selected={panel === "story"} class={{ active: panel === "story" }} onclick={() => (view = "story")}>
               Story
               {#if live.thinking !== null && panel !== "story"}<span class="badge thinking" title="The DM is playing a round">…</span>
               {:else if newRounds}<span class="badge">{newRounds}</span>{/if}
             </button>
-            <button role="tab" aria-selected={panel === "party"} class:active={panel === "party"} onclick={() => (view = "party")}>Party</button>
+            <button role="tab" aria-selected={panel === "party"} class={{ active: panel === "party" }} onclick={() => (view = "party")}>Party</button>
             {#if live.game}
-              <button role="tab" aria-selected={panel === "chat"} class:active={panel === "chat"} onclick={() => (view = "chat")}>
+              <button role="tab" aria-selected={panel === "chat"} class={{ active: panel === "chat" }} onclick={() => (view = "chat")}>
                 Chat {#if unreadChat}<span class="badge">{unreadChat}</span>{/if}
               </button>
             {/if}
-            <button role="tab" aria-selected={panel === "journal"} class:active={panel === "journal"} onclick={() => (view = "journal")}>Journal</button>
-            <button role="tab" aria-selected={panel === "game"} class:active={panel === "game"} onclick={() => (view = "game")}>Game</button>
+            <button role="tab" aria-selected={panel === "journal"} class={{ active: panel === "journal" }} onclick={() => (view = "journal")}>Journal</button>
+            <button role="tab" aria-selected={panel === "game"} class={{ active: panel === "game" }} onclick={() => (view = "game")}>Game</button>
           </div>
         {/if}
         <!-- All stay mounted, so switching doesn't lose a round's dice or the chat's place. -->
@@ -450,7 +450,7 @@
     {#if narrow}
       <nav class="dock" aria-label="Game">
         {#each DOCKED as item (item.id)}
-          <button aria-current={view === item.id ? "page" : undefined} class:active={view === item.id} onclick={() => show(item.id)}>
+          <button aria-current={view === item.id ? "page" : undefined} class={{ active: view === item.id }} onclick={() => show(item.id)}>
             <span class="icon" aria-hidden="true">{item.icon}</span>
             <span class="label">{item.label}</span>
             {#if item.id === "story" && view !== "story"}
