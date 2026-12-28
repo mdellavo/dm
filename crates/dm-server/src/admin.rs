@@ -379,21 +379,6 @@ pub async fn view_poll(State(state): State<AppState>, _admin: Admin, Path(slug):
     Ok(Json(json!({"events": events, "last_seq": last, "online": state.hub.online(game.id), "watching": state.hub.watching(game.id)})))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::listed;
-
-    #[test]
-    fn reads_the_admins_file() {
-        let text = "# who runs the server\nAda@Example.com\n\n  bob@example.com  # ops\n";
-        assert!(listed(text, "ada@example.com"));
-        assert!(listed(text, "BOB@example.com"));
-        assert!(!listed(text, "eve@example.com"));
-        assert!(!listed(text, ""), "a blank line isn't an empty address");
-        assert!(!listed("# ada@example.com", "ada@example.com"), "comments don't count");
-    }
-}
-
 #[derive(Deserialize)]
 pub struct SettingsChange {
     /// Settings to change, by name, to their new values.
@@ -639,4 +624,19 @@ pub async fn set_player_budget(State(state): State<AppState>, Admin(me, via): Ad
 pub async fn view_journal(State(state): State<AppState>, _admin: Admin, Path(slug): Path<String>) -> ApiResult<Json<Value>> {
     let game = game_row(&state, &slug)?;
     crate::api::journal_for(&state, &game)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listed;
+
+    #[test]
+    fn reads_the_admins_file() {
+        let text = "# who runs the server\nAda@Example.com\n\n  bob@example.com  # ops\n";
+        assert!(listed(text, "ada@example.com"));
+        assert!(listed(text, "BOB@example.com"));
+        assert!(!listed(text, "eve@example.com"));
+        assert!(!listed(text, ""), "a blank line isn't an empty address");
+        assert!(!listed("# ada@example.com", "ada@example.com"), "comments don't count");
+    }
 }

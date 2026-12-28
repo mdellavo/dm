@@ -287,11 +287,11 @@ impl Database {
     fn ready(mut connection: Connection) -> Result<Self> {
         connection.pragma_update(None, "foreign_keys", true)?;
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
-        let version: usize = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        for (index, migration) in MIGRATIONS.iter().enumerate().skip(usize::try_from(version)?) {
             let transaction = connection.transaction()?;
             transaction.execute_batch(migration).with_context(|| format!("migration {} failed", index + 1))?;
-            transaction.pragma_update(None, "user_version", index + 1)?;
+            transaction.pragma_update(None, "user_version", i64::try_from(index + 1)?)?;
             transaction.commit()?;
         }
         Ok(Self { connection: Mutex::new(connection) })
@@ -327,8 +327,8 @@ mod tests {
         let path = dir.join("dm.db");
         Database::open(&path).unwrap();
         let reopened = Database::open(&path).unwrap();
-        let version: usize = reopened.with(|connection| connection.pragma_query_value(None, "user_version", |row| row.get(0))).unwrap();
-        assert_eq!(version, MIGRATIONS.len());
+        let version: i64 = reopened.with(|connection| connection.pragma_query_value(None, "user_version", |row| row.get(0))).unwrap();
+        assert_eq!(usize::try_from(version).unwrap(), MIGRATIONS.len());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

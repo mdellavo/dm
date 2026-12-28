@@ -12,8 +12,8 @@ anyhow.workspace = true
 async-stream = "0.3.6"
 # Sending email through SES with the server's own AWS role, so there are no SMTP
 # passwords to keep.
-aws-config = { version = "=1.13.0", features = ["behavior-version-latest"] }
-aws-sdk-sesv2 = "=1.141.0"
+aws-config = { version = "=1.15.0", features = ["behavior-version-latest"] }
+aws-sdk-sesv2 = "=1.155.0"
 axum.workspace = true
 # Web Push: encrypting notifications for each device (AES-128-GCM with keys from
 # P-256 ECDH and HKDF, RFC 8291) and signing for the push services (ES256, RFC 8292).
@@ -30,7 +30,7 @@ reqwest = { version = "0.13.4", default-features = false, features = ["json", "f
 # With the embed feature, the built frontend and the prompts are inside the binary.
 rust-embed = { version = "=8.12.0", optional = true, features = ["mime-guess"] }
 # Bundled, so there's no system SQLite to match.
-rusqlite = { version = "0.37", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10.9"

@@ -1376,161 +1376,6 @@ pub fn user_games(db: &Database, user_id: i64) -> Result<Vec<UserGame>> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_days_in_utc() {
-        assert_eq!(day_name(0), "1970-01-01");
-        assert_eq!(day_name(951_782_400_000), "2000-02-29");
-        assert_eq!(day_name(1_794_355_200_000 + 86_399_999), "2026-11-11");
-    }
-
-    fn db_with_users(count: i64) -> Database {
-        let db = Database::open_in_memory().unwrap();
-        for id in 1..=count {
-            db.with(|connection| connection.execute("INSERT INTO users (id, email, created_at) VALUES (?1, ?2, 0)", params![id, format!("u{id}@x.com")])).unwrap();
-        }
-        db
-    }
-
-    #[test]
-    fn reads_rolls_old_and_new() {
-        let new = r#"{"reason":"Bob sneaks","dice":"1d20","sides":20,"faces":[7],"modifier":0,"total":7}"#;
-        let rolls = read_rolls(&format!(r#"["Alice attacks: 1d20+3 → 17", {new}, "unreadable"]"#)).unwrap();
-        assert_eq!(rolls.len(), 2, "the unreadable line is left out");
-        assert_eq!((rolls[0].reason.as_str(), rolls[0].total, rolls[0].faces.len()), ("Alice attacks", 17, 0));
-        assert_eq!((rolls[1].reason.as_str(), rolls[1].faces.as_slice()), ("Bob sneaks", &[7][..]));
-    }
-
-    #[test]
-    fn a_game_gathers_its_party_then_starts() {
-        let db = db_with_users(3);
-        let game = create(&db, 1, "Alice", &NewGame { premise: "you found a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        assert_eq!((game.status.as_str(), game.round), (LOBBY, 0));
-        assert!(game.slug.starts_with("cave-"), "{}", game.slug);
-        let bob = add_member(&db, &game, 2, "Alice").unwrap();
-        assert_eq!(bob.entity_id, "alice2", "a second Alice gets her own map ID");
-        assert!(pending_actions(&db, game.id).unwrap().is_empty(), "joining a lobby tells the DM nothing");
-
-        assert!(start(&db, &game).unwrap());
-        assert!(!start(&db, &game).unwrap(), "only once");
-        let game = by_id(&db, game.id).unwrap().unwrap();
-        assert_eq!(game.status, ACTIVE);
-        assert!(game.state.entity("alice").is_some() && game.state.entity("alice2").is_some());
-
-        // Someone joining once it's going is put on the map, and the DM is told.
-        let cy = add_member(&db, &game, 3, "Cy").unwrap();
-        let game = by_id(&db, game.id).unwrap().unwrap();
-        assert_eq!(game.state.entity(&cy.entity_id).unwrap().player.as_deref(), Some("3"));
-        let pending = pending_actions(&db, game.id).unwrap();
-        assert_eq!(pending[0].user_id, SYSTEM);
-        assert!(pending[0].text.starts_with("Cy joins the party."), "{}", pending[0].text);
-        assert_eq!(for_user(&db, 3).unwrap()[0].1, PLAYER);
-        assert_eq!(running_counts(&db, 1).unwrap(), (1, 1));
-    }
-
-    #[test]
-    fn keeps_actions_of_a_round_that_failed() {
-        let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        add_action(&db, game.id, &Action::new("1", "first", 1)).unwrap();
-        let taken = take_actions(&db, game.id).unwrap();
-        add_action(&db, game.id, &Action::new("1", "later", 2)).unwrap();
-        restore_actions(&db, game.id, &taken).unwrap();
-        let texts: Vec<String> = pending_actions(&db, game.id).unwrap().into_iter().map(|action| action.text).collect();
-        assert_eq!(texts, ["first", "later"]);
-    }
-
-    #[test]
-    fn a_request_is_decided_once() {
-        let db = db_with_users(3);
-        db.with(|connection| connection.execute("UPDATE users SET display_name = 'Name' || id", [])).unwrap();
-        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        let (first, new) = request_to_join(&db, game.id, 2).unwrap();
-        let (again, again_new) = request_to_join(&db, game.id, 2).unwrap();
-        assert!(new && !again_new);
-        assert_eq!((first.id, again.id, again.status.as_str(), again.name.as_str()), (first.id, first.id, PENDING, "Name2"), "one at a time");
-        assert_eq!(pending_requests(&db, game.id).unwrap().len(), 1);
-        assert!(decide_request(&db, game.id, first.id, false, 1).unwrap());
-        assert!(!decide_request(&db, game.id, first.id, true, 3).unwrap(), "the first decision stands");
-        let denied = latest_request(&db, game.id, 2).unwrap().unwrap();
-        assert_eq!((denied.status.as_str(), denied.decided_by.as_deref()), (DENIED, Some("Name1")));
-        assert!(pending_requests(&db, game.id).unwrap().is_empty());
-        let (next, _) = request_to_join(&db, game.id, 2).unwrap();
-        assert_ne!(next.id, first.id, "a new request after a decision");
-    }
-
-    #[test]
-    fn email_invites_are_used_once() {
-        let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        assert!(invite_email(&db, game.id, "bob@x.com", 1).unwrap());
-        assert!(!invite_email(&db, game.id, "bob@x.com", 1).unwrap());
-        assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap().as_deref(), Some("Someone"));
-        assert!(use_email_invite(&db, game.id, "bob@x.com").unwrap());
-        assert!(!use_email_invite(&db, game.id, "bob@x.com").unwrap());
-        assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap(), None);
-    }
-
-    #[test]
-    fn pages_through_chat() {
-        let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        let alice = member(&db, game.id, 1).unwrap().unwrap();
-        let ids: Vec<i64> = (0..5).map(|n| add_chat(&db, game.id, &alice, &format!("m{n}")).unwrap().id).collect();
-        let latest: Vec<String> = chat(&db, game.id, None, 3).unwrap().into_iter().map(|message| message.text).collect();
-        assert_eq!(latest, ["m2", "m3", "m4"]);
-        let older: Vec<String> = chat(&db, game.id, Some(ids[2]), 3).unwrap().into_iter().map(|message| message.text).collect();
-        assert_eq!(older, ["m0", "m1"]);
-        assert_eq!(chat(&db, game.id, None, 1).unwrap()[0].name, "Alice");
-        assert_eq!(chat_count_since(&db, game.id, 1, 0).unwrap(), 5);
-    }
-
-    #[test]
-    fn adds_up_spend_by_game_and_owner() {
-        let db = db_with_users(2);
-        let first = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        let second = create(&db, 1, "Alice", &NewGame { premise: "a mill", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        record_spend(&db, &first, 0.25).unwrap();
-        record_spend(&db, &first, 0.5).unwrap();
-        record_spend(&db, &second, 1.0).unwrap();
-        assert!((game_spend(&db, first.id).unwrap() - 0.75).abs() < 1e-9);
-        assert!((owner_spend_since(&db, 1, 0).unwrap() - 1.75).abs() < 1e-9);
-        assert_eq!(owner_spend_since(&db, 1, now_ms() + 1).unwrap(), 0.0, "only since the time given");
-        assert_eq!(owner_spend_since(&db, 2, 0).unwrap(), 0.0);
-    }
-
-    #[test]
-    fn cleans_up_what_expired() {
-        let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        create_invite(&db, game.id, 1, 1).unwrap();
-        let used = create_invite(&db, game.id, 1, 1).unwrap();
-        redeem_invite(&db, game.id, &used).unwrap();
-        db.with(|connection| {
-            connection.execute("INSERT INTO sessions VALUES ('old', 1, 0, 0, 1)", [])?;
-            connection.execute("INSERT INTO sessions VALUES ('new', 1, 0, 0, 99999999999999)", [])
-        })
-        .unwrap();
-        assert_eq!(clean_up(&db).unwrap(), 2, "the expired session and the used-up invite");
-        assert_eq!(clean_up(&db).unwrap(), 0);
-    }
-
-    #[test]
-    fn invites_run_out() {
-        let db = db_with_users(1);
-        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
-        let token = create_invite(&db, game.id, 1, 2).unwrap();
-        assert!(redeem_invite(&db, game.id, &token).unwrap());
-        assert!(!redeem_invite(&db, game.id + 1, &token).unwrap(), "only for its own game");
-        assert!(redeem_invite(&db, game.id, &token).unwrap());
-        assert!(!redeem_invite(&db, game.id, &token).unwrap(), "used up");
-        assert!(!redeem_invite(&db, game.id, "nonsense").unwrap());
-    }
-}
-
 /// An admin's API token, as their list shows it: never the token itself.
 #[derive(Debug, Clone, Serialize)]
 pub struct ApiToken {
@@ -1692,4 +1537,159 @@ pub fn audit_log(db: &Database, limit: u32, before: Option<i64>) -> Result<Vec<A
             })?
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_days_in_utc() {
+        assert_eq!(day_name(0), "1970-01-01");
+        assert_eq!(day_name(951_782_400_000), "2000-02-29");
+        assert_eq!(day_name(1_794_355_200_000 + 86_399_999), "2026-11-11");
+    }
+
+    fn db_with_users(count: i64) -> Database {
+        let db = Database::open_in_memory().unwrap();
+        for id in 1..=count {
+            db.with(|connection| connection.execute("INSERT INTO users (id, email, created_at) VALUES (?1, ?2, 0)", params![id, format!("u{id}@x.com")])).unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn reads_rolls_old_and_new() {
+        let new = r#"{"reason":"Bob sneaks","dice":"1d20","sides":20,"faces":[7],"modifier":0,"total":7}"#;
+        let rolls = read_rolls(&format!(r#"["Alice attacks: 1d20+3 → 17", {new}, "unreadable"]"#)).unwrap();
+        assert_eq!(rolls.len(), 2, "the unreadable line is left out");
+        assert_eq!((rolls[0].reason.as_str(), rolls[0].total, rolls[0].faces.len()), ("Alice attacks", 17, 0));
+        assert_eq!((rolls[1].reason.as_str(), rolls[1].faces.as_slice()), ("Bob sneaks", &[7][..]));
+    }
+
+    #[test]
+    fn a_game_gathers_its_party_then_starts() {
+        let db = db_with_users(3);
+        let game = create(&db, 1, "Alice", &NewGame { premise: "you found a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        assert_eq!((game.status.as_str(), game.round), (LOBBY, 0));
+        assert!(game.slug.starts_with("cave-"), "{}", game.slug);
+        let bob = add_member(&db, &game, 2, "Alice").unwrap();
+        assert_eq!(bob.entity_id, "alice2", "a second Alice gets her own map ID");
+        assert!(pending_actions(&db, game.id).unwrap().is_empty(), "joining a lobby tells the DM nothing");
+
+        assert!(start(&db, &game).unwrap());
+        assert!(!start(&db, &game).unwrap(), "only once");
+        let game = by_id(&db, game.id).unwrap().unwrap();
+        assert_eq!(game.status, ACTIVE);
+        assert!(game.state.entity("alice").is_some() && game.state.entity("alice2").is_some());
+
+        // Someone joining once it's going is put on the map, and the DM is told.
+        let cy = add_member(&db, &game, 3, "Cy").unwrap();
+        let game = by_id(&db, game.id).unwrap().unwrap();
+        assert_eq!(game.state.entity(&cy.entity_id).unwrap().player.as_deref(), Some("3"));
+        let pending = pending_actions(&db, game.id).unwrap();
+        assert_eq!(pending[0].user_id, SYSTEM);
+        assert!(pending[0].text.starts_with("Cy joins the party."), "{}", pending[0].text);
+        assert_eq!(for_user(&db, 3).unwrap()[0].1, PLAYER);
+        assert_eq!(running_counts(&db, 1).unwrap(), (1, 1));
+    }
+
+    #[test]
+    fn keeps_actions_of_a_round_that_failed() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        add_action(&db, game.id, &Action::new("1", "first", 1)).unwrap();
+        let taken = take_actions(&db, game.id).unwrap();
+        add_action(&db, game.id, &Action::new("1", "later", 2)).unwrap();
+        restore_actions(&db, game.id, &taken).unwrap();
+        let texts: Vec<String> = pending_actions(&db, game.id).unwrap().into_iter().map(|action| action.text).collect();
+        assert_eq!(texts, ["first", "later"]);
+    }
+
+    #[test]
+    fn a_request_is_decided_once() {
+        let db = db_with_users(3);
+        db.with(|connection| connection.execute("UPDATE users SET display_name = 'Name' || id", [])).unwrap();
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        let (first, new) = request_to_join(&db, game.id, 2).unwrap();
+        let (again, again_new) = request_to_join(&db, game.id, 2).unwrap();
+        assert!(new && !again_new);
+        assert_eq!((first.id, again.id, again.status.as_str(), again.name.as_str()), (first.id, first.id, PENDING, "Name2"), "one at a time");
+        assert_eq!(pending_requests(&db, game.id).unwrap().len(), 1);
+        assert!(decide_request(&db, game.id, first.id, false, 1).unwrap());
+        assert!(!decide_request(&db, game.id, first.id, true, 3).unwrap(), "the first decision stands");
+        let denied = latest_request(&db, game.id, 2).unwrap().unwrap();
+        assert_eq!((denied.status.as_str(), denied.decided_by.as_deref()), (DENIED, Some("Name1")));
+        assert!(pending_requests(&db, game.id).unwrap().is_empty());
+        let (next, _) = request_to_join(&db, game.id, 2).unwrap();
+        assert_ne!(next.id, first.id, "a new request after a decision");
+    }
+
+    #[test]
+    fn email_invites_are_used_once() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        assert!(invite_email(&db, game.id, "bob@x.com", 1).unwrap());
+        assert!(!invite_email(&db, game.id, "bob@x.com", 1).unwrap());
+        assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap().as_deref(), Some("Someone"));
+        assert!(use_email_invite(&db, game.id, "bob@x.com").unwrap());
+        assert!(!use_email_invite(&db, game.id, "bob@x.com").unwrap());
+        assert_eq!(email_invited_by(&db, game.id, "bob@x.com").unwrap(), None);
+    }
+
+    #[test]
+    fn pages_through_chat() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        let alice = member(&db, game.id, 1).unwrap().unwrap();
+        let ids: Vec<i64> = (0..5).map(|n| add_chat(&db, game.id, &alice, &format!("m{n}")).unwrap().id).collect();
+        let latest: Vec<String> = chat(&db, game.id, None, 3).unwrap().into_iter().map(|message| message.text).collect();
+        assert_eq!(latest, ["m2", "m3", "m4"]);
+        let older: Vec<String> = chat(&db, game.id, Some(ids[2]), 3).unwrap().into_iter().map(|message| message.text).collect();
+        assert_eq!(older, ["m0", "m1"]);
+        assert_eq!(chat(&db, game.id, None, 1).unwrap()[0].name, "Alice");
+        assert_eq!(chat_count_since(&db, game.id, 1, 0).unwrap(), 5);
+    }
+
+    #[test]
+    fn adds_up_spend_by_game_and_owner() {
+        let db = db_with_users(2);
+        let first = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        let second = create(&db, 1, "Alice", &NewGame { premise: "a mill", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        record_spend(&db, &first, 0.25).unwrap();
+        record_spend(&db, &first, 0.5).unwrap();
+        record_spend(&db, &second, 1.0).unwrap();
+        assert!((game_spend(&db, first.id).unwrap() - 0.75).abs() < 1e-9);
+        assert!((owner_spend_since(&db, 1, 0).unwrap() - 1.75).abs() < 1e-9);
+        assert_eq!(owner_spend_since(&db, 1, now_ms() + 1).unwrap(), 0.0, "only since the time given");
+        assert_eq!(owner_spend_since(&db, 2, 0).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn cleans_up_what_expired() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        create_invite(&db, game.id, 1, 1).unwrap();
+        let used = create_invite(&db, game.id, 1, 1).unwrap();
+        redeem_invite(&db, game.id, &used).unwrap();
+        db.with(|connection| {
+            connection.execute("INSERT INTO sessions VALUES ('old', 1, 0, 0, 1)", [])?;
+            connection.execute("INSERT INTO sessions VALUES ('new', 1, 0, 0, 99999999999999)", [])
+        })
+        .unwrap();
+        assert_eq!(clean_up(&db).unwrap(), 2, "the expired session and the used-up invite");
+        assert_eq!(clean_up(&db).unwrap(), 0);
+    }
+
+    #[test]
+    fn invites_run_out() {
+        let db = db_with_users(1);
+        let game = create(&db, 1, "Alice", &NewGame { premise: "a cave", tileset: "kenney-tiny", prompt_id: None }).unwrap();
+        let token = create_invite(&db, game.id, 1, 2).unwrap();
+        assert!(redeem_invite(&db, game.id, &token).unwrap());
+        assert!(!redeem_invite(&db, game.id + 1, &token).unwrap(), "only for its own game");
+        assert!(redeem_invite(&db, game.id, &token).unwrap());
+        assert!(!redeem_invite(&db, game.id, &token).unwrap(), "used up");
+        assert!(!redeem_invite(&db, game.id, "nonsense").unwrap());
+    }
 }

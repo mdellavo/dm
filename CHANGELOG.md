@@ -10,6 +10,10 @@ Notable changes by date. Add an entry under the date when you make a notable cha
 - Updated AGENTS.md with how to run the app, which docs track the code, and which secrets never to commit
 - Added .DS_Store and .env files to .gitignore
 - Licensed the project under the GNU General Public License v3.0 or later
+- Added CI that runs the Rust tests, clippy and the frontend's check and build on pushes to main and on pull requests
+- Added Dependabot for weekly Cargo, npm and GitHub Actions updates
+- Fixed the high-severity sharp advisories by upgrading gltf-transform to 4.5.1, and declared sharp, which convert-fbx.mjs imports directly
+- Upgraded the AWS SDK, rusqlite and other Rust dependencies to fix security advisories
 
 ## 2026-11-23
 
