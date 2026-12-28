@@ -22,7 +22,7 @@ aes-gcm = "=0.10.3"
 # PKCE challenges, the payload of Google's ID tokens, and Web Push keys.
 base64 = "0.22.1"
 futures-util = { version = "0.3.32", default-features = false }
-hkdf = "=0.12.4"
+hkdf = "=0.13.0"
 p256 = { version = "=0.13.2", features = ["ecdh"] }
 rand.workspace = true
 # Exchanging Google sign-in codes. The same build as dm-claude's, so it adds nothing to compile.
