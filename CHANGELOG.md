@@ -2,6 +2,13 @@
 
 Notable changes by date. Add an entry under the date when you make a notable change.
 
+## 2026-12-28
+
+- Upgraded the Web Push crypto (p256 0.14, aes-gcm 0.11, hkdf 0.13, sha2 0.11), clearing the crypto-bigint advisory; the RFC 8291 test vector still passes byte for byte
+- Upgraded threatflux-anthropic-sdk to 0.6.1, which drops the unmaintained chrono, and the release build's Rust to 1.99, which it needs
+- Upgraded the frontend to Vite 8, @sveltejs/vite-plugin-svelte 7, Svelte 5.63 and three.js 0.188, which needs Node 20.19 or later
+- Migrated the Svelte components off the deprecated `class:` directives and `{@const}` tags
+
 ## 2026-12-26
 
 - Trimmed the README, linked the live game, and replaced the milestone table with a short roadmap

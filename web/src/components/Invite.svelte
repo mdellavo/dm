@@ -60,7 +60,7 @@
   <button aria-expanded={open} onclick={() => (open = !open)}>Invite players</button>
 {/if}
 {#if prominent || open}
-  <div class="invite" class:popover={!prominent}>
+  <div class={['invite', { popover: !prominent }]}>
     {#if !prominent}
       <div class="head"><strong>Invite players</strong><button class="quiet" aria-label="Close" onclick={() => (open = false)}>✕</button></div>
     {/if}

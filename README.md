@@ -33,7 +33,7 @@ The HTTP API and the game's event stream are described in [docs/api.md](docs/api
 
 ## Quick start
 
-You need Rust 1.97 or later, Node 20.8 or later, and an Anthropic API key. The dev
+You need Rust 1.99 or later, Node 20.19 or later (or 22.12 or later), and an Anthropic API key. The dev
 servers also use `tmux`.
 
 ```sh
@@ -134,8 +134,8 @@ Then open <http://localhost:5173>.
   expect 5173. Stop the other server first.
 - **The DM never answers.** Without `DM_ANTHROPIC_API_KEY`, rounds are paused with a
   message saying so. Set the key and restart `dm-server`.
-- **Vite won't start** with an error about the Node version. Node 20.8 or later is
-  needed, and the frontend's packages are pinned to work on it. Run `npm install` in
+- **Vite won't start** with an error about the Node version. Vite 8 needs Node
+  20.19 or later, or 22.12 or later. Run `npm install` in
   `web/` after pulling.
 
 ## How a game works
@@ -272,7 +272,7 @@ crates/
     db.rs         SQLite and migrations
     mail.rs       email: to the log, or through SES
     tests/api.rs  end-to-end tests against a fake Claude
-web/            the frontend: Svelte 5, TypeScript, Vite 6, three.js
+web/            the frontend: Svelte 5, TypeScript, Vite 8, three.js
   src/lib/        the API client, LiveGame (events and state), router, session,
                   tilesets, and the 3D map (map/renderer3d.ts, map/models.ts)
   src/components/ map, key, party cards, story, action box, chat, invites, and more
@@ -536,9 +536,9 @@ cargo clippy --workspace --all-targets     # keep it clean
   ```json
   { "env": { "DM_ANTHROPIC_API_KEY": "sk-ant-..." } }
   ```
-- **Node:** the frontend's tools are pinned to exact versions that work on Node 20.8:
-  Vite 6, Svelte 5, TypeScript 5.9 and svelte-check 4. Vite 7 and later need Node
-  20.19 or later.
+- **Node:** the frontend's tools are pinned to exact versions: Vite 8, Svelte 5,
+  TypeScript 5.9 and svelte-check 4. Vite 8 needs Node 20.19 or later, or 22.12 or
+  later. CI uses Node 26.
 
 CI (`.github/workflows/ci.yml`) runs the tests, clippy with warnings as errors,
 and the frontend's check and build on every push to `main` and every pull request.

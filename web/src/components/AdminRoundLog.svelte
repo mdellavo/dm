@@ -86,7 +86,7 @@
           </details>
 
         {:else if entry.kind === "api"}
-          {@const response = entry.data.response}
+          {const response = $derived(entry.data.response)}
           <p class="faint meta">
             Attempt {entry.data.attempt + 1}
             {#if response} · {response.stop_reason} · {tokens(response.usage)}{/if}

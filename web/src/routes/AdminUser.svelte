@@ -76,7 +76,7 @@
   {:else if !detail}
     <p class="muted">Loading…</p>
   {:else}
-    {@const user = detail.user}
+    {const user = $derived(detail.user)}
     <header class="head card">
       <span class="avatar" aria-hidden="true">{(user.name ?? user.email)[0]?.toUpperCase()}</span>
       <div class="title">

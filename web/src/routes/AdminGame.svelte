@@ -71,7 +71,7 @@
   {:else if !detail}
     <p class="muted">Loading…</p>
   {:else}
-    {@const game = detail.game}
+    {const game = $derived(detail.game)}
     <header class="head card">
       <div class="title">
         <p class="eyebrow">{status[game.status]} · round {game.round} · {game.tone}</p>
@@ -200,7 +200,7 @@
             <thead><tr><th class="num">#</th><th>Summary</th><th class="num">Actions</th><th class="num">Rolls</th><th class="num">Tries</th><th class="num">Calls</th><th class="num">Cost</th><th>Played</th></tr></thead>
             <tbody>
               {#each [...detail.rounds].reverse() as round (round.round)}
-                <tr class="round" class:open={openRound === round.round} onclick={() => (openRound = openRound === round.round ? null : round.round)}>
+                <tr class={['round', { open: openRound === round.round }]} onclick={() => (openRound = openRound === round.round ? null : round.round)}>
                   <td class="num">{round.round}</td>
                   <td class="summary"><button type="button" class="link" aria-expanded={openRound === round.round}>{round.summary || "–"}</button></td>
                   <td class="num">{round.actions}</td>

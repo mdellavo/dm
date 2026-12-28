@@ -66,7 +66,7 @@
   {:else if !panel}
     <p class="muted">Loading…</p>
   {:else}
-    {@const totals = panel.totals}
+    {const totals = $derived(panel.totals)}
     <section class="tiles" aria-label="Totals">
       <div class="tile"><span class="label">Players</span><span class="number">{totals.users}</span></div>
       <div class="tile"><span class="label">Games</span><span class="number">{totals.games}</span><span class="note">{totals.running} not over</span></div>
@@ -85,7 +85,7 @@
         <h2>Last 30 days</h2>
         <div class="measures" role="tablist" aria-label="What to show">
           {#each MEASURES as option (option.key)}
-            <button role="tab" aria-selected={measure === option.key} class:on={measure === option.key} onclick={() => (measure = option.key)}>{option.label}</button>
+            <button role="tab" aria-selected={measure === option.key} class={{ on: measure === option.key }} onclick={() => (measure = option.key)}>{option.label}</button>
           {/each}
         </div>
       </div>
@@ -100,8 +100,7 @@
         <div class="bars">
           {#each days as day, index (day.day)}
             <button
-              class="column"
-              class:pointed={pointed === index}
+              class={['column', { pointed: pointed === index }]}
               aria-label="{shortDay(day.day)}: {value(day, measure)}"
               onpointerenter={() => (pointed = index)}
               onfocus={() => (pointed = index)}

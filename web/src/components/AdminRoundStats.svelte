@@ -27,7 +27,7 @@
       </thead>
       <tbody>
         {#each stats as stat, index (index)}
-          <tr class:failed={!stat.played}>
+          <tr class={{ failed: !stat.played }}>
             {#if games}<td><a href="/admin/games/{stat.game}" onclick={link}>{stat.game}</a></td>{/if}
             <td>{stat.round}{#if !stat.played} <span class="bad">failed</span>{/if}</td>
             <td class="faint">{short(stat.model)}</td>
@@ -37,7 +37,7 @@
             <td class="n">{cached(stat)}</td>
             <td class="n">{stat.requests}</td>
             <td class="n">{(stat.ms / 1000).toFixed(1)}s</td>
-            <td class="n" class:bad={stat.refused > 0}>{stat.refused}</td>
+            <td class={['n', { bad: stat.refused > 0 }]}>{stat.refused}</td>
             <td class="issues">{stat.issues.join("; ")}</td>
           </tr>
         {/each}

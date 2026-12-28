@@ -376,8 +376,11 @@ attribution line the session asks for. Commit only when asked. Pushes go to `ori
   from `dm-engine/src/sets.rs`) change them; a new map clears them. Claude gets
   them summed up in a line (`props_summary`), not in the world's JSON. The party
   sees those on ground it has explored.
-- **Exact versions in `web/package.json`.** Node here is 20.8, so stay on Vite 6 and
-  `@sveltejs/vite-plugin-svelte` 5. Pin new packages to an exact, existing version.
+- **Exact versions in `web/package.json`.** Vite 8 needs Node 20.19+ or 22.12+.
+  TypeScript stays on 5.x until svelte-check's TypeScript 7 support is no longer
+  experimental. Use `class={...}` objects or arrays rather than `class:` directives, and
+  `{const x = $derived(...)}` rather than `{@const}`: Svelte now warns on both, and the
+  check fails on warnings. Pin new packages to an exact, existing version.
 - **Same origin.** The server refuses changes whose `Origin` isn't `DM_PUBLIC_URL`.
   - In the browser, use exactly that host: `127.0.0.1`, not `localhost`.
   - For the Vite dev server, run the backend with

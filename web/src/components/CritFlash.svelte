@@ -20,7 +20,7 @@
 
 {#if shown}
   {#key shown.key}
-    <div class="flash {shown.kind}" class:still aria-hidden="true">
+    <div class={[['flash ', shown.kind].join(''), { still }]} aria-hidden="true">
       {#if shown.kind === "crit"}<div class="rays"></div>{/if}
       <p class="words">{shown.kind === "crit" ? "Natural 20!" : "Natural 1…"}</p>
     </div>

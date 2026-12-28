@@ -81,9 +81,9 @@
       <button class="quiet older" disabled={loadingOlder} onclick={older}>{loadingOlder ? "Loading…" : "Earlier messages"}</button>
     {/if}
     {#each runs as run (run.messages[0]!.id)}
-      <div class="run" class:mine={run.user_id === me}>
+      <div class={['run', { mine: run.user_id === me }]}>
         <div class="who">
-          <span class="dot" class:on={online(run.user_id)}></span>
+          <span class={['dot', { on: online(run.user_id) }]}></span>
           <strong style:color={memberColour(world, members, run.user_id)}>{run.user_id === me ? "You" : run.name}</strong>
           <span class="faint">{time(run.messages[0]!.at)}</span>
         </div>
@@ -91,7 +91,7 @@
           {#if emote(message)}
             <p class="emote">* {message.name} {message.text.slice(4)}</p>
           {:else}
-            <p class="bubble" class:tinted={!!memberColour(world, members, run.user_id)} style:--who={memberColour(world, members, run.user_id)}>{message.text}</p>
+            <p class={['bubble', { tinted: !!memberColour(world, members, run.user_id) }]} style:--who={memberColour(world, members, run.user_id)}>{message.text}</p>
           {/if}
         {/each}
       </div>

@@ -118,7 +118,7 @@
         <ul class="list" bind:this={list} onkeydown={keys}>
           {#each shown as prompt (prompt.id)}
             <li>
-              <button type="button" class="row-button" class:chosen={picked?.id === prompt.id} aria-pressed={picked?.id === prompt.id} onclick={() => pick(prompt)}>
+              <button type="button" class={['row-button', { chosen: picked?.id === prompt.id }]} aria-pressed={picked?.id === prompt.id} onclick={() => pick(prompt)}>
                 <span class="line">
                   <strong class="title">{prompt.title}</strong>
                   {#if prompt.new}<span class="tag new">new</span>{/if}

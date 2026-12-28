@@ -64,7 +64,7 @@
   {#if error}
     <p class="error">{error}</p>
   {:else if status}
-    {@const claude = status.claude}
+    {const claude = $derived(status.claude)}
     <dl class="facts">
       <dt>Running</dt>
       <dd>{status.release ?? `version ${status.version}`}, up {uptime(status.uptime_secs)}{status.database_bytes ? ` · database ${megabytes(status.database_bytes)}` : ""}</dd>
@@ -87,7 +87,7 @@
         {:else}Nobody.{/if}
       </dd>
       <dt>Last hour</dt>
-      <dd class:bad={status.last_hour.errors > 0}>{status.last_hour.errors} errors, {status.last_hour.warnings} warnings</dd>
+      <dd class={{ bad: status.last_hour.errors > 0 }}>{status.last_hour.errors} errors, {status.last_hour.warnings} warnings</dd>
       {#if status.rate_limits_hit.length}
         <dt>Rate limits hit</dt>
         <dd>{status.rate_limits_hit.map((hit) => `${hit.limit} ×${hit.times}`).join(", ")}</dd>

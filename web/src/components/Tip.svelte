@@ -44,7 +44,7 @@
     onkeydown={(event) => event.key === "Escape" && (open = false)}
   >
     {@render children()}
-    <span class="bubble" class:open class:above={place.above} role="tooltip" {id} style:left="{place.left}px" style:top="{place.top}px">{text}</span>
+    <span class={['bubble', { open, above: place.above }]} role="tooltip" {id} style:left="{place.left}px" style:top="{place.top}px">{text}</span>
   </button>
 {:else}
   {@render children()}

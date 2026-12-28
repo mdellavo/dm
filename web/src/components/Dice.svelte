@@ -83,11 +83,7 @@
     {#if roll.faces.length}
       {#each shown as face, index (index)}
         <span
-          class="die {shape}"
-          class:rolling={!landed[index]}
-          class:landed={tumbling && landed[index]}
-          class:crit={landed[index] && roll.sides === 20 && face === 20}
-          class:fumble={landed[index] && roll.sides === 20 && face === 1}
+          class={[['die ', shape].join(''), { rolling: !landed[index], landed: tumbling && landed[index], crit: landed[index] && roll.sides === 20 && face === 20, fumble: landed[index] && roll.sides === 20 && face === 1 }]}
         >
           <span class="face">{face}</span>
         </span>
@@ -96,7 +92,7 @@
     {:else}
       <span class="spec">{roll.dice}</span>
     {/if}
-    {#if showTotal}<span class="total" class:waiting={!allLanded}>= {roll.total}</span>{/if}
+    {#if showTotal}<span class={['total', { waiting: !allLanded }]}>= {roll.total}</span>{/if}
   </span>
   {#if roll.reason}<span class="reason">{roll.reason}</span>{/if}
 </div>

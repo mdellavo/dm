@@ -5,7 +5,7 @@
   let { tiles, tile, scale = 2, index, grey = false, label }: { tiles: Tileset; tile: TileRef; scale?: number; index?: number; grey?: boolean; label?: string } = $props();
 </script>
 
-<span class="sprite" class:grey style={tiles.sprite(tile, scale, index)} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : "true"}></span>
+<span class={['sprite', { grey }]} style={tiles.sprite(tile, scale, index)} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : "true"}></span>
 
 <style>
   .sprite { display: inline-block; flex-shrink: 0; background-repeat: no-repeat; }
