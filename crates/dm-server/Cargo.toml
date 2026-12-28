@@ -18,7 +18,7 @@ axum.workspace = true
 # Web Push: encrypting notifications for each device (AES-128-GCM with keys from
 # P-256 ECDH and HKDF, RFC 8291) and signing for the push services (ES256, RFC 8292).
 # Pure Rust, so the static release build needs no OpenSSL.
-aes-gcm = "=0.10.3"
+aes-gcm = "=0.11.1"
 # PKCE challenges, the payload of Google's ID tokens, and Web Push keys.
 base64 = "0.22.1"
 futures-util = { version = "0.3.32", default-features = false }
