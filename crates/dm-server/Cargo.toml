@@ -20,7 +20,7 @@ axum.workspace = true
 # Pure Rust, so the static release build needs no OpenSSL.
 aes-gcm = "=0.11.1"
 # PKCE challenges, the payload of Google's ID tokens, and Web Push keys.
-base64 = "0.22.1"
+base64 = "0.23.1"
 futures-util = { version = "0.3.32", default-features = false }
 hkdf = "=0.13.0"
 p256 = { version = "=0.14.0", features = ["ecdh"] }
